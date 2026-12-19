@@ -4,7 +4,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import pytest  # noqa: E402
 import ssh_decode  # noqa: E402
 import stadium_model  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -119,6 +118,7 @@ def test_the_frames_crowd_goes_with_its_pictures(tmp_path):
 
 
 def test_a_packs_own_crowd_keeps_the_frames_pictures(tmp_path):
+    import pytest
     import disc_layer, ssh_pack
     frame = _frame("WESTWAY")
     crowds = {n: frame[o:o + k] for n, o, k in disc_layer.big_index(frame)}["crowds.dat"]
