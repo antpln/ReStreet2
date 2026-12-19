@@ -16,6 +16,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import mod_cache
 import mod_model
+import mod_releases
 import paths
 import restreet_mods
 import rig
@@ -266,10 +267,10 @@ class NewModRange(unittest.TestCase):
 
     def test_range_accepts_later_patches_only(self):
         import semver
-        self.assertEqual(sdk.compatible_range("0.1.0"), ">=0.1.0 <0.2.0")
-        self.assertEqual(sdk.compatible_range("0.1.1"), ">=0.1.1 <0.2.0")
-        self.assertEqual(sdk.compatible_range("1.4.2"), ">=1.4.2 <2.0.0")
-        r = sdk.compatible_range("0.1.0")
+        self.assertEqual(mod_releases.compatible_range("0.1.0"), ">=0.1.0 <0.2.0")
+        self.assertEqual(mod_releases.compatible_range("0.1.1"), ">=0.1.1 <0.2.0")
+        self.assertEqual(mod_releases.compatible_range("1.4.2"), ">=1.4.2 <2.0.0")
+        r = mod_releases.compatible_range("0.1.0")
         self.assertTrue(semver.satisfies("0.1.1", r))
         self.assertFalse(semver.satisfies("0.2.0", r))
         self.assertFalse(semver.satisfies("0.0.9", r))
