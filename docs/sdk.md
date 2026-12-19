@@ -23,6 +23,7 @@ building and lighting stadiums, checking a pack from a script or agent, and veri
 | a whole new body | [fit a rigged GLB or glTF](sdk-tools.md#fit-a-player) or use `sdk rig` | `new model`, `sdk import player` |
 | a new shirt on a human player | `"shirt"`, a picture | `new shirt` |
 | a new stadium | [Blender scenes, collision meshes and cameras](sdk-tools.md#make-a-stadium) | `new stadium`, `sdk import stadium`, `sdk preview` |
+| native tracking for one pitch | [per-stadium profiles](sdk-tools.md#tune-tracking-for-one-stadium) | `stadiums.KEY.cameras` |
 | a fixed or following view for one pitch | [stadium cameras](sdk-tools.md#set-a-stadium-camera) | `stadiums.KEY.camera`, `venue_cameras` |
 | distance, pitch or field of view across venues | [tracking cameras](sdk-tools.md#tune-the-tracking-cameras) | `sdk list cameras`, `content.json` → `cameras` |
 | repaint menus, kits, pitches, faces | `textures/` | `new texture` |
@@ -173,7 +174,7 @@ never reach a save and turning one pack off undoes them. Whole texture packs (HD
 
 **What the game keeps.** Ids outside those ranges, a recorded id that the disc uses, names equal to one of the game's own teams or players,
 names starting with `~` (the game reads those as its own text keys), `tables` edits of rows a pack added (their ids are only known once
-the mods are put together; change them with `stat_columns`, `look_columns` or `columns`), and `memory` at 0x8f000 to 0x8f203 or 0x8f300 to 0x8fa8f (ReStreet's
+the mods are put together; change them with `stat_columns`, `look_columns` or `columns`), and `memory` at 0x8f000 to 0x8f203 or 0x8f300 to 0x8ffcf (ReStreet's
 own, `game/hooks.inc`) are refused. Two installed folders that are the same mod (same `id`, or `NAME` and `NAME.off`) are refused too.
 
 ## Sharing

@@ -113,7 +113,13 @@ and add the byte, keeping the low 32 bits.
 
 For per-pitch overrides, `venue_pick` saves the selected ID at 0x8f004 before substituting the base venue.
 0x8f300 holds the camera count and 0x8f304 the optional forced venue for SDK shots. Up to 48 rows at
-0x8f310 contain the ID, mode, eye or offset, target, FOV and roll (40 bytes per row).
+0x8f310 contain the ID, mode and 15 floats (68 bytes per row). Modes 1 and 2 use the first eight floats
+for eye or offset, target, FOV and roll. Mode 3 stores distance, pitch and FOV for each profile in
+`mod_camera.PROFILES` order. Positive distance means inches, negative means a multiplier, zero inherits.
+Pitch −1 and FOV zero inherit. At 0x24ec18 the loader has populated each profile and resolved its event
+properties into destination pointers. The hook changes the initial values and matching event values in this
+instance. It scales signed distances relative to the loaded profile, leaving the shared archive unchanged.
+
 The render hooks check the sequence ID and active profile at +0x288. For a matching gameplay profile
 they change the temporary look-at vectors at 0x251620, roll at 0x251740 and 0x25288c, and FOV at
 0x252594. The tracking state keeps updating underneath the override.

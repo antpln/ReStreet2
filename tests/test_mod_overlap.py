@@ -273,8 +273,21 @@ class Venues(unittest.TestCase):
         table = mod_content.CAMERA_TABLE
         self.assertEqual(words[table], 3)
         self.assertEqual(words[table + 4], 102)
-        self.assertEqual([words[table + 16 + 40 * i] for i in range(3)], [2, 101, 102])
-        self.assertEqual([words[table + 20 + 40 * i] for i in range(3)], [2, 2, 1])
+        self.assertEqual([words[table + 16 + 68 * i] for i in range(3)], [2, 101, 102])
+        self.assertEqual([words[table + 20 + 68 * i] for i in range(3)], [2, 2, 1])
+
+    def test_native_stadium_profiles(self):
+        c = self.content()
+        base = {"like": "bb", "model": "m.glb"}
+        c.apply("stadiums", {"stadiums": {
+            "first": {**base, "cameras": {"side": {"distance_scale": 0.75}}},
+            "second": {**base, "cameras": {"side": {"distance_scale": 1.25}}},
+        }}, self.root)
+        self.assertEqual(c.stadium_cameras[101][:2], (3, -0.75))
+        self.assertEqual(c.stadium_cameras[102][:2], (3, -1.25))
+        self.assertFalse(c.cameras or c.base_cameras)
+        with self.assertRaisesRegex(ValueError, "either camera or cameras"):
+            c.apply("bad", {"stadiums": {"bad": {**base, "camera": "Corner", "cameras": {"end": {"pitch": 22}}}}}, self.root)
 
     def test_camera_conflicts_and_replacements(self):
         c = self.content()

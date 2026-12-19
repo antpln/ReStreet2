@@ -98,6 +98,41 @@ By default the base stadium supplies all collision. To replace **all** its ball 
 
 Keep the collision mesh simple. The converter accepts up to 156 nondegenerate triangles, the largest count observed in the base venues. Check `wall_triangles` in the import report. Remove any `files.wall.dat` override before using wall objects. The match rules, goal detection and player starting positions still assume the original pitch. Check rebounds and sight lines in play.
 
+### Tune tracking for one stadium
+
+To keep the game's following camera clear of your stands, put `cameras` **inside the stadium entry** in `content.json`. This works for added and replacement stadiums. Each stadium gets its own settings even when several share a base.
+
+```json
+{
+  "stadiums": {
+    "heights": {
+      "like": "westway",
+      "name": "HEIGHTS",
+      "model": "models/stadium.glb",
+      "cameras": {
+        "side": {"distance": 10.5, "pitch": 24, "fov": 45},
+        "end": {"distance": 14, "pitch": 28, "fov": 40},
+        "LargeEndCameraGame": {"distance": 22},
+        "CloseEndCameraGame": {"pitch": 33}
+      }
+    }
+  }
+}
+```
+
+| Group | Individual profile names |
+| --- | --- |
+| `side` | `SideCameraGame`, `LargeSideCameraGame` |
+| `end` | `EndCameraGame`, `LargeEndCameraGame`, `CloseEndCameraGame` |
+
+Individual settings override the group one field at a time. Here the large end view starts at 22 m with 28° pitch and 40° vertical FOV. Omitted values come from the base track, including any global adjustments from enabled mods.
+
+- `distance` sets the starting distance in metres (0.1–1000). The game keeps the original viewing side and scales event distances proportionally. A zoom from 15 m to 7.5 m becomes 10 m to 5 m if you set 10 m.
+- `distance_scale` multiplies each profile's original distances by 0.5–2. Use this instead of `distance` to preserve the spacing between normal, large and close views.
+- `pitch` sets the downward angle (0–89°) and `fov` the vertical field of view (1–178°). Setting pitch replaces event-specific pitch values too.
+
+The game still chooses the target, smooths movement and triggers camera events. Test all views near corners and goals. These settings don't detect walls automatically. Choose either `cameras` for native tracking or `camera` for a single custom view.
+
 ### Set a stadium camera
 
 For a fixed match view, set `camera` in the stadium entry in `content.json` to the name of a perspective camera in the converted GLB. This example uses the starter's overhead camera.
@@ -183,7 +218,7 @@ Offline previews approximate perspective, depth, cutouts and vertex colours. The
 
 A successful run requires a clean engine exit, the requested frame limit, a final PNG and match mode. A requested stadium must also have its archive read. Inspect `proof` in `result.json` and read `game.log` if a condition fails. Check the **team visually**. The standard script navigates to the requested team in the merged order. A custom scenario supplies its own team inputs, so omit `--team`.
 
-Use `--picker --stadium heights` for the real Friendly menu. With `--picker`, both built-in and replayed routes start at the first venue. The built-in route counts locked slots as it scrolls and verifies the selected ID. Choose a venue unlocked on a fresh card. It captures the lineup and the picker as well as gameplay. Friendly can choose starters by rating. A custom scenario must supply its own venue navigation.
+Use `--picker --stadium heights` for the real Friendly menu. With `--picker`, both built-in and replayed routes start on venue ID 0 (Amsterdam). The built-in route follows the unlocked venues first and verifies the selected ID. Choose a venue unlocked on a fresh card. It captures the lineup and the picker as well as gameplay. Friendly can choose starters by rating. A custom scenario must supply its own venue navigation.
 
 Without `--picker`, `--stadium` forces the requested archive during Play Now. This is useful for a quick visual check or testing a replacement for a locked venue. A forced run alone cannot verify the picker. Keep captures, layers and states local.
 

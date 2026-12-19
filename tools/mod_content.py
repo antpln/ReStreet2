@@ -29,7 +29,7 @@ STATS = {"pace": "rating_7", "shooting": "rating_8", "skill": "rating_9", "defen
 POSITIONS = {"goalkeeper": 0, "defender": 1, "midfielder": 2, "forward": 3}
 PLAYER_KEYS = {"like", "last_name", "first_name", "number", "position", "stats", "height", "stat_columns", "look_columns", "model", "shirt"}
 TEAM_KEYS = {"like", "name", "rating", "players", "columns", "flag", "bench"}
-STADIUM_KEYS = {"like", "replaces", "name", "country", "model", "files", "columns", "movers", "preview", "camera"}
+STADIUM_KEYS = {"like", "replaces", "name", "country", "model", "files", "columns", "movers", "preview", "camera", "cameras"}
 PLAYER_IDS = range(616, 800)  # free on the disc, below the game's own placeholder ids
 TEAM_IDS = range(320, 500)  # from 500 the game means teams created by the player; up to 310 there are pictures by team id
 VENUE_IDS = range(101, 133)  # from 999: pitches the player creates
@@ -105,7 +105,7 @@ def memory_lines(entries: list) -> list[str]:
             raise ValueError(f"{where}: {at:#x} is program code; change game/code-edits.json instead (docs/sdk.md, Code)")
         if RUNTIME_MEMORY[0] <= at + size - 1 and at < RUNTIME_MEMORY[1]:
             raise ValueError(f"{where}: {at:#x} is memory ReStreet itself uses ({RUNTIME_MEMORY[0]:#x} to {RUNTIME_MEMORY[1] - 1:#x}, game/hooks.inc)")
-        if CAMERA_TABLE <= at + size - 1 and at < CAMERA_TABLE + 16 + CAMERA_LIMIT * 40:
+        if CAMERA_TABLE <= at + size - 1 and at < CAMERA_TABLE + 16 + CAMERA_LIMIT * CAMERA_ROW.size:
             raise ValueError(f"{where}: {at:#x} is reserved for stadium cameras")
         if at % size:
             raise ValueError(f"{where}: {at:#x} is not a multiple of {size}")
@@ -138,10 +138,44 @@ def known(where: str, entry: dict, keys: set[str]) -> None:
         raise ValueError(f"{where}: unknown {', '.join(sorted(set(entry) - keys))}; possible: {', '.join(sorted(keys))}")
 
 
-# 0x8f300: count and SDK forced venue, followed at 0x8f310 by up to 48 ten-word rows.
+# 0x8f300: count and SDK forced venue, followed at 0x8f310 by up to 48 seventeen-word rows.
 # The runtime selects by picker id, before it substitutes the base venue for gameplay.
 CAMERA_TABLE = 0x8F300
 CAMERA_LIMIT = 48
+CAMERA_ROW = struct.Struct("<II15f")
+TRACKING_LIMITS = {"distance": (0.1, 1000), "distance_scale": (0.5, 2), "pitch": (0, 89), "fov": (1, 178)}
+
+
+def tracking_camera(config):
+    """Expand side/end defaults in the order used by stadium_tracking in hooks.inc."""
+    import stadium_model
+
+    names = {name for profiles in mod_camera.PROFILES.values() for name in profiles}
+    known("stadium cameras", config, names | set(mod_camera.PROFILES))
+    if not config:
+        raise ValueError("stadium cameras: specify a view or profile")
+    for name, options in config.items():
+        where = f"stadium cameras.{name}"
+        known(where, options, set(TRACKING_LIMITS))
+        if not options or {"distance", "distance_scale"} <= options.keys():
+            raise ValueError(f"{where}: supply settings with at most one of distance and distance_scale")
+        for field, value in options.items():
+            low, high = TRACKING_LIMITS[field]
+            if type(value) not in (float, int) or not low <= value <= high:
+                raise ValueError(f"{where}.{field} must be between {low} and {high}")
+
+    params = [3]
+    for view, profiles in mod_camera.PROFILES.items():
+        for name in profiles:
+            overrides = config.get(name, {})
+            settings = config.get(view, {}) | overrides
+            if "distance_scale" in overrides:
+                settings.pop("distance", None)
+            distance = (settings["distance"] * stadium_model.INCHES if "distance" in settings
+                        else -settings.get("distance_scale", 0))
+            pitch = math.radians(settings["pitch"]) if "pitch" in settings else -1
+            params.extend((distance, pitch, mod_camera.game_fov(settings.get("fov", 0))))
+    return tuple(params)
 
 
 def stadium_camera(config, model):
@@ -208,7 +242,7 @@ def camera_patches(views, forced=0):
         raise ValueError(f"at most {CAMERA_LIMIT} stadium cameras")
     blob = struct.pack("<4I", len(views), forced, 0, 0)
     for venue, params in sorted(views.items()):
-        blob += struct.pack("<II8f", venue, *params)
+        blob += CAMERA_ROW.pack(venue, *params, *([0] * (16 - len(params))))
     return [f"1 {CAMERA_TABLE + i:x} 4 {struct.unpack_from('<I', blob, i)[0]:x}" for i in range(0, len(blob), 4)]
 
 
@@ -677,7 +711,11 @@ class Content:
         path = self.pack_file(f"{where} model", t.get("model"))
         import stadium_model
         try:
+            if "camera" in t and "cameras" in t:
+                raise ValueError("choose either camera or cameras")
             camera = stadium_camera(t["camera"], path) if "camera" in t else None
+            if "cameras" in t:
+                camera = tracking_camera(t["cameras"])
             source = big[at:at + size]
             def convert():
                 archive = refpack.decode(source)

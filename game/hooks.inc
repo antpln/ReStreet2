@@ -101,11 +101,72 @@ static inline void player_table_loaded(std::uint32_t obj) {
     dprintf(2, "[players] the save has %u players; %u of the game's own were not in it and are back (%u in all)\n", n, added, out);
 }
 
+// 0x8f004 holds the picker ID including stock venues. 0x8f300 holds count,
+// forced ID, two reserved words, then up to 48 rows of 68 bytes.
+static inline std::uint32_t stadium_camera_row() {
+    const auto count = ld32(0x8F300u);
+    if (!count || count > 48u) return 0;
+    const auto forced = ld32(0x8F304u); // sdk shot --stadium redirects every pitch to this venue
+    const auto selected = forced ? forced : ld32(0x8F004u);
+    for (unsigned i = 0; i < count; ++i) {
+        const auto row = 0x8F310u + 68 * i;
+        if (ld32(row) == selected) return row;
+    }
+    return 0;
+}
+
+// The PAL loader has resolved each event property to a pointer into this profile
+// by 0x24ec18. Edit that private copy so other venues keep their original tracks.
+static inline void stadium_tracking(std::uint32_t camera) {
+    const auto row = stadium_camera_row();
+    if (!row || ld32(row + 4) != 3) return;
+    unsigned index;
+    switch (ld32(camera)) {
+        case 0x0C97658Du: index = 0; break; // SideCameraGame
+        case 0x9700C918u: index = 1; break; // LargeSideCameraGame
+        case 0x5E02DC3Fu: index = 2; break; // EndCameraGame
+        case 0x71B87A6Au: index = 3; break; // LargeEndCameraGame
+        case 0xE507B0B5u: index = 4; break; // CloseEndCameraGame
+        default: return;
+    }
+    const auto settings = row + 8 + 12 * index;
+    const auto number = [](unsigned at) { return std::bit_cast<float>(ld32(at)); };
+    const float distance = number(settings);
+    const float original = number(camera + 0x1F0);
+    // Positive distances are absolute inches. Negative ones encode a multiplier.
+    const float scale = distance > 0 && original != 0 ? distance / (original < 0 ? -original : original)
+                      : distance < 0 ? -distance : 1.0f;
+    const auto adjust = [&](unsigned field, unsigned value) {
+        if (field == 0x1F0 && scale != 1.0f)
+            st32(value, std::bit_cast<std::uint32_t>(number(value) * scale));
+        if ((field == 0x1F4 || field == 0x1F8) && number(settings + 4) >= 0)
+            st32(value, ld32(settings + 4));
+        if ((field == 0xE0 || field == 0xE4) && ld32(settings + 8))
+            st32(value, ld32(settings + 8));
+    };
+    for (unsigned field : {0x1F0u, 0x1F4u, 0x1F8u, 0xE0u, 0xE4u})
+        adjust(field, camera + field);
+    auto event = ld32(camera + 0x218);
+    const auto events = ld32(camera + 0x21C);
+    if (event && events <= ld32(camera + 0x214)) {
+        for (unsigned i = 0; i < events; ++i, event += 0xAC) {
+            const auto changes = ld32(event + 0xA8);
+            for (unsigned j = 0; j < changes && j < 20; ++j) {
+                const auto entry = event + 8 + 8 * j;
+                adjust(ld32(entry) - camera, entry + 4);
+            }
+        }
+    }
+    if (getenv("PS2_VENUE_LOG"))
+        venue_log("[venue] camera %u profile %08X: distance %.2f pitch %.3f fov %.3f (%u events)\n",
+                  ld32(row), ld32(camera), number(camera + 0x1F0), number(camera + 0x1F4), number(camera + 0xE0), events);
+}
+
 // PAL gameplay profiles only. The first word is the uppercase name id (tools/mod_camera.py).
 // Keep replays, Gamebreakers and the menu on their own cameras.
 static inline std::uint32_t stadium_view(std::uint32_t camera) {
-    const auto count = ld32(0x8F300u);
-    if (!count || count > 48u) return 0;
+    const auto row = stadium_camera_row();
+    if (!row || ld32(row + 4) == 3) return 0;
     const auto sequence = ld32(camera);
     if (sequence != 0x673B4425u && sequence != 0xDE935673u) return 0; // EndCamera, SideCamera
     const auto active = ld32(camera + 0x288u);
@@ -119,13 +180,7 @@ static inline std::uint32_t stadium_view(std::uint32_t camera) {
             break;
         default: return 0;
     }
-    const auto forced = ld32(0x8F304u); // sdk shot --stadium redirects every pitch to this venue
-    const auto selected = forced ? forced : ld32(0x8F004u);
-    for (unsigned i = 0; i < count; ++i) {
-        const auto row = 0x8F310u + 40 * i;
-        if (ld32(row) == selected) return row;
-    }
-    return 0;
+    return row;
 }
 
 // Change only the render copy. Feeding an override back into the smoothing state moves

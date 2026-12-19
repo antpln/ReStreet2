@@ -372,8 +372,9 @@ def route(added, team, scenario, *, venue_steps=None):
         presses += [f"{f + i * 400}:cross:12" for i in range(4)]
         menu = [f - 80, f + 600, f + 1000]
         f += 1600
-        for _ in range(venue_steps):
-            presses.append(f"{f}:right:12")
+        direction = "left" if venue_steps < 0 else "right"
+        for _ in range(abs(venue_steps)):
+            presses.append(f"{f}:{direction}:12")
             f += 80
         f += 180
         presses += [f"{f}:cross:12", f"{f + 400}:cross:12", f"{f + 800}:cross:12"]
@@ -397,11 +398,12 @@ def evidence(log, end, stadium=None, sector=None, picker=False):
 
 
 def venue_steps(db, venue_id, name):
-    """Count all visible slots. Friendly stops on locked venues too."""
+    """Friendly puts unlocked venues first. The SDK seeds venue ID 0 (Amsterdam)."""
     rows = sorted((r for r in db.table("xdbvenues").rows if r[15]), key=lambda r: r[18])
-    for step, row in enumerate(rows):
-        if row[1] == venue_id and not db.get("xdbvenues", row, "price"):
-            return step
+    unlocked = [r[1] for r in rows if not db.get("xdbvenues", r, "price")]
+    if venue_id in unlocked:
+        start = unlocked.index(0) if 0 in unlocked else 0
+        return unlocked.index(venue_id) - start
     raise ValueError(f"{name} is locked on a fresh card. Omit --picker to force its archive.")
 
 
@@ -493,6 +495,12 @@ def shot(mods, out, team, stadium, frames, every, keep, renderer="classic", extr
 
 
 def schema():
+    import mod_camera, mod_content
+    profile = {"type": "object", "minProperties": 1, "additionalProperties": False,
+               "not": {"required": ["distance", "distance_scale"]},
+               "properties": {key: {"type": "number", "minimum": low, "maximum": high}
+                              for key, (low, high) in mod_content.TRACKING_LIMITS.items()}}
+    profiles = [*mod_camera.PROFILES, *(name for group in mod_camera.PROFILES.values() for name in group)]
     text = {"type": "string", "minLength": 1, "maxLength": 20}; free = {"type": "object", "additionalProperties": {"type": ["integer", "string", "number"]}}
     who = {"type": ["string", "integer"], "description": "last name, FIRST LAST, or id; a player of a mod by its key"}
     stat = {"type": "integer", "minimum": 0, "maximum": 99}
@@ -519,10 +527,12 @@ def schema():
                    "properties": {"distance_scale": {"type": "number", "minimum": 0.5, "maximum": 2},
                                   "pitch": {"type": "number", "minimum": 0, "maximum": 89}, "fov": fov}}
             for view in ("side", "end")}},
-        "stadiums": {"type": "object", "additionalProperties": {"type": "object", "required": ["model"], "oneOf": [{"required": ["like"]}, {"required": ["replaces"]}], "additionalProperties": False, "properties": {
+        "stadiums": {"type": "object", "additionalProperties": {"type": "object", "required": ["model"], "not": {"required": ["camera", "cameras"]}, "oneOf": [{"required": ["like"]}, {"required": ["replaces"]}], "additionalProperties": False, "properties": {
             "like": {"type": "string"}, "replaces": {"type": "string"}, "name": {"type": "string", "minLength": 1, "maxLength": 24}, "country": {"type": "string", "minLength": 1, "maxLength": 24},
             "model": {"type": "string"}, "files": {"type": "object", "additionalProperties": {"type": "string"}}, "columns": free,
             "camera": camera,
+            "cameras": {"type": "object", "minProperties": 1, "additionalProperties": False,
+                        "properties": {key: profile for key in profiles}},
             "preview": {"type": "string", "description": "landscape picture for the venue picker (approximately 16:9)"},
             "movers": {"type": "object", "description": "scene parts that travel: GLB nodes named mover:NAME, modelled at the first point; at most the frame's moving zones (Westway 3)",
                        "additionalProperties": {"type": "object", "required": ["path", "speed"], "additionalProperties": False, "properties": {

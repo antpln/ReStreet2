@@ -258,5 +258,17 @@
     "L_00252594:\n    c.f[2] = stadium_lens(c.r[19].w[0], 32u, c.f[2]);"
    ]
   ]
+ },
+ {
+  "unit": "unit_0053.cpp",
+  "why": "Apply the selected pitch's tracking settings after the PAL loader has resolved the event fields.",
+  "after": "L_0024EC18:",
+  "before": "L_0024EC20:",
+  "edits": [
+   [
+    "st32((c.r[16].w[0] + 180u), c.f[0]);",
+    "st32((c.r[16].w[0] + 180u), c.f[0]); stadium_tracking(c.r[16].w[0] - 0x138u);"
+   ]
+  ]
  }
 ]
