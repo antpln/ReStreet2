@@ -1,0 +1,52 @@
+#pragma once
+// The save extension: "<card>.restreet" beside the memory card file, what the game's save has no room for (tools/save_extension.py
+// is the reference reader and says the format). The game's save keeps 362 player stat records; with mods the table has more. The
+// whole table goes into this file, one block for the game and one per mod, in the same flush as the card.
+#include <cstdint>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ps2::saveext {
+
+struct Chunk {
+    std::string tag;  // 4 characters
+    std::uint16_t version = 1;
+    std::vector<std::uint8_t> payload;
+    bool operator==(const Chunk &) const = default;
+};
+
+struct Row { std::uint32_t w[7]; };  // a player stats record as the game keeps it: id, position, 5 stats
+
+constexpr std::uint32_t kSaved = 362, kTable = 724;  // records in the game's save; records the table has room for
+constexpr std::uint32_t kModIds = 616;               // the first id a mod's player can have (tools/mod_content.py)
+
+// false (why says it) for a file that is not one, of another format version, or damaged
+bool parse(const std::vector<std::uint8_t> &file, std::vector<Chunk> &out, std::string &why);
+std::vector<std::uint8_t> serialize(const std::vector<Chunk> &chunks);
+
+// Who owns each player id in this build (PS2_SAVE_KEYS, written by tools/restreet_play.py): "mod MOD VERSION" and
+// "player ID MOD ENTITY" lines.
+struct Keys {
+    std::map<std::uint32_t, std::pair<std::string, std::string>> owner;  // id -> {mod, entity}
+    std::map<std::string, std::string> version;                          // mod -> its version
+};
+Keys parse_keys(const std::string &text, std::string &warnings);
+
+std::uint32_t rows_crc(const Row *rows, std::size_t n);
+
+// The chunks for a table the game just saved (saved_count: its count). Unknown chunks of `previous` are kept; with `carry`, so are
+// the blocks of mods that are not in this build (turned off), whose players come back when the mod does.
+std::vector<Chunk> build(const std::vector<Row> &table, std::uint32_t saved_count, const Keys &keys, const std::vector<Chunk> &previous,
+                         bool carry);
+
+enum class Paired { no_file, other_save, yes };
+// The table after the game loaded its save (`loaded`: the records it read, loaded_count: the count it read), from the extension
+// when it belongs to that save: every player whose current owner has a record gets it, the others the table as built (`built`;
+// empty when the run began from a quick save: then the save's own records). out is sorted by id, at most kTable records.
+// aside: records of mods not in this build, which stay in the file only.
+Paired rebuild(const std::vector<Chunk> &chunks, const Keys &keys, const Row *loaded, std::uint32_t loaded_count, const std::vector<Row> &built,
+               std::vector<Row> &out, std::uint32_t *aside = nullptr);
+
+}

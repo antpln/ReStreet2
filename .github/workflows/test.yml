@@ -88,12 +88,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build libsdl2-dev unzip curl
       - run: sh engine/scripts/fetch_wgpu.sh
       - run: cmake -S engine -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="-ffp-contract=off"
-      - run: cmake --build b --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2dispatchmoduletest ps2lobbylinktest ps2stateidtest ps2graphicstest ps2discinputtest ps2padtest -j 4
+      - run: cmake --build b --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2dispatchmoduletest ps2lobbylinktest ps2stateidtest ps2saveexttest ps2graphicstest ps2discinputtest ps2padtest -j 4
       - run: b/ps2netplaytest
       - run: b/ps2codeentrytest
       - run: b/ps2dispatchmoduletest
       - run: b/ps2lobbylinktest
       - run: b/ps2stateidtest
+      - run: b/ps2saveexttest tests/data/save-extension-sample.json
       - run: b/ps2graphicstest
       - run: b/ps2discinputtest
       - run: b/ps2padtest
@@ -108,13 +109,14 @@ jobs:
       - run: brew install cmake ninja sdl2
       - run: sh engine/scripts/fetch_wgpu.sh
       - run: cmake -S engine -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="-ffp-contract=off"
-      - run: cmake --build b --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2lobbylinktest ps2pacetest ps2hwprobe ps2stateidtest ps2graphicstest ps2discinputtest ps2padtest -j 4
+      - run: cmake --build b --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2lobbylinktest ps2pacetest ps2hwprobe ps2stateidtest ps2saveexttest ps2graphicstest ps2discinputtest ps2padtest -j 4
       - run: b/ps2netplaytest
         env:
           PS2_NETPLAY_NO_TIMING: 1  # the 3-core runner cannot pace every test match at once
       - run: b/ps2codeentrytest
       - run: b/ps2lobbylinktest
       - run: b/ps2stateidtest
+      - run: b/ps2saveexttest tests/data/save-extension-sample.json
       - run: b/ps2graphicstest
       - run: b/ps2discinputtest
       - run: b/ps2padtest

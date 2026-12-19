@@ -1,0 +1,355 @@
+// The save extension (include/ps2/save_extension.hpp; tools/save_extension.py says the format).
+#include "ps2/save_extension.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <set>
+#include <sstream>
+
+namespace ps2::saveext {
+namespace {
+
+constexpr char kMagic[4] = {'R', 'S', 'X', '1'};
+constexpr std::uint16_t kFormat = 1;
+
+std::uint32_t crc32(const std::uint8_t *p, std::size_t n, std::uint32_t crc = 0) {
+    static const auto table = [] {
+        std::vector<std::uint32_t> t(256);
+        for (std::uint32_t i = 0; i < 256; ++i) {
+            std::uint32_t c = i;
+            for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[i] = c;
+        }
+        return t;
+    }();
+    crc = ~crc;
+    for (std::size_t i = 0; i < n; ++i) crc = table[(crc ^ p[i]) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
+void put16(std::vector<std::uint8_t> &out, std::uint16_t v) { out.insert(out.end(), {std::uint8_t(v), std::uint8_t(v >> 8)}); }
+void put32(std::vector<std::uint8_t> &out, std::uint32_t v) {
+    out.insert(out.end(), {std::uint8_t(v), std::uint8_t(v >> 8), std::uint8_t(v >> 16), std::uint8_t(v >> 24)});
+}
+void pad(std::vector<std::uint8_t> &out) { out.resize((out.size() + 3) & ~std::size_t(3), 0); }
+void put_string(std::vector<std::uint8_t> &out, const std::string &s) {
+    put16(out, static_cast<std::uint16_t>(s.size()));
+    out.insert(out.end(), s.begin(), s.end());
+    pad(out);
+}
+void put_chunks(std::vector<std::uint8_t> &out, const std::vector<Chunk> &chunks) {
+    for (const Chunk &c : chunks) {
+        char tag[4] = {' ', ' ', ' ', ' '};
+        std::memcpy(tag, c.tag.data(), std::min<std::size_t>(4, c.tag.size()));
+        out.insert(out.end(), tag, tag + 4);
+        put16(out, c.version);
+        put16(out, 0);
+        put32(out, static_cast<std::uint32_t>(c.payload.size()));
+        out.insert(out.end(), c.payload.begin(), c.payload.end());
+        pad(out);
+    }
+}
+
+// Reads from a byte range; any read past its end makes it bad, and every read after that gives zeros.
+struct Reader {
+    const std::uint8_t *p;
+    std::size_t n, at = 0;
+    bool bad = false;
+    bool has(std::size_t k) {
+        if (!bad && at + k <= n) return true;
+        bad = true;
+        return false;
+    }
+    std::uint16_t u16() {
+        if (!has(2)) return 0;
+        const std::uint16_t v = std::uint16_t(p[at] | p[at + 1] << 8);
+        at += 2;
+        return v;
+    }
+    std::uint32_t u32() {
+        if (!has(4)) return 0;
+        const std::uint32_t v = p[at] | p[at + 1] << 8 | p[at + 2] << 16 | std::uint32_t(p[at + 3]) << 24;
+        at += 4;
+        return v;
+    }
+    void align() { at = (at + 3) & ~std::size_t(3); }
+    std::string string() {
+        const std::size_t len = u16();
+        if (!has(len)) return {};
+        std::string s(reinterpret_cast<const char *>(p + at), len);
+        at += len;
+        align();
+        return s;
+    }
+    bool chunks(std::vector<Chunk> &out, std::size_t count = SIZE_MAX) {
+        while (!bad && (count == SIZE_MAX ? at < n : out.size() < count)) {
+            if (!has(12)) break;
+            Chunk c;
+            c.tag.assign(reinterpret_cast<const char *>(p + at), 4);
+            at += 4;
+            c.version = u16();
+            u16();
+            const std::size_t len = u32();
+            if (!has(len)) break;
+            c.payload.assign(p + at, p + at + len);
+            at += len;
+            align();
+            out.push_back(std::move(c));
+        }
+        return !bad && at == ((n + 3) & ~std::size_t(3));
+    }
+};
+
+struct Record {
+    std::string entity;
+    Row row;  // w[0]: the id when it was saved
+};
+
+Chunk players_chunk(const std::vector<Record> &records) {
+    Chunk c{"PLYR", 1, {}};
+    put32(c.payload, static_cast<std::uint32_t>(records.size()));
+    for (const Record &r : records) {
+        put_string(c.payload, r.entity);
+        for (std::uint32_t w : r.row.w) put32(c.payload, w);
+    }
+    return c;
+}
+
+// The records of a block's PLYR v1 sub-chunks; the sub-chunks it does not know go to `kept`.
+bool players(const std::vector<Chunk> &subs, std::vector<Record> &records, std::vector<Chunk> &kept) {
+    for (const Chunk &s : subs) {
+        if (s.tag != "PLYR" || s.version != 1) {
+            kept.push_back(s);
+            continue;
+        }
+        Reader r{s.payload.data(), s.payload.size()};
+        const std::uint32_t n = r.u32();
+        for (std::uint32_t i = 0; i < n && !r.bad; ++i) {
+            Record rec;
+            rec.entity = r.string();
+            for (std::uint32_t &w : rec.row.w) w = r.u32();
+            if (!r.bad) records.push_back(std::move(rec));
+        }
+        if (r.bad) return false;
+    }
+    return true;
+}
+
+struct Game {
+    std::uint32_t count = 0, crc = 0;
+    std::vector<Record> records;
+    std::vector<Chunk> kept;
+};
+bool read_game(const Chunk &c, Game &g) {
+    Reader r{c.payload.data(), c.payload.size()};
+    g.count = r.u32();
+    g.crc = r.u32();
+    std::vector<Chunk> subs;
+    Reader rest{c.payload.data() + r.at, r.bad ? 0 : c.payload.size() - r.at};
+    return !r.bad && rest.chunks(subs) && players(subs, g.records, g.kept);
+}
+
+struct Mod {
+    std::string mod, version;
+    std::vector<Record> records;
+    std::vector<Chunk> kept;
+};
+bool read_mod(const Chunk &c, Mod &m) {
+    Reader r{c.payload.data(), c.payload.size()};
+    m.mod = r.string();
+    m.version = r.string();
+    std::vector<Chunk> subs;
+    Reader rest{c.payload.data() + r.at, r.bad ? 0 : c.payload.size() - r.at};
+    return !r.bad && rest.chunks(subs) && players(subs, m.records, m.kept);
+}
+
+bool is(const Chunk &c, const char *tag) { return c.tag == tag && c.version == 1; }
+
+}
+
+bool parse(const std::vector<std::uint8_t> &file, std::vector<Chunk> &out, std::string &why) {
+    out.clear();
+    Reader h{file.data(), file.size()};
+    if (file.size() < 12 || std::memcmp(file.data(), kMagic, 4) != 0) {
+        why = "not a save extension file";
+        return false;
+    }
+    h.at = 4;
+    const std::uint16_t format = h.u16(), count = h.u16();
+    const std::uint32_t crc = h.u32();
+    if (format != kFormat) {
+        why = "format version " + std::to_string(format) + ", this engine knows " + std::to_string(kFormat);
+        return false;
+    }
+    if (crc32(file.data() + 12, file.size() - 12) != crc) {
+        why = "the CRC does not match (a damaged file)";
+        return false;
+    }
+    Reader body{file.data() + 12, file.size() - 12};
+    if (!body.chunks(out, count) || out.size() != count) {
+        why = "its chunks do not fit the file";
+        out.clear();
+        return false;
+    }
+    return true;
+}
+
+std::vector<std::uint8_t> serialize(const std::vector<Chunk> &chunks) {
+    std::vector<std::uint8_t> body;
+    put_chunks(body, chunks);
+    std::vector<std::uint8_t> out(kMagic, kMagic + 4);
+    put16(out, kFormat);
+    put16(out, static_cast<std::uint16_t>(chunks.size()));
+    put32(out, crc32(body.data(), body.size()));
+    out.insert(out.end(), body.begin(), body.end());
+    return out;
+}
+
+Keys parse_keys(const std::string &text, std::string &warnings) {
+    Keys keys;
+    std::istringstream lines(text);
+    std::string line;
+    int number = 0;
+    while (std::getline(lines, line)) {
+        ++number;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::istringstream words(line);
+        std::string kind, a, b;
+        words >> kind;
+        if (kind.empty()) continue;
+        if (kind == "mod" && (words >> a)) {
+            words >> b;
+            keys.version[a] = b;
+            continue;
+        }
+        std::string entity;
+        if (kind == "player" && (words >> a >> b) && std::getline(words >> std::ws, entity) && !entity.empty() &&
+            a.find_first_not_of("0123456789") == std::string::npos && a.size() < 10) {
+            const std::uint32_t id = static_cast<std::uint32_t>(std::stoul(a));
+            if (keys.owner.emplace(id, std::make_pair(b, entity)).second) continue;
+            warnings += "line " + std::to_string(number) + ": player " + a + " is named twice; the first is kept\n";
+            continue;
+        }
+        warnings += "line " + std::to_string(number) + " is not understood: " + line + "\n";
+    }
+    return keys;
+}
+
+std::uint32_t rows_crc(const Row *rows, std::size_t n) {
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(n * 28);
+    for (std::size_t i = 0; i < n; ++i)
+        for (std::uint32_t w : rows[i].w) put32(bytes, w);
+    return crc32(bytes.data(), bytes.size());
+}
+
+std::vector<Chunk> build(const std::vector<Row> &table, std::uint32_t saved_count, const Keys &keys, const std::vector<Chunk> &previous,
+                         bool carry) {
+    Game game;
+    game.count = saved_count;
+    game.crc = rows_crc(table.data(), std::min<std::size_t>({table.size(), saved_count, kSaved}));
+    std::map<std::string, Mod> mods;
+    for (const Row &r : table) {
+        const std::uint32_t id = r.w[0];
+        const auto owner = keys.owner.find(id);
+        if (owner == keys.owner.end()) {
+            game.records.push_back({(id < kModIds ? "game:" : "id:") + std::to_string(id), r});
+            continue;
+        }
+        Mod &m = mods[owner->second.first];
+        m.mod = owner->second.first;
+        const auto v = keys.version.find(m.mod);
+        m.version = v == keys.version.end() ? "" : v->second;
+        m.records.push_back({owner->second.second, r});
+    }
+    std::vector<Chunk> carried, unknown;
+    for (const Chunk &c : previous) {
+        Game g;
+        Mod m;
+        if (is(c, "GAME") && read_game(c, g)) {
+            game.kept = g.kept;
+        } else if (is(c, "MOD ") && read_mod(c, m)) {
+            if (mods.count(m.mod)) mods[m.mod].kept = m.kept;
+            else if (carry && !keys.version.count(m.mod)) carried.push_back(c);
+        } else if (!is(c, "GAME") && !is(c, "MOD ")) {
+            unknown.push_back(c);
+        }
+    }
+    std::vector<Chunk> out;
+    Chunk g{"GAME", 1, {}};
+    put32(g.payload, game.count);
+    put32(g.payload, game.crc);
+    std::vector<Chunk> subs{players_chunk(game.records)};
+    subs.insert(subs.end(), game.kept.begin(), game.kept.end());
+    put_chunks(g.payload, subs);
+    out.push_back(std::move(g));
+    for (const auto &[name, m] : mods) {
+        Chunk c{"MOD ", 1, {}};
+        put_string(c.payload, m.mod);
+        put_string(c.payload, m.version);
+        std::vector<Chunk> s{players_chunk(m.records)};
+        s.insert(s.end(), m.kept.begin(), m.kept.end());
+        put_chunks(c.payload, s);
+        out.push_back(std::move(c));
+    }
+    out.insert(out.end(), carried.begin(), carried.end());
+    out.insert(out.end(), unknown.begin(), unknown.end());
+    return out;
+}
+
+Paired rebuild(const std::vector<Chunk> &chunks, const Keys &keys, const Row *loaded, std::uint32_t loaded_count, const std::vector<Row> &built,
+               std::vector<Row> &out, std::uint32_t *aside) {
+    Game game;
+    const Chunk *first = nullptr;
+    for (const Chunk &c : chunks)
+        if (is(c, "GAME")) {
+            first = &c;
+            break;
+        }
+    if (!first || !read_game(*first, game)) return Paired::no_file;
+    const std::uint32_t n = std::min(loaded_count, kSaved);
+    if (game.count != loaded_count || rows_crc(loaded, n) != game.crc) return Paired::other_save;
+
+    std::map<std::pair<std::string, std::string>, std::uint32_t> id_of;  // {mod, entity} -> its id in this build
+    for (const auto &[id, owner] : keys.owner) id_of.emplace(owner, id);
+    std::map<std::uint32_t, Row> table;
+    std::uint32_t apart = 0;
+    auto place = [&](std::uint32_t id, Row row) {
+        row.w[0] = id;
+        table[id] = row;
+    };
+    for (const Record &r : game.records) {
+        const bool own = r.entity.rfind("game:", 0) == 0, created = r.entity.rfind("id:", 0) == 0;
+        const std::string digits = r.entity.substr(own ? 5 : 3);
+        if ((!own && !created) || digits.empty() || digits.size() > 9 || digits.find_first_not_of("0123456789") != std::string::npos) {
+            ++apart;
+            continue;
+        }
+        const std::uint32_t id = static_cast<std::uint32_t>(std::stoul(digits));
+        if (keys.owner.count(id)) ++apart;  // a mod's player has that id now
+        else place(id, r.row);
+    }
+    for (const Chunk &c : chunks) {
+        Mod m;
+        if (!is(c, "MOD ") || !read_mod(c, m)) continue;
+        for (const Record &r : m.records) {
+            const auto id = id_of.find({m.mod, r.entity});
+            if (id == id_of.end()) ++apart;
+            else place(id->second, r.row);
+        }
+    }
+    if (built.empty()) {
+        for (std::uint32_t i = 0; i < n; ++i) table.emplace(loaded[i].w[0], loaded[i]);
+    } else {
+        for (const Row &r : built) table.emplace(r.w[0], r);
+    }
+    out.clear();
+    for (const auto &[id, row] : table) {
+        if (out.size() == kTable) break;
+        out.push_back(row);
+    }
+    if (aside) *aside = apart;
+    return Paired::yes;
+}
+
+}
