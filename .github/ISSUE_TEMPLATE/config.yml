@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting
+    url: https://github.com/antpln/ReStreet2/blob/main/docs/wiki/Troubleshooting.md
+    about: Common problems and their fixes, and where the logs are.
