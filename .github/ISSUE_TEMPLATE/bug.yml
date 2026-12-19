@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in the launcher, the game or the SDK does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing ReStreet 2. Please do not attach disc images, extracted textures, save states, or screenshots of extracted art ([LEGAL.md](https://github.com/antpln/ReStreet2/blob/main/LEGAL.md)). Ordinary screenshots of play are fine.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows x64
+        - Linux x64
+        - SteamOS (Steam Deck)
+        - macOS, Apple Silicon
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In the launcher, press **Copy diagnostics** and paste here (OS, chip, versions, mods, last log lines). From a terminal, `./restreet version` and `./restreet status` instead.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: controllers
+    attributes:
+      label: Controllers
+      description: Which pads, how they are connected (USB, Bluetooth, Steam Input), and the launcher's **Controllers** setting.
+      placeholder: e.g. DualSense over Bluetooth, Controllers > Auto
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: For a problem during play, `last-play.log` from the `logs` folder of the data folder. In the launcher, **Show log** opens the log of a failed run. Drag the file here or paste its end.
+  - type: markdown
+    attributes:
+      value: |
+        With mods on, attach your configuration too: `./restreet lock export report.lock.json` writes the exact runtime and mods, so others can reproduce your setup.
