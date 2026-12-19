@@ -48,7 +48,9 @@ class Meeting(unittest.TestCase):
         self.assertEqual(h["env"]["PS2_NET_OWNERS"], "0,1,-,-")
         self.assertEqual(c["env"]["PS2_NET_PEER"], "1"); self.assertEqual(c["env"]["PS2_NET_ADDRESS"], "127.0.0.1")
         self.assertEqual(h["rtc"], c["rtc"]); self.assertEqual(h["card"], c["card"]); self.assertEqual(len(c["card"]), 1024000)
-        self.assertEqual(int(h["env"]["PS2_NET_DELAY"]), 2)  # loopback: the smallest delay
+        # loopback: the smallest delay, 2. A busy CI machine (macOS: 3 cores for the whole suite) can answer one ping late enough for 3;
+        # choose_delay's exact steps are checked in test_addresses_and_delay
+        self.assertIn(int(h["env"]["PS2_NET_DELAY"]), (2, 3))
 
     def test_three_computers_and_ports(self):
         out = self.meet(3, 2, [(1, "g"), (1, "g")], delay=5)
