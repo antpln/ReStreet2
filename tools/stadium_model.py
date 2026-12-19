@@ -291,11 +291,17 @@ def set_bounds(piece, box: int, head: int, end: int, low, high) -> None:
     struct.pack_into("<6f", piece.data, box, *low, *high)
 
 
-def main_zone(piece, found=None) -> str:
-    """The zone the scene is drawn in: the frame's b, a or ground zone."""
+def main_zone(piece, found=None, visibility: str | None = None) -> str:
+    """The zone the scene is drawn in: the frame's b, a or ground zone.
+
+    Prefer a zone with a drawing list for each visibility group. Berlin's b zone
+    has one list for three groups and stays hidden. Its a zone covers all four."""
     found = lists(piece) if found is None else found
-    zone = next((z for end in ("_b_compile", "_a_compile", "_ground_compile") for z in map(lambda h: zone_of(piece, h), sorted(found))
-                 if z.endswith(end)), None)
+    zones = [z for h in sorted(found) if "_collision_" not in (z := zone_of(piece, h))]
+    order = [z for end in ("_b_compile", "_a_compile", "_ground_compile") for z in zones if z.endswith(end)]
+    groups = {z: int(n) for z, n in re.findall(r"^(Zone_\w+),(\d+)\r?$", visibility or "", re.M)}
+    whole = [z for z in order if not z.endswith("_ground_compile") and zones.count(z) >= groups.get(z, math.inf)]
+    zone = next(iter(whole or order), None)
     if zone is None:
         raise ValueError("the frame stadium has no main zone")
     return zone
@@ -318,17 +324,17 @@ def show_always(text: str, zones) -> str:
     return "\n".join(out)
 
 
-def rebuild(ord_: bytes, orl: bytes, scene, movers=None) -> tuple[bytes, bytes, dict]:
+def rebuild(ord_: bytes, orl: bytes, scene, movers=None, visibility: str | None = None) -> tuple[bytes, bytes, dict]:
     """(pitch.ord, pitch.orl, {shape name: image}) with the scene in place of everything the frame draws.
 
     movers: {frame zone (without _compile): (scene, [offset of each path point from the first, inches])}; each is drawn in that
-    zone, whose geometry the game moves along its path. Its bounds cover the whole way."""
+    zone, whose geometry the game moves along its path. Its bounds cover the whole way. visibility: the frame's visibility.dat."""
     if movers is not None and not isinstance(movers, dict):
         raise ValueError("movers must be an object")
     movers = movers or {}
     piece = eagl_model.Piece(ord_, orl)
     found = {h: b for h, b in lists(piece).items() if "_collision_" not in zone_of(piece, h)}
-    target_zone = main_zone(piece, found)
+    target_zone = main_zone(piece, found, visibility)
     zones = {zone_of(piece, h) for h in found}
     for zone in movers:
         if zone + "_compile" not in zones:
@@ -474,10 +480,12 @@ def package(archive: bytes, glb: Path, extra: dict[str, bytes], movers: dict | N
             placed[zone] = ([(image, parts) for image, parts in groups[name].values()], [p - pts[0] for p in pts[1:]])
         files["moving_geo.dat"] = text.encode("latin1")
     still = [(image, parts) for image, parts in groups.get(None, {}).values()]
-    main = main_zone(eagl_model.Piece(files["pitch.ord"], files["pitch.orl"]))
-    files["pitch.ord"], files["pitch.orl"], images = rebuild(files["pitch.ord"], files["pitch.orl"], still, placed)
+    visibility = files.get("visibility.dat", b"").decode("latin1")
+    piece = eagl_model.Piece(files["pitch.ord"], files["pitch.orl"])
+    main = main_zone(piece, visibility=visibility)
+    files["pitch.ord"], files["pitch.orl"], images = rebuild(files["pitch.ord"], files["pitch.orl"], still, placed, visibility)
     if "visibility.dat" in files:
-        files["visibility.dat"] = show_always(files["visibility.dat"].decode("latin1"), [main] + [z + "_compile" for z in placed]).encode("latin1")
+        files["visibility.dat"] = show_always(visibility, [main] + [z + "_compile" for z in placed]).encode("latin1")
     names = set(re.findall(rb"SHAPENAME=(\w+),", files["pitch.orl"]))
     frame_ssh = files["pitch.ssh"]
     files["pitch.ssh"] = textures({n.decode() for n in names}, images)
@@ -515,7 +523,6 @@ def crowd(files: dict, frame_ssh: bytes, own: bool) -> None:
         pictures[picture] = Image.frombytes("RGBA", (w, h), pixels)
     if pictures:
         files["pitch.ssh"] = ssh_pack.add(files["pitch.ssh"], pictures)
-
 
 def budget(archive, scene, path):
     """Report empirical load budgets. A larger archive is a risk, not a proven hard limit."""

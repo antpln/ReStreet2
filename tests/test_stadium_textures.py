@@ -91,6 +91,16 @@ def test_show_always_turns_on_every_camera_for_drawn_zones():
     assert stadium_model.show_always(text, []) == text
 
 
+def test_main_zone_prefers_complete_visibility_groups():
+    from types import SimpleNamespace
+    piece = SimpleNamespace(symbols=[("__BBOX:::Zone_b_compile", 10), ("__BBOX:::Zone_a_compile", 20)])
+    lists = {10: 1, 20: 1, 21: 1, 22: 1, 23: 1}
+    visibility = "Zone_b_compile,3\r\nZone_a_compile,4\r\n"
+    assert stadium_model.main_zone(piece, lists, visibility) == "Zone_a_compile"
+    assert stadium_model.main_zone(piece, lists) == "Zone_b_compile"
+    assert stadium_model.main_zone(piece, lists, visibility.replace(",3", ",1")) == "Zone_b_compile"
+
+
 def _floor(tmp_path):
     import glb
     s = glb.Scene().material("floor", Image.new("RGBA", (64, 64), (90, 90, 90, 255)))
