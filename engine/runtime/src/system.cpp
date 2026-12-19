@@ -300,6 +300,22 @@ void track_words() {
     }
 }
 
+// PS2_DUMP_EVERY=N with PS2_DUMP_DIR=dir: every N frames main memory goes to dir/ram_<frame>.bin (written to a .tmp name, then renamed,
+// so a reader never sees half a file), for checks of the game's own structures while it runs (tools/heap_check.py). The reader
+// deletes what it has looked at; a run without one fills the folder by 32 MB a dump.
+void dump_every() {
+    static const unsigned every = [] { const char *v = std::getenv("PS2_DUMP_EVERY"); return v ? static_cast<unsigned>(std::strtoul(v, nullptr, 10)) : 0u; }();
+    static const std::string dir = os::env("PS2_DUMP_DIR");
+    if (!every || dir.empty() || g_frames == 0 || g_frames % every != 0) return;
+    char name[48];
+    std::snprintf(name, sizeof name, "/ram_%08llu.bin", static_cast<unsigned long long>(g_frames));
+    const std::string path = dir + name, tmp = path + ".tmp";
+    if (std::FILE *f = os::open(tmp, "wb")) {
+        const bool ok = std::fwrite(g_ram, 1, kRamSize, f) == kRamSize;
+        if (std::fclose(f) == 0 && ok) std::rename(tmp.c_str(), path.c_str());
+    }
+}
+
 // PS2_IOP_LOAD=1: every 100 frames, the real time per frame the emulation thread spent on the IOP side (see load_stats.hpp)
 void report_load() {
     if (!cost::g_on || g_frames % 100 != 0) return;
@@ -429,6 +445,7 @@ void vblank() {
     online::after_frame();
     apply_patches(false);
     track_words();
+    dump_every();
     ee::live::frame_tick();   // code windows that settled are translated in the background, finished libraries come in here (docs/gvz.md)
     path1_vblank_fence();
     if (g_options.on_vblank) g_options.on_vblank();
