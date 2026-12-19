@@ -62,3 +62,40 @@ static inline bool movie_skip(std::uint32_t name) {
     if (log) venue_log("[movie] %s%s\n", s, skip ? " (skipped)" : "");
     return skip;
 }
+// The player stats table: 0x12d208 builds it from the database at boot, 0x12d3d8 loads it from a save. Records of 0x1c bytes from
+// obj+4 ({id, position, 5 stats}, in id order), their count at obj+0x4f34. A save holds its count and its first 362 records (0x2798
+// bytes), so the players added since it was written (a mod installed later) are not in it: the load zeroes their rows and Starting
+// Four shows them at 0. The table as built goes aside, and after a load every player the save does not have goes back in, in id
+// order; the save's own records (a created player, Rule The Street upgrades) stay as they are.
+struct PlayerRecord { std::uint32_t w[7]; };
+static PlayerRecord g_built_players[724];  // 0x4f30 bytes between the records and the count
+static std::uint32_t g_built_count = 0, g_built_table = 0;
+static inline void player_table_built(std::uint32_t obj) {
+    const std::uint32_t n = ld32(obj + 0x4F34u);
+    g_built_count = n < 724u ? n : 724u;
+    g_built_table = obj;
+    for (std::uint32_t i = 0; i < g_built_count; ++i)
+        for (std::uint32_t k = 0; k < 7u; ++k) g_built_players[i].w[k] = ld32(obj + 4u + i * 0x1Cu + 4u * k);
+}
+static inline void player_table_loaded(std::uint32_t obj) {
+    if (obj != g_built_table || !g_built_count) return;  // a run that began from a quick save never saw the table built
+    const std::uint32_t saved = ld32(obj + 0x4F34u), n = saved < 362u ? saved : 362u;
+    static PlayerRecord merged[724];
+    std::uint32_t out = 0, i = 0, j = 0, added = 0;
+    while ((i < n || j < g_built_count) && out < 724u) {
+        const std::uint32_t at = obj + 4u + i * 0x1Cu, id = i < n ? ld32(at) : 0xFFFFFFFFu;
+        if (j < g_built_count && g_built_players[j].w[0] < id) {
+            merged[out++] = g_built_players[j++];
+            ++added;
+            continue;
+        }
+        if (j < g_built_count && g_built_players[j].w[0] == id) ++j;
+        for (std::uint32_t k = 0; k < 7u; ++k) merged[out].w[k] = ld32(at + 4u * k);
+        ++out, ++i;
+    }
+    if (!added && out == saved) return;
+    for (std::uint32_t r = 0; r < out; ++r)
+        for (std::uint32_t k = 0; k < 7u; ++k) st32(obj + 4u + r * 0x1Cu + 4u * k, merged[r].w[k]);
+    st32(obj + 0x4F34u, out);
+    dprintf(2, "[players] the save has %u players; %u of the game's own were not in it and are back (%u in all)\n", n, added, out);
+}

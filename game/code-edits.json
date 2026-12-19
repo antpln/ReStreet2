@@ -186,5 +186,29 @@
     "c.budget -= 2; if (!c.r[18].w[0]) { st32(c.r[19].w[0], 0u); goto L_0022C384; }"
    ]
   ]
+ },
+ {
+  "unit": "unit_000B.cpp",
+  "why": "The player stats table as the game builds it from the database (0x12d208), kept for player_table_loaded.",
+  "after": "L_0012D3A0:",
+  "before": "L_0012D3A8:",
+  "edits": [
+   [
+    "c.budget -= 2;",
+    "c.budget -= 2; player_table_built(c.r[18].w[0]);"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_000B.cpp",
+  "why": "A save holds the player stats table without the players added since it was written (mods): put them back after the load (0x12d3d8), or Starting Four shows them at 0.",
+  "after": "L_0012D444:",
+  "before": "L_0012D460:",
+  "edits": [
+   [
+    "    set32(c.r[2], 0u + 1u);",
+    "    player_table_loaded(c.r[17].w[0]); set32(c.r[2], 0u + 1u);"
+   ]
+  ]
  }
 ]
