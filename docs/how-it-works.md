@@ -86,6 +86,20 @@ MTAPMAN drives a multitap in port 2: device 0x21 on SIO2 ports 2 and 3, `12` ask
 - Minecraft stadium: 10,097 quads, 52 textures.
 
 
+### Collision and camera data
+
+Counting the lines of `wall.dat` in the ten PAL venue archives gives one triangle count followed by three
+`x,y,z,surface` rows per face. The largest is Roma with 156 faces. Westway's long wall at positive z faces
+towards negative z. The GLB conversion reflects x, so the wall writer reverses winding to keep the normal.
+
+Match camera data lives outside the stadium. Decode the RefPack members `initstay.big` in `DATA/INITSTAZ.BIG`
+and then `cameras.viv`. All 11 PAL `*Ct.bin` tracks have the same pattern of little-endian
+`0x056b6eab, 0, 0, float` records. The first 16 between the first `SideCamera` and `EndCamera` names
+vary with the side view and venue. The next five are left alone. There are 18 after `EndCamera`, or 20 for Westway.
+Offsets differ between tracks. The converter checks the counts and scales signed values in place before repacking.
+With the same generated stadium and Play Now inputs, frame 4860 showed more of both sidelines and a smaller far
+goal at an end distance scale of 1.65 than at the default. The side mapping is inferred from the track layout.
+
 ## Checking custom squads and venues in game
 
 On a fresh card, Play Now reached a match with one fitted player and four players borrowed from the game.

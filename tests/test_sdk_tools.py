@@ -80,6 +80,108 @@ class DevTools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cycle"):
             sdk_stadium.load(path)
 
+    def test_match_camera_tracks(self):
+        import struct
+        import disc_layer
+        import mod_content
+        import refpack
+
+        def key(distance):
+            return struct.pack("<IIIf", 0x056B6EAB, 0, 0, distance)
+
+        def pack(track):
+            archive = disc_layer.big_pack({"SampleCt.bin": track, "frontend.bin": key(10)})
+            inner = disc_layer.big_pack({"first": b"unchanged", "cameras.viv": refpack.encode(archive)})
+            return disc_layer.big_pack({"initstay.big": refpack.encode(inner)})
+
+        def read(data, name):
+            return {n: data[a:a + size] for n, a, size in disc_layer.big_index(data)}[name]
+
+        def track(side, end):
+            return b"SideCamera\0" + key(side) * 16 + key(4) * 5 + b"EndCamera\0" + key(end) * 18
+
+        source = pack(track(-500, 300))
+        for settings, expected in [({"side": 1.5}, track(-750, 300)), ({"end": 0.75}, track(-500, 225))]:
+            result = mod_content.camera_archive(source, settings)
+            inner = refpack.decode(read(result, "initstay.big"))
+            self.assertEqual(read(inner, "first"), b"unchanged")
+            archive = refpack.decode(read(inner, "cameras.viv"))
+            self.assertEqual(read(archive, "SampleCt.bin"), expected)
+            self.assertEqual(read(archive, "frontend.bin"), key(10))
+        with self.assertRaisesRegex(ValueError, "layout"):
+            mod_content.camera_archive(pack(b"unknown"), {"side": 1})
+
+    def test_match_camera_settings(self):
+        import mod_content
+
+        with mock.patch.object(mod_content.game_db, "GameDB"):
+            content = mod_content.Content(mock.Mock(base=self.root))
+        for scale in [True, -1, 0, 3, "near", float("nan")]:
+            with self.assertRaisesRegex(ValueError, "distance_scale"):
+                content.apply("test", {"cameras": {"side": {"distance_scale": scale}}})
+        settings = {"cameras": {"side": {"distance_scale": 1.2}}}
+        content.apply("wide", settings)
+        with self.assertRaisesRegex(ValueError, "already sets"):
+            content.apply("other", settings)
+
+    def test_blender_cameras_and_collision(self):
+        # A visible untextured triangle, an invisible copy and two cameras under a parent.
+        path = self.root / "court.gltf"
+        points = np.array([[-1, -1, 0], [1, -1, 0], [0, 1, 0]], dtype="<f4")
+        (self.root / "mesh.bin").write_bytes(points.tobytes())
+        doc = {
+            "buffers": [{"uri": "mesh.bin", "byteLength": points.nbytes}],
+            "bufferViews": [{"buffer": 0, "byteLength": points.nbytes}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+            "nodes": [
+                {"translation": [2, 0, 0], "children": [1, 2, 3, 4]},
+                {"mesh": 0},
+                {"name": "wall:7.001", "mesh": 0},
+                {"name": "Stand", "camera": 0, "translation": [0, 0, 4], "rotation": [0, 0, 1, 0]},
+                {"name": "Map", "camera": 1, "translation": [0, 0, 4]},
+            ],
+            "cameras": [
+                {"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}},
+                {"type": "orthographic", "orthographic": {"xmag": 4, "ymag": 2, "znear": 0, "zfar": 10}},
+            ],
+        }
+        path.write_text(json.dumps(doc))
+        out = self.root / "court.glb"
+        report = self.cli("import", "stadium", path, out, "--center", 2, 0, 0, "--scale", 2, "--rotate-y", 90, "--mirror-x")
+        self.assertCountEqual(report["cameras"], ["Stand", "Map"])
+        self.assertEqual((report["triangles"], report["wall_triangles"]), (1, 1))
+        scene = sdk_stadium.load(out)
+        np.testing.assert_allclose(scene.cameras["Stand"].eye, [-8, 0, 0], atol=1e-6)
+        np.testing.assert_allclose(scene.cameras["Stand"].up, [0, -1, 0])
+        self.assertEqual(scene.cameras["Map"].projection["orthographic"]["ymag"], 4)
+        for name in report["cameras"]:
+            self.cli("preview", out, "--camera", name, "--out", self.root / "image.png")
+            with Image.open(self.root / "image.png") as im:
+                self.assertEqual(im.getpixel((480, 270)), (255, 255, 255))
+        with self.assertRaisesRegex(ValueError, "unknown camera"):
+            self.cli("preview", out, "--camera", "missing", "--out", self.root / "x.png")
+        with self.assertRaisesRegex(ValueError, "--camera alone"):
+            self.cli("preview", out, "--camera", "Map", "--fov", 40, "--out", self.root / "x.png")
+        walls = []
+        groups = stadium_model.read_groups(out, walls=walls)
+        self.assertEqual(list(groups), [None])
+        data = stadium_model.wall_data(walls).splitlines()
+        self.assertEqual(data[0], b"1")
+        self.assertEqual(len(data), 4)
+        self.assertTrue(all(line.endswith(b",7") for line in data[1:]))
+        self.assertAlmostEqual(float(data[1].split(b",")[2]), 2 * stadium_model.INCHES)
+        doc["nodes"][2]["name"] = "wall:oops"
+        path.write_text(json.dumps(doc))
+        with self.assertRaisesRegex(ValueError, "wall:0"):
+            sdk_stadium.load(path)
+
+    def test_invalid_collision(self):
+        with self.assertRaisesRegex(ValueError, "degenerate"):
+            stadium_model.wall_data([(7, np.zeros((1, 3, 3)))])
+        with self.assertRaisesRegex(ValueError, "156"):
+            stadium_model.wall_data([(7, np.zeros((157, 3, 3)))])
+
     def test_stadium_mesh_lighting_movers_and_camera(self):
         s = sdk_stadium.Scene()
         mat = s.material("brick", Image.new("RGB", (16, 16), "white"))

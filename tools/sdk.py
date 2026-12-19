@@ -6,7 +6,7 @@
   ./restreet sdk check [MOD] [--json] [--target ID] [--installed]   validate packs and report compiled asset budgets; --installed: with the mods that are on
   ./restreet sdk import player IN OUT   fit a skinned glTF/GLB to the game (--config JSON, --atlas PNG, --bones)
   ./restreet sdk import stadium IN OUT  convert a scene (--center X Y Z, --scale, --rotate-y, --mirror-x)
-  ./restreet sdk preview IN --out PNG   offline stadium camera (--eye X Y Z, --target X Y Z, --fov)
+  ./restreet sdk preview IN --out PNG   offline stadium camera (--camera NAME or --eye X Y Z, --target X Y Z, --fov)
   ./restreet sdk tidy-textures MOD      list obsolete HD outputs (--apply moves them into a backup)
   ./restreet sdk version                SDK and pack compatibility version (docs/sdk-tools.md)
   ./restreet sdk versions [--remote]    list local or published runtime and SDK pairs
@@ -315,7 +315,10 @@ def author(a):
         import sdk_stadium
         if a.cmd == "preview":
             scene = sdk_stadium.load(a.input)
-            sdk_stadium.preview(scene, a.eye, a.target, fov=a.fov).save(a.out)
+            if a.camera is not None and any(x is not None for x in (a.eye, a.target, a.fov)):
+                raise ValueError("use --camera alone or specify --eye, --target and --fov")
+            sdk_stadium.preview(scene, a.eye or (10, 6, 8), a.target or (0, 1, 0),
+                                fov=60 if a.fov is None else a.fov, camera=a.camera).save(a.out)
         else:
             scene = sdk_stadium.load(a.input, scale=a.scale, rotate_y=a.rotate_y, center=a.center,
                                      mirror_x=a.mirror_x, max_side=a.max_side, drop=a.drop)
@@ -494,6 +497,10 @@ def schema():
         "teams": {"type": "object", "additionalProperties": {"type": "object", "required": ["like", "players"], "additionalProperties": False, "properties": {
             "like": who, "name": text, "rating": {**stat, "minimum": 1}, "bench": {"type": "array", "items": who}, "players": {"type": "array", "minItems": 5, "maxItems": 5, "items": who, "description": "the fourth keeps goal"},
             "flag": {"type": "string"}, "columns": free}}},
+        "cameras": {"type": "object", "additionalProperties": False, "properties": {
+            view: {"type": "object", "required": ["distance_scale"], "additionalProperties": False,
+                   "properties": {"distance_scale": {"type": "number", "minimum": 0.5, "maximum": 2}}}
+            for view in ("side", "end")}},
         "stadiums": {"type": "object", "additionalProperties": {"type": "object", "required": ["model"], "oneOf": [{"required": ["like"]}, {"required": ["replaces"]}], "additionalProperties": False, "properties": {
             "like": {"type": "string"}, "replaces": {"type": "string"}, "name": {"type": "string", "minLength": 1, "maxLength": 24}, "country": {"type": "string", "minLength": 1, "maxLength": 24},
             "model": {"type": "string"}, "files": {"type": "object", "additionalProperties": {"type": "string"}}, "columns": free,
@@ -548,9 +555,10 @@ def main(argv=None):
     p = sub.add_parser("preview")
     p.add_argument("input", type=Path, help="stadium GLB or glTF")
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--eye", type=float, nargs=3, default=(10, 6, 8))
-    p.add_argument("--target", type=float, nargs=3, default=(0, 1, 0))
-    p.add_argument("--fov", type=float, default=60, help="vertical field of view, degrees")
+    p.add_argument("--camera", help="use a named camera node from the scene")
+    p.add_argument("--eye", type=float, nargs=3)
+    p.add_argument("--target", type=float, nargs=3)
+    p.add_argument("--fov", type=float, help="vertical field of view, degrees")
     p = sub.add_parser("shot"); p.add_argument("mods", nargs="*"); p.add_argument("--out", required=True); p.add_argument("--team"); p.add_argument("--stadium")
     p.add_argument("--frames", type=int, default=600); p.add_argument("--every", type=int, default=100); p.add_argument("--keep-layer", action="store_true")
     p.add_argument("--scenario", type=Path, help="replay a shot scenario.json instead of the default menu script")

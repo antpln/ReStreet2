@@ -73,7 +73,45 @@ Edit the generated `heights/make.py` for a complete example of baked ground ligh
 ./restreet sdk check "$work/heights" --json
 ```
 
-Import reads the default static scene, flattens node transforms, subtracts the source centre, rotates about y in degrees and scales to metres. Repeat `--drop` for exact material names. Use `--mirror-x` to reflect positions and reverse winding on export. Place the floor at y = 0. The pitch spans ±16.83 m along x and ±9.35 m along z. Goals are 5.16 m wide and 1.37 m high. Collision, cameras and player lighting come from the base venue.
+Import reads the default static scene, flattens node transforms, subtracts the source centre, rotates about y in degrees and scales to metres. Repeat `--drop` for exact material names. Use `--mirror-x` to reflect positions and reverse winding on export. Place the floor at y = 0. The pitch spans ±16.83 m along x and ±9.35 m along z. Goals are 5.16 m wide and 1.37 m high. By default collision, match cameras and player lighting come from the base venue.
+
+### Bring a stadium over from Blender
+
+1. Import the generated `heights/models/stadium.glb` in Blender as a scale reference, or start with your own scene. Keep a separate `.blend` source. The pitch runs along Blender X, with Z up and one metre per unit. Put the centre spot at the origin.
+2. Build the visible mesh and give textured surfaces UVs. Bake procedural materials to base colour images. Use simple flat colours on untextured objects. Keep the goals and markings aligned with the pitch dimensions above.
+3. Add cameras and name the **objects**, for example `Corner` or `Overhead`. The starter includes both. Use perspective or orthographic projection. Parent transforms and roll are supported. The importer takes a static view of the scene, so bake constraints to the pose you want.
+4. Export glTF 2.0 as a GLB with **Cameras** enabled, the default +Y up, and mesh compression off. Include the cameras and any collision meshes in the export selection. Save outside the generated mod directory.
+5. Convert the export and use a camera name from the reported `cameras` list to make the venue picker picture.
+
+```sh
+./restreet sdk import stadium court.glb "$work/heights/models/stadium.glb"
+./restreet sdk preview "$work/heights/models/stadium.glb" --camera Corner --out "$work/heights/preview.png"
+./restreet sdk check "$work/heights" --json
+./restreet sdk shot "$work/heights" --stadium heights --out "$work/match" --renderer gpu --frames 1100
+```
+
+The preview fits the authored camera frame into 960×540. A camera without a saved aspect ratio uses the output aspect. The camera moves with the mesh when you centre, scale, rotate or mirror it. Use either `--camera` or the manual eye, target and vertical field of view options. Blender cameras are available for previews and picker art. Match cameras track play using the game's own rigs.
+
+### Author collision walls
+
+By default the base stadium supplies all collision. To replace **all** its ball walls, export separate static mesh objects named `wall:7`, `wall:7.001`, `wall:15:goal` and so on. The number is the game's surface code (0–32). Westway uses 7 for its long touchline walls and 15 around the goals. Point face normals into the court. Include both ends and goal recesses, even if you only changed one side. The SDK converts these triangles to inches and omits them from the drawing and texture budget. They need no UVs or materials.
+
+Keep the collision mesh simple. The converter accepts up to 156 nondegenerate triangles, the largest count observed in the base venues. Check `wall_triangles` in the import report. Remove any `files.wall.dat` override before using wall objects. The match rules, goal detection and player starting positions still assume the original pitch. Check rebounds and sight lines in play.
+
+### Change the match camera distance
+
+In `content.json`, add a top-level `cameras` entry alongside `stadiums`. You can also make a camera-only mod. Each view is optional.
+
+```json
+{
+  "cameras": {
+    "end": {"distance_scale": 1.25},
+    "side": {"distance_scale": 0.9}
+  }
+}
+```
+
+The multiplier applies to the selected tracking view across **all venues** while the mod is enabled. The SDK accepts 0.5 to 2, with 1 keeping the original distances. A larger multiplier moves the camera farther away. Keep nearby roofs and stands out of its path. Only one enabled pack may set each view. These settings preserve the game's tracking and transitions. They do not switch the camera mode or turn a Blender camera into a fixed gameplay viewpoint.
 
 ### Python API
 
@@ -87,6 +125,7 @@ With `tools` on the module path, import `sdk_stadium`. The generated script sets
 | Light a surface | Append `Light(position, rgb, power, reach=30)` to `world.lights` on a `World()`. Register shadow boxes with `world.occluder(low, high)`. Pass `world=world, div=(8, 4)` to a quad for a grid of vertex colours. Use an integer subdivision for a box. |
 | Bake a picture | `to_image(bake(world, albedo, origin, right_vector, up_vector))` takes an H×W×3 float array with colours in 0..1. Use the same vectors for the quad. |
 | Move a part | Draw on `s.mover("sign")` at its first waypoint. Use `s.path(points)` to convert waypoints for [content.json movers](sdk.md#moving-parts). Imported nodes named `mover:sign` retain the group. Supply the route in the exported GLB's axes. |
+| Set a view | `s.camera("Stand", (0, 7, 12), (0, 0, 0), fov=55)` and `preview(s, camera="Stand")`. For an overhead shot pass `up=(0, 0, -1)` to `s.camera`. |
 | Inspect and save | `s.stats()` estimates usage. `preview(s, eye, target, size=(960, 540), fov=60)` returns a Pillow image in authored coordinates. `s.save(path)` writes a self-contained GLB. The CLI preview uses the saved GLB's axes. |
 
 Offline previews approximate perspective, depth, cutouts and vertex colours. The game also quantizes pictures and applies its own camera settings. Check the converted pack for triangle count, picture count, texture bytes and archive bytes relative to the base venue. Budget warnings are estimates. Reduce texture dimensions or simplify distant geometry first.

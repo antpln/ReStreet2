@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import struct
 import mod_cache
 from pathlib import Path
@@ -70,15 +71,15 @@ def read(path: Path) -> dict:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError) as e:
         raise ValueError(f"content.json is not valid JSON: {e}") from e
-    if not isinstance(data, dict) or set(data) - {"players", "teams", "stadiums", "tables", "memory"}:
-        raise ValueError("content.json may have only players, teams, stadiums, tables and memory")
+    if not isinstance(data, dict) or set(data) - {"players", "teams", "stadiums", "tables", "memory", "cameras"}:
+        raise ValueError("content.json may have only players, teams, stadiums, cameras, tables and memory")
     for name, part in data.items():
         if name == "memory":
             if not isinstance(part, list) or any(not isinstance(v, dict) for v in part):
                 raise ValueError("content.json: memory holds a list of {address, bytes, value}")
             continue
         if not isinstance(part, dict) or any(not isinstance(v, dict) for v in part.values()):
-            raise ValueError("content.json: players, teams, stadiums and tables each hold {name: {...}}")
+            raise ValueError("content.json: players, teams, stadiums, cameras and tables each hold {name: {...}}")
     return data
 
 
@@ -134,6 +135,50 @@ def known(where: str, entry: dict, keys: set[str]) -> None:
         raise ValueError(f"{where}: unknown {', '.join(sorted(set(entry) - keys))}; possible: {', '.join(sorted(keys))}")
 
 
+CAMERA_ARCHIVE = "DATA/INITSTAZ.BIG"
+
+
+def camera_archive(big: bytes, scales: dict) -> bytes:
+    """Adjust the PAL venue camera tracks without touching menu cameras or replay tracks."""
+    def edit(data, members):
+        if members:
+            name = members[0]
+            entry = next(((a, s) for n, a, s in disc_layer.big_index(data) if n == name), None)
+            if entry is None:
+                raise ValueError(f"missing camera archive {name}")
+            at, size = entry
+            payload = edit(refpack.decode(data[at:at + size]), members[1:])
+            return disc_layer.big_replace(data, None, {name: (refpack.encode(payload), len(payload))}, align=16)[0]
+
+        result = bytearray(data)
+        found = False
+        for name, at, size in disc_layer.big_index(data):
+            if not name.endswith("Ct.bin"):
+                continue
+            found = True
+            track = data[at:at + size]
+            # In PAL the first 16 distance keys belong to the five side views.
+            # Five unrelated keys follow them before the first end view.
+            side, end = track.find(b"SideCamera\0"), track.find(b"EndCamera\0")
+            key = struct.pack("<III", 0x056B6EAB, 0, 0)
+            offsets = [m.start() for m in re.finditer(re.escape(key), track)]
+            before = [o for o in offsets if side < o < end]
+            after = [o for o in offsets if o > end]
+            if not 0 <= side < end or len(before) != 21 or len(after) not in (18, 20) or after[-1] + 16 > size:
+                raise ValueError(f"{name}: unrecognized camera layout")
+            for view, entries in (("side", before[:16]), ("end", after)):
+                if view not in scales:
+                    continue
+                for offset in entries:
+                    distance, = struct.unpack_from("<f", track, offset + 12)
+                    struct.pack_into("<f", result, at + offset + 12, distance * scales[view])
+        if not found:
+            raise ValueError("no venue camera tracks")
+        return bytes(result)
+
+    return edit(big, ["initstay.big", "cameras.viv"])
+
+
 def venue_picture(path: Path):
     """The picker stretches its square texture across a landscape photo."""
     from PIL import Image, ImageOps
@@ -165,6 +210,7 @@ class Content:
         self.teams: dict[str, int] = {}
         self.models: dict[str, bytes] = {}
         self.flags: dict[int, object] = {}
+        self.cameras = {}
         self.previews: dict[int, object] = {}
         self.shirts: dict[Path, dict[str, int]] = {}
         self.stadiums: dict[str, int] = {}
@@ -676,6 +722,16 @@ class Content:
             auto_bench.clear()
         for name, t in data.get("stadiums", {}).items():
             self.add_stadium(pack, name, t)
+        cameras = data.get("cameras", {})
+        known("cameras", cameras, {"side", "end"})
+        for view, settings in cameras.items():
+            known(f"cameras.{view}", settings, {"distance_scale"})
+            scale = settings.get("distance_scale")
+            if type(scale) not in (float, int) or not 0.5 <= scale <= 2:
+                raise ValueError(f"cameras.{view}.distance_scale must be between 0.5 and 2")
+            if view in self.cameras:
+                raise ValueError(f"another pack already sets the {view} camera")
+            self.cameras[view] = scale
         self.memory += memory_lines(data.get("memory", []))
         for table, rows in data.get("tables", {}).items():
             for key, edits in rows.items():
@@ -690,6 +746,8 @@ class Content:
 
     def finish(self, only_stadium: str | None = None) -> list[str]:
         """Store the tables in the layer; returns executable edits ("place address bytes value", the runtime's --patches format)."""
+        if self.cameras:
+            self.layer.replace(CAMERA_ARCHIVE, camera_archive(self.layer.read(CAMERA_ARCHIVE), self.cameras))
         # SDK shots redirect the whole table only after every pack has resolved its base.
         if only_stadium:
             if only_stadium not in self.stadiums:
