@@ -4,6 +4,7 @@
 #include "ps2/save_extension.hpp"
 
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -144,6 +145,33 @@ void at_most_the_table() {
     check(out.size() == kTable && out.back().w[0] == kTable, "never more than the table holds, in id order");
 }
 
+// The functions game/hooks.inc calls: a save stages the table, the card write puts it beside the card, a load of that save gets
+// every record back; a load of another save gets nothing.
+void hooks() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "ps2saveexttest";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const std::string card = (dir / "card.ps2").string();
+    use_card(card);
+    std::vector<std::uint32_t> table;
+    for (std::uint32_t id = 1; id <= 400; ++id)
+        for (std::uint32_t k = 0; k < 7; ++k) table.push_back(k ? id + k : id);
+    ps2_saveext_players_saved(table.data(), 400, 400);
+    check(!fs::exists(path_for(card)), "hooks: nothing is written before the card");
+    card_written(card);
+    check(fs::exists(path_for(card)), "hooks: the card write wrote the extension");
+    std::vector<std::uint32_t> out(kTable * 7);
+    std::uint32_t aside = 9;
+    check(ps2_saveext_players_loaded(table.data(), 400, table.data(), 400, out.data(), &aside) == 400 && aside == 0, "hooks: the 400 come back");
+    check(out[399 * 7] == 400 && out[399 * 7 + 6] == 406, "hooks: with their stats");
+    std::vector<std::uint32_t> other = table;
+    other[3] = 0;
+    check(ps2_saveext_players_loaded(other.data(), 400, table.data(), 400, out.data(), &aside) == 0, "hooks: another save gets nothing");
+    use_card("");
+    fs::remove_all(dir);
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -157,6 +185,7 @@ int main(int argc, char **argv) {
     quick_save_start();
     bad_key_lines();
     at_most_the_table();
+    hooks();
     std::printf("save extension: %d of %d checks passed, %d failed\n", checks - failed, checks, failed);
     return failed ? 1 : 0;
 }

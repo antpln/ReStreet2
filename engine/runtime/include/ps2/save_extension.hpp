@@ -64,3 +64,12 @@ void card_written(const std::string &card);
 const Keys &keys();
 
 }
+
+// For game/hooks.inc, which cannot include this header (it is pasted into generated code): records are 7 words each.
+// The game saved its player table (n records, its count `count`): it goes out with the next card write.
+extern "C" void ps2_saveext_players_saved(const std::uint32_t *rows, std::uint32_t n, std::uint32_t count);
+// The game loaded its save (`loaded`: the first min(count, 362) records it read, `count`: the count it read; `built`: the table as
+// built at boot, built_n 0 if the run began from a quick save). Returns the records written to `out` (room for kTable), 0 when the
+// extension is missing or belongs to another save; aside: records of mods not in this build.
+extern "C" std::uint32_t ps2_saveext_players_loaded(const std::uint32_t *loaded, std::uint32_t count, const std::uint32_t *built, std::uint32_t built_n,
+                                                    std::uint32_t *out, std::uint32_t *aside);

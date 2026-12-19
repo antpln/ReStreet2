@@ -371,6 +371,10 @@ std::mutex g_lock;
 std::string g_card;
 std::vector<Chunk> g_staged;
 bool g_has_staged = false;
+// The hooks' memory: the chunks of the last load or save (unknown chunks and mods that are off live on in them), and whether
+// this run's history is the file's (a paired load, or a file this run wrote), which lets the blocks of mods that are off stay.
+std::vector<Chunk> g_previous;
+bool g_ours = false;
 
 bool read_bytes(const std::string &path, std::vector<std::uint8_t> &out) {
     std::ifstream in(os::path(path), std::ios::binary);
@@ -429,6 +433,7 @@ void card_written(const std::string &card) {
         return;
     }
     g_has_staged = false;
+    g_ours = true;
 }
 
 const Keys &keys() {
@@ -444,4 +449,47 @@ const Keys &keys() {
     return k;
 }
 
+}
+
+extern "C" void ps2_saveext_players_saved(const std::uint32_t *rows, std::uint32_t n, std::uint32_t count) {
+    using namespace ps2::saveext;
+    std::vector<Row> table(std::min(n, kTable));
+    for (std::size_t i = 0; i < table.size(); ++i) std::copy(rows + 7 * i, rows + 7 * i + 7, table[i].w);
+    std::vector<Chunk> previous;
+    bool carry;
+    {
+        std::lock_guard<std::mutex> hold(g_lock);
+        previous = g_previous;
+        carry = g_ours;
+    }
+    std::vector<Chunk> chunks = build(table, count, keys(), previous, carry);
+    {
+        std::lock_guard<std::mutex> hold(g_lock);
+        g_previous = chunks;
+    }
+    stage(std::move(chunks));
+}
+
+extern "C" std::uint32_t ps2_saveext_players_loaded(const std::uint32_t *loaded, std::uint32_t count, const std::uint32_t *built, std::uint32_t built_n,
+                                                    std::uint32_t *out, std::uint32_t *aside) {
+    using namespace ps2::saveext;
+    std::vector<Chunk> chunks;
+    load(chunks);
+    std::vector<Row> rows(std::min(count, kSaved)), base(std::min(built_n, kTable)), result;
+    for (std::size_t i = 0; i < rows.size(); ++i) std::copy(loaded + 7 * i, loaded + 7 * i + 7, rows[i].w);
+    for (std::size_t i = 0; i < base.size(); ++i) std::copy(built + 7 * i, built + 7 * i + 7, base[i].w);
+    std::uint32_t apart = 0;
+    const Paired paired = rebuild(chunks, keys(), rows.data(), count, base, result, &apart);
+    {
+        std::lock_guard<std::mutex> hold(g_lock);
+        g_previous = chunks;
+        g_ours = paired == Paired::yes;
+    }
+    if (aside) *aside = apart;
+    if (paired != Paired::yes) {
+        if (paired == Paired::other_save) std::fprintf(stderr, "[save-ext] the extension beside the card belongs to another save; it is not used\n");
+        return 0;
+    }
+    for (std::size_t i = 0; i < result.size(); ++i) std::copy(result[i].w, result[i].w + 7, out + 7 * i);
+    return static_cast<std::uint32_t>(result.size());
 }
