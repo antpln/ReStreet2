@@ -97,3 +97,12 @@ The SDK's Friendly route reached Select Venue through Game Modes. From Marseille
 Amsterdam, Mexico City and London to reach the first added venue. With a custom Westway-based stadium,
 the venue log recorded ID 101 stored as 2 and the disc trace showed the corresponding CUSTOM1.BIG read.
 The match was visible in the final capture. See [the reproduction commands](sdk-tools.md#first-run).
+
+## Checking the game's heaps
+
+A mod whose data does not fit what the game expects can make it write past a block of its heap, and the damage shows only later
+(2026-12-19: a crowd table of a custom stadium, then a match load stuck in the allocator three matches on). `tools/heap_check.py`
+walks every heap of a memory dump: each block header, the chain of blocks and the free list, and names the first broken one.
+For a running game, `PS2_DUMP_EVERY=300 PS2_DUMP_DIR=dir` writes main memory every 300 frames and
+`python3 tools/heap_check.py --watch dir --keep` checks each dump as it comes and stops at the first bad one. With the crowd table
+overrun it reports the broken block 250 frames into the match that caused it.
