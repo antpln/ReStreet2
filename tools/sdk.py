@@ -92,14 +92,6 @@ def yard(path):
 
 
 
-def compatible_range(version: str) -> str:
-    """The versions a new mod accepts: this one and its later patches (docs/versioning.md). While the major number is 0 a minor
-    release may change what mods rely on, so the range stops at the next minor; from 1.0.0 on, at the next major."""
-    import semver
-    v = semver.parse(version)
-    upper = f"0.{v.minor + 1}.0" if v.major == 0 else f"{v.major + 1}.0.0"
-    return f">={version} <{upper}"
-
 
 def new(kind, name, into):
     if not name.replace("-", "").replace("_", "").isalnum(): sys.exit("The name may have letters, digits, - and _.")
@@ -144,7 +136,7 @@ def new(kind, name, into):
     import versions, mod_releases
     components = versions.components()
     meta = {"name": title, "version": "0.1.0", "priority": 50, "sdk": versions.format_version("mod"),
-            "requires": {part: compatible_range(components[part]) for part in ("engine", "sdk")},
+            "requires": {part: mod_releases.compatible_range(components[part]) for part in ("engine", "sdk")},
             "built_with": {"sdk": components["sdk"]}}
     if mod_releases.valid_id(name.lower()):
         meta["id"] = name.lower()
@@ -505,7 +497,7 @@ def schema():
         "stadiums": {"type": "object", "additionalProperties": {"type": "object", "required": ["model"], "oneOf": [{"required": ["like"]}, {"required": ["replaces"]}], "additionalProperties": False, "properties": {
             "like": {"type": "string"}, "replaces": {"type": "string"}, "name": {"type": "string", "minLength": 1, "maxLength": 24}, "country": {"type": "string", "minLength": 1, "maxLength": 24},
             "model": {"type": "string"}, "files": {"type": "object", "additionalProperties": {"type": "string"}}, "columns": free,
-            "preview": {"type": "string", "description": "picture for the venue picker (cut to 256x256)"},
+            "preview": {"type": "string", "description": "landscape picture for the venue picker (approximately 16:9)"},
             "movers": {"type": "object", "description": "scene parts that travel: GLB nodes named mover:NAME, modelled at the first point; at most the frame's moving zones (Westway 3)",
                        "additionalProperties": {"type": "object", "required": ["path", "speed"], "additionalProperties": False, "properties": {
                 "path": {"type": "array", "minItems": 2, "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "description": "points in metres, the GLB's axes"},

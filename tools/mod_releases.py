@@ -89,6 +89,20 @@ def verified(release, target):
                and target["commit"] in entry.get("verified_commits", []) for entry in catalog.values())
 
 
+def compatible_range(version: str) -> str:
+    """The versions a mod made with this one accepts: it and its later patches (docs/versioning.md). While the major number is 0 a
+    minor release may change what mods rely on, so the range stops at the next minor; from 1.0.0 on, at the next major."""
+    v = semver.parse(version)
+    upper = f"0.{v.minor + 1}.0" if v.major == 0 else f"{v.major + 1}.0.0"
+    return f">={version} <{upper}"
+
+
+def as_range(text):
+    """A mod's requirement as a range. A bare version is what `sdk new` of SDK 0.1.0 wrote for "made with this one", so it also
+    accepts the later patches; "=1.2.3" is exact."""
+    return compatible_range(text) if isinstance(text, str) and semver.valid(text) and not semver.parse(text).pre else text
+
+
 def compatibility(meta, target, *, release=None, validated=False, errors=()):
     """The same compatibility decision for the runtime, SDK, and mod picker."""
     if errors:
@@ -113,7 +127,7 @@ def compatibility(meta, target, *, release=None, validated=False, errors=()):
         try:
             semver.parse_range(requirement)
             have = components.get(component)
-            matches = have and semver.satisfies(have, requirement)
+            matches = have and semver.satisfies(have, as_range(requirement))
         except (TypeError, ValueError):
             return "incompatible", f"invalid {component} range {requirement!r}"
         if not matches:

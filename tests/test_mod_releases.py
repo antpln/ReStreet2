@@ -119,6 +119,20 @@ class Releases(rt.Base):
         self.assertFalse((self.data / "mods/city").exists())
         self.assertFalse((self.data / "restreet.lock.json").exists())
 
+    def test_a_bare_version_accepts_later_patches(self):
+        """SDK 0.1.0's `sdk new` wrote "engine": "0.1.0"; such mods keep working on the patches of that minor (docs/versioning.md)."""
+        target = {"components": {"engine": "0.1.1", "sdk": "0.1.1"}, "formats": {"mod": 2}}
+        meta = {"sdk": 2, "requires": {"engine": "0.1.0", "sdk": "0.1.0"}}
+        self.assertEqual(mod_releases.compatibility(meta, target)[0], "compatible")
+        for engine in ("0.1.2", "0.2.0", "0.0.9"):
+            target["components"]["engine"] = engine
+            self.assertEqual(mod_releases.compatibility(meta, target)[0], "compatible" if engine == "0.1.2" else "incompatible")
+        target["components"].update(engine="1.2.0", sdk="1.0.0")
+        meta["requires"] = {"engine": "1.0.0", "sdk": "=1.0.0"}
+        self.assertEqual(mod_releases.compatibility(meta, target)[0], "compatible")  # from 1.0.0 on, up to the next major
+        target["components"]["sdk"] = "1.0.1"
+        self.assertEqual(mod_releases.compatibility(meta, target)[0], "incompatible")  # "=" stays exact
+
     def test_manual_setup_never_executes(self):
         result = self.install(self.publish(manual=True))
         self.assertTrue(Path(result["setup_script"]).is_file())

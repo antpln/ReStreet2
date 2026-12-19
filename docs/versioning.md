@@ -90,6 +90,8 @@ It changes only the number in each file. Commit, then tag (the owner pushes tags
 Version comparisons and ranges (`>=0.1.0 <0.3.0`, `=1.2.3`, `*`) use `tools/semver.py`, and `launcher/src-tauri/src/semver.rs`
 in the launcher; `tests/data/semver_vectors.json` holds the cases both must agree on. A pre-release only matches a range that names a
 pre-release of the same version. Older mods with versions like `0.1` are read leniently (`semver.legacy`) and stay loadable.
+In a mod's `requires`, a bare version (`"engine": "0.1.0"`, what SDK 0.1.0's `sdk new` wrote) also accepts its later patches
+(`>=0.1.0 <0.2.0`; from 1.0.0 on, up to the next major); `=0.1.0` is exact.
 
 ## Release packaging
 

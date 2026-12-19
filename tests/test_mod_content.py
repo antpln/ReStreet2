@@ -309,12 +309,28 @@ class Models(unittest.TestCase):
         self.assertLess(out[0, 0, 0], out[16, 16, 0] * .7)  # darker edges, as the game's flags have
         self.assertGreater(out[16, 16, 0], out[16, 16, 2])  # yellowed paper
 
+    def test_picker_keeps_both_ends_of_a_wide_photo(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "view.png"
+            picture = Image.new("RGB", (800, 450), "black")
+            picture.paste("red", (0, 0, 100, 450))
+            picture.paste("blue", (700, 0, 800, 450))
+            picture.save(path)
+            packed = mod_content.venue_picture(path)
+            self.assertEqual(packed.size, (256, 256))
+            self.assertEqual(packed.getpixel((16, 128)), (255, 0, 0))
+            self.assertEqual(packed.getpixel((240, 128)), (0, 0, 255))
+
     def test_venue_pictures_by_id(self):
         from PIL import Image
         import ssh_decode, ssh_pack
         frame = Image.new("RGBA", (8, 8), (9, 9, 9, 0)); frame.paste((9, 9, 9, 128), (1, 1, 7, 7))
         globe = Image.new("RGBA", (4, 4), (0, 0, 200, 128))
-        files = {"venuelg.ssh": ssh_pack.build({"venuelg_0": frame}), "venue.ssh": ssh_pack.build({"venue_0": globe, "venue_3": globe})}
+        highlighted = globe.copy()
+        highlighted.paste((225, 0, 0, 128), (1, 1, 3, 3))
+        files = {"venuelg.ssh": ssh_pack.build({"venuelg_0": frame}),
+                 "venue.ssh": ssh_pack.build({"venue_0": globe, "venue_3": globe, "venue_7": highlighted, "venue_99": globe})}
         content, stored = object.__new__(mod_content.Content), {}
         content.layer = type("L", (), {"read": lambda s, n: disc_layer.big_pack(files),
                                         "replace": lambda s, n, data, may_move: stored.update(name=n, data=data)})()
@@ -323,7 +339,9 @@ class Models(unittest.TestCase):
         self.assertEqual(stored["name"], "DATA/APTANIMS/FEART.BIG")
         big = stored["data"]
         for member, want in (("venuelg.ssh", {"venuelg_101": ((250, 0, 0, 0), (250, 0, 0, 128)), "venuelg_102": ((0, 250, 0, 0), (0, 250, 0, 128))}),
-                             ("venue.ssh", {"venue_101": ((0, 0, 200, 128),) * 2, "venue_102": ((0, 250, 0, 128),) * 2})):
+                             ("venue.ssh", {"venue_101": ((0, 0, 200, 128),) * 2, "venue_102": ((0, 250, 0, 128),) * 2,
+                                            "venue_7": ((0, 0, 200, 128), (225, 0, 0, 128)),
+                                            "venue_99": ((0, 0, 200, 128), (149, 122, 85, 128))})):
             at, size = {n: (o, s) for n, o, s in disc_layer.big_index(big)}[member]
             ssh = big[at:at + size]
             names, entries = ssh_pack.names(ssh), ssh_decode.images(ssh)

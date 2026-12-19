@@ -88,3 +88,44 @@ def test_show_always_turns_on_every_camera_for_drawn_zones():
     text = "2\r\nZone_b_compile,1\r\nvgrp_b,0,1,1\r\nZone_x_compile,2\r\nvgrp_x1,0,0,1\r\nvgrp_x2,1,0,1\r\n"
     assert stadium_model.show_always(text, ["Zone_x_compile"]) == "2\r\nZone_b_compile,1\r\nvgrp_b,0,1,1\r\nZone_x_compile,2\r\nvgrp_x1,1,1,1\r\nvgrp_x2,1,1,1\r\n"
     assert stadium_model.show_always(text, []) == text
+
+
+def test_main_zone_prefers_complete_visibility_groups():
+    from types import SimpleNamespace
+    piece = SimpleNamespace(symbols=[("__BBOX:::Zone_b_compile", 10), ("__BBOX:::Zone_a_compile", 20)])
+    lists = {10: 1, 20: 1, 21: 1, 22: 1, 23: 1}
+    visibility = "Zone_b_compile,3\r\nZone_a_compile,4\r\n"
+    assert stadium_model.main_zone(piece, lists, visibility) == "Zone_a_compile"
+    assert stadium_model.main_zone(piece, lists) == "Zone_b_compile"
+    assert stadium_model.main_zone(piece, lists, visibility.replace(",3", ",1")) == "Zone_b_compile"
+
+
+def _floor(tmp_path):
+    import glb
+    s = glb.Scene().material("floor", Image.new("RGBA", (64, 64), (90, 90, 90, 255)))
+    s.quad("floor", (-20, 0, 6), (20, 0, 6), (20, 0, -6), (-20, 0, -6), repeat=(4, 2))
+    s.save(tmp_path / "s.glb")
+    return tmp_path / "s.glb"
+
+
+def test_the_frames_crowd_goes_with_its_pictures(tmp_path):
+    """Westway's crowd draws with bk2d, a picture of the pitch.ssh the scene replaces. Without it the game files a crowd material
+    per level into a table sized for one (crowds.dat PARAMS) and overwrites the heap; the next match load then hangs."""
+    import disc_layer
+    out = stadium_model.package(_frame("WESTWAY"), _floor(tmp_path), {})
+    files = {n: out[o:o + k] for n, o, k in disc_layer.big_index(out)}
+    assert not {"crowds.dat", "Crowd_Biker.ord", "Crowd_Biker.orl"} & set(files)
+
+
+def test_a_packs_own_crowd_keeps_the_frames_pictures(tmp_path):
+    import pytest
+    import disc_layer, ssh_pack
+    frame = _frame("WESTWAY")
+    crowds = {n: frame[o:o + k] for n, o, k in disc_layer.big_index(frame)}["crowds.dat"]
+    mine = crowds.replace(b"PRISHIFT, 0,-25", b"PRISHIFT, 0,-20")
+    out = stadium_model.package(frame, _floor(tmp_path), {"crowds.dat": mine})
+    files = {n: out[o:o + k] for n, o, k in disc_layer.big_index(out)}
+    assert files["crowds.dat"] == mine and "Crowd_Biker.ord" in files
+    assert "bk2d" in ssh_pack.names(files["pitch.ssh"])
+    with pytest.raises(ValueError, match="nope"):
+        stadium_model.package(frame, _floor(tmp_path), {"crowds.dat": mine.replace(b",bk2d,", b",nope,")})

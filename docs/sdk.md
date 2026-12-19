@@ -68,6 +68,7 @@ s.save("stadium.glb")
 Limits: a body is at most 14 bones and 30 weightings; a stadium about 10,000 quads, one texture per material; picture sides become powers of two up to 1024
 (the game's venues use one 1024x512 ground and mostly 64 to 256 pictures), in 256 colours, and pixel art of 32 or less is enlarged to 64 without blur.
 The ball's walls, light and cameras of a stadium are those of the venue it is `like`; `"files": {"wall.dat": "...", "lit.dat": "..."}` replaces them.
+The venue's crowd is left out with the rest of what it draws; a pack's own `crowds.dat` in `files` brings it back, drawn with the venue's crowd pictures.
 A complete example is the Minecraft mod (a repository of its own): it fits Minecraft's boxes onto the skeleton and makes everything from
 Mojang's jar on the player's computer. `sdk new model` is a smaller one.
 
