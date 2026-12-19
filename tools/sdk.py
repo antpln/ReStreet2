@@ -505,7 +505,7 @@ def schema():
         "stadiums": {"type": "object", "additionalProperties": {"type": "object", "required": ["model"], "oneOf": [{"required": ["like"]}, {"required": ["replaces"]}], "additionalProperties": False, "properties": {
             "like": {"type": "string"}, "replaces": {"type": "string"}, "name": {"type": "string", "minLength": 1, "maxLength": 24}, "country": {"type": "string", "minLength": 1, "maxLength": 24},
             "model": {"type": "string"}, "files": {"type": "object", "additionalProperties": {"type": "string"}}, "columns": free,
-            "preview": {"type": "string", "description": "picture for the venue picker (cut to 256x256)"},
+            "preview": {"type": "string", "description": "landscape picture for the venue picker (approximately 16:9)"},
             "movers": {"type": "object", "description": "scene parts that travel: GLB nodes named mover:NAME, modelled at the first point; at most the frame's moving zones (Westway 3)",
                        "additionalProperties": {"type": "object", "required": ["path", "speed"], "additionalProperties": False, "properties": {
                 "path": {"type": "array", "minItems": 2, "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "description": "points in metres, the GLB's axes"},

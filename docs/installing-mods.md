@@ -64,7 +64,7 @@ Rules, and what `DATA/mod-ids.json` is: [sdk.md, How mods stay apart](sdk.md#how
   Walls the ball bounces off, light and cameras stay the venue's; `"files": {"lit.dat": "light.txt"}` replaces its text files.
   Several packs can use the same base stadium. An addition keeps its own slot even if another pack replaces the base.
   Each stadium needs a unique key across enabled packs. `"preview": "preview.png"` supplies its large picture in Select Venue,
-  cropped to 256×256 with a frayed edge. Without a preview the picker uses the base venue's picture.
+  cropped to fit the wide frame. Use a 16∶9 landscape picture and keep the lower right clear for the map. Without a preview the picker uses the base venue's picture.
   The game can request a shared globe for custom venues. When any added venue supplies a preview, this slot shows a neutral globe.
 - Older packs with the original 18-joint block rig can still load their models. For legacy outfits containing both `top` and
   `bottom` model objects, the loader warns and uses the inherited appearance for unsupported outfit, face, hair and skin fields.

@@ -134,6 +134,14 @@ def known(where: str, entry: dict, keys: set[str]) -> None:
         raise ValueError(f"{where}: unknown {', '.join(sorted(set(entry) - keys))}; possible: {', '.join(sorted(keys))}")
 
 
+def venue_picture(path: Path):
+    """The picker stretches its square texture across a landscape photo."""
+    from PIL import Image, ImageOps
+    with Image.open(path) as source:
+        wide = ImageOps.fit(source.convert("RGB"), (456, 256), Image.Resampling.LANCZOS)
+        return wide.resize((256, 256), Image.Resampling.LANCZOS)
+
+
 class Content:
     """Applies packs' content.json to the tables, lowest priority first; a later pack may name an earlier one's players.
 
@@ -344,17 +352,18 @@ class Content:
             shape = picture_of(f"{prefix}0")
             w, h = shape.size
             new = {}
-            # The picker also requests a single shared globe for unrecognised countries.
-            # Use a neutral globe here so different custom venues never show each other's art.
             if prefix == "venue_" and "venue_99" in names and any(v in VENUE_IDS for v in self.previews):
-                from PIL import ImageDraw
-                globe = Image.new("RGBA", (w, h))
-                pen = ImageDraw.Draw(globe)
-                pen.ellipse((2, 2, w-3, h-3), fill="#486178", outline="#f2dfb6", width=2)
-                pen.ellipse((w//4, 3, 3*w//4, h-4), outline="#f2dfb6", width=2)
-                for y in (h//3, 2*h//3):
-                    pen.line((5, y, w-6, y), fill="#f2dfb6", width=2)
-                new["venue_99"] = globe
+                # The small card uses a shared slot even for known countries.
+                # Retain the game's graticule and paper texture, removing the
+                # red country highlight so the card works for every venue.
+                if "venue_7" in names:
+                    import numpy as np
+                    globe = np.array(picture_of("venue_7"))
+                    red, green, _ = globe[..., :3].astype(int).transpose(2, 0, 1)
+                    globe[red - green > 55, :3] = (149, 122, 85)
+                    new["venue_99"] = Image.fromarray(globe)
+                else:
+                    new["venue_99"] = shape
             for venue, (picture, globe) in self.previews.items():
                 if globe is not None and prefix == "venue_" and f"{prefix}{globe}" in names:
                     new[f"{prefix}{venue}"] = picture_of(f"{prefix}{globe}")
@@ -625,10 +634,9 @@ class Content:
             self.display_name("stadium", db.get("xdbvenues", row, "city_key"), where, self.base_venues)
         put("file", f"stadium/custom{number}.big")
         if "preview" in t:
-            from PIL import Image, ImageOps
             path = self.pack_file(f"{where} preview", t["preview"])
             try:
-                picture = ImageOps.fit(Image.open(path).convert("RGB"), (256, 256), Image.LANCZOS)
+                picture = venue_picture(path)
             except (OSError, ValueError) as e:
                 raise ValueError(f"{where} preview: {t['preview']} is not a picture ({e})") from e
             country = db.get("xdbvenues", row, "country_key").removeprefix("~kCOUNTRY_").replace("_", " ").upper()
