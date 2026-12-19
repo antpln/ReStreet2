@@ -24,6 +24,7 @@ building and lighting stadiums, checking a pack from a script or agent, and veri
 | a new shirt on a human player | `"shirt"`, a picture | `new shirt` |
 | a new stadium | [editable pitch, lights and offline preview](sdk-tools.md#make-a-stadium) | `new stadium`, `sdk import stadium`, `sdk preview` |
 | repaint menus, kits, pitches, faces | `textures/` | `new texture` |
+| a radio station with your music | `content.json` radios | below |
 | change a number in a game table (rules, stats, prices) | `tables` | `new rules` |
 | change a value the running game uses | `memory` | `new memory` |
 | replace a whole file of the disc | `files/` | by hand |
@@ -87,6 +88,22 @@ to draw into), and give its path:
 Points are metres in the GLB's axes, `speed` metres per second, `wait` seconds at each point (one number or one per point). Parts slide
 without turning. Seen in game on Westway: a part is drawn moved along its path, a three-point path works, see-through pictures work on a
 moving part. Keep paths behind the walls: players and the ball do not collide with moving parts.
+
+## Radio stations
+
+```json
+{"radios": {"rooftop": {"name": "Rooftop FM", "description": "Beats from the roof.",
+  "tracks": [{"file": "music/intro.wav", "title": "Intro", "artist": "Me", "album": "Roof", "bpm": 96}, "music/second.mp3"]}}}
+```
+
+Each station comes after the game's four in Radio Stations and plays the way they do: the game's music system plays its tracks one after
+another, and the box in the corner names the track, artist and album. A track is a 16-bit WAV file
+(any rate, mono or stereo), or any file [ffmpeg](https://ffmpeg.org) reads if it is installed; a track without a title is named after its
+file. Up to 25 tracks a station, 120 tracks in all mods together. `bpm` (default 120) is the track's tempo, which the game times its
+changes of song by. The tracks become the game's own kind of music (EA's ADPCM at 32000 Hz, about 2.3 s a piece), once: it takes a few
+seconds a track the first time, and it is kept in the mods cache.
+
+Only share music you may share (LEGAL.md).
 
 ## Pictures
 
@@ -171,7 +188,7 @@ never reach a save and turning one pack off undoes them. Whole texture packs (HD
 
 **What the game keeps.** Ids outside those ranges, a recorded id that the disc uses, names equal to one of the game's own teams or players,
 names starting with `~` (the game reads those as its own text keys), `tables` edits of rows a pack added (their ids are only known once
-the mods are put together; change them with `stat_columns`, `look_columns` or `columns`), and `memory` at 0x8f000 to 0x8f203 (ReStreet's
+the mods are put together; change them with `stat_columns`, `look_columns` or `columns`), and `memory` at 0x8f000 to 0x8f6c7 (ReStreet's
 own, `game/hooks.inc`) are refused. Two installed folders that are the same mod (same `id`, or `NAME` and `NAME.off`) are refused too.
 
 ## Sharing

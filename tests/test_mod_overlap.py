@@ -215,7 +215,7 @@ class Resources(unittest.TestCase):
         self.pack("a", 1, content={"memory": [{"address": "0x8f010", "bytes": 4, "value": 1}]})
         with self.assertRaisesRegex(ValueError, "memory ReStreet itself uses"):
             mod_content.memory_lines(json.loads((self.mods / "a/content.json").read_text())["memory"])
-        self.assertEqual(mod_content.memory_lines([{"address": "0x8f204", "value": 1}]), ["1 8f204 4 1"])
+        self.assertEqual(mod_content.memory_lines([{"address": "0x8f6c8", "value": 1}]), ["1 8f6c8 4 1"])
 
     def test_conflicts_name_only_what_concerns_the_switched_mod(self):
         self.pack("a", 1, ["DATA/X.BIN"]); self.pack("b", 2, ["DATA/X.BIN"]); self.pack("c.off", 3, ["DATA/X.BIN"])

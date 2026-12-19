@@ -20,6 +20,7 @@ from pathlib import Path
 
 import disc_layer
 import game_db
+import radio_content
 import refpack
 
 SDK_VERSION = 2
@@ -34,7 +35,7 @@ VENUE_IDS = range(101, 133)  # from 999: pitches the player creates
 VENUE_ROWS = (0x135BB8, 0x2A220000)  # how many venue rows the game looks at
 VENUE_MAP = 0x8F010  # the runtime's list of added venues: how many, then {id, the venue whose place in the engine it takes}
 MAX_TEAMS = 40
-RUNTIME_MEMORY = (0x8F000, 0x8F204)  # game/hooks.inc: the chosen pack venue, the list of added venues, the front-end screen
+RUNTIME_MEMORY = (0x8F000, 0x8F6C8)  # game/hooks.inc: the chosen pack venue, the list of added venues, the front-end screen, added radio tracks
 # Entities whose ids a save names: their kind in DATA/mod-ids.json ("squad:TEAM:SOURCE" is a team's own copy of a borrowed player)
 ID_KINDS = {"player": "player", "squad": "player", "team": "team", "stadium": "stadium"}
 ID_RANGES = {"player": PLAYER_IDS, "team": TEAM_IDS, "stadium": VENUE_IDS}
@@ -70,15 +71,15 @@ def read(path: Path) -> dict:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError) as e:
         raise ValueError(f"content.json is not valid JSON: {e}") from e
-    if not isinstance(data, dict) or set(data) - {"players", "teams", "stadiums", "tables", "memory"}:
-        raise ValueError("content.json may have only players, teams, stadiums, tables and memory")
+    if not isinstance(data, dict) or set(data) - {"players", "teams", "stadiums", "tables", "memory", "radios"}:
+        raise ValueError("content.json may have only players, teams, stadiums, tables, memory and radios")
     for name, part in data.items():
         if name == "memory":
             if not isinstance(part, list) or any(not isinstance(v, dict) for v in part):
                 raise ValueError("content.json: memory holds a list of {address, bytes, value}")
             continue
         if not isinstance(part, dict) or any(not isinstance(v, dict) for v in part.values()):
-            raise ValueError("content.json: players, teams, stadiums and tables each hold {name: {...}}")
+            raise ValueError("content.json: players, teams, stadiums, tables and radios each hold {name: {...}}")
     return data
 
 
@@ -180,6 +181,7 @@ class Content:
         self.team_owner: dict[str, str] = {}
         self.base_players = self.base_teams = None
         self.folder = Path()
+        self.radios = radio_content.Radios()
         self.ids: dict[str, dict[str, int]] = {}  # by mod (id, else folder): "player:NAME", "team:NAME", "stadium:NAME", "squad:TEAM:SOURCE" -> its id (saves name it)
 
     def existing_player(self, where: str, like) -> int:
@@ -677,6 +679,8 @@ class Content:
         for name, t in data.get("stadiums", {}).items():
             self.add_stadium(pack, name, t)
         self.memory += memory_lines(data.get("memory", []))
+        if "radios" in data:
+            self.radios.add(pack, data["radios"], folder, self.pack_file)
         for table, rows in data.get("tables", {}).items():
             for key, edits in rows.items():
                 row = self.db.find(table, int(key)) if key.isdigit() else None
@@ -699,6 +703,7 @@ class Content:
         for i, r in enumerate(self.db.table("xdbteams").rows if self.teams else []):  # sticky ids need not come in table order: team_index is the row's place
             if r[0] in TEAM_IDS:
                 self.db.set("xdbteams", r, "team_index", i)
+        self.memory += self.radios.finish(self.layer, self.db, self.cache)
         self.db.save()
         if self.flags and all(archive in self.layer.rows for archive, _, _ in FLAGS):
             self.add_flags()
@@ -706,8 +711,7 @@ class Content:
             self.add_previews()
         if self.models:
             self.layer.replace(MODELS, disc_layer.big_add(self.big, self.models), may_move=True)
-        n = len(self.db.table("xdbteams").rows)
-        teams = [f"0 {at:x} 4 {word + n:x}" for at, word in TEAM_LIST.items()] if self.teams else []
+        teams = [f"0 {at:x} 4 {word + len(self.db.table('xdbteams').rows):x}" for at, word in TEAM_LIST.items()] if self.teams else []
         if self.venues:
             rows = len(self.db.table("xdbvenues").rows)
             words = [len(self.venues), *(w for pair in self.venues.items() for w in pair)]

@@ -210,5 +210,41 @@
     "    player_table_loaded(c.r[17].w[0]); set32(c.r[2], 0u + 1u);"
    ]
   ]
+ },
+ {
+  "unit": "unit_0002.cpp",
+  "why": "Radio stations mods add: SetRadioStation (0x10b6f0) takes a station that is no longer there as the first",
+  "after": "L_0010B708:",
+  "before": "L_0010B730:",
+  "edits": [
+   [
+    "c.r[18].d[0] = c.r[5].d[0] + 0ull;",
+    "c.r[18].d[0] = radio_station(c.r[5].w[0]);"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0002.cpp",
+  "why": "Radio stations mods add: SetRadioStation looks through every row of xdbeatrax, not the game's 47",
+  "after": "L_0010B7EC:",
+  "before": "L_0010B800:",
+  "edits": [
+   [
+    "c.r[16].d[0] < static_cast<std::uint64_t>(47ll)",
+    "c.r[16].d[0] < static_cast<std::uint64_t>(radio_tracks())"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0003.cpp",
+  "why": "Radio stations mods add: a track's first node in the music map (0x10e2c0), from the game's table or the added tracks'",
+  "after": "L_0010E2C0:",
+  "before": "L_0010E2E8:",
+  "edits": [
+   [
+    "c.r[2].sd[0] = static_cast<std::int32_t>(0x004B0000u);",
+    "{ set32(c.r[2], radio_head(c.r[5].w[0])); const std::uint32_t t = c.r[31].w[0]; c.pc = t; return; }"
+   ]
+  ]
  }
 ]

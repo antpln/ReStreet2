@@ -504,6 +504,13 @@ def schema():
                 "speed": {"type": "number", "exclusiveMinimum": 0, "description": "metres per second"},
                 "wait": {"type": ["number", "array"], "minimum": 0, "minItems": 2, "items": {"type": "number", "minimum": 0}, "description": "seconds at each point"}}}}}}},
         "tables": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": free}},
+        "radios": {"type": "object", "description": "radio stations after the game's four; each track: a 16-bit WAV file, or any music file ffmpeg reads",
+                   "additionalProperties": {"type": "object", "required": ["tracks"], "additionalProperties": False, "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 24}, "description": {"type": "string", "maxLength": 120},
+            "tracks": {"type": "array", "minItems": 1, "maxItems": 25, "items": {"oneOf": [{"type": "string"}, {"type": "object", "required": ["file"],
+                "additionalProperties": False, "properties": {"file": {"type": "string"}, "title": {"type": "string", "maxLength": 60},
+                "artist": {"type": "string", "maxLength": 60}, "album": {"type": "string", "maxLength": 60},
+                "bpm": {"type": "number", "minimum": 40, "maximum": 250}}}]}}}}},
         "memory": {"type": "array", "items": {"type": "object", "required": ["address", "value"], "additionalProperties": False, "properties": {
             "address": {"type": ["string", "integer"]}, "bytes": {"enum": [1, 2, 4]}, "value": {"type": "number"}, "why": {"type": "string"}}}}}}, indent=1))
 

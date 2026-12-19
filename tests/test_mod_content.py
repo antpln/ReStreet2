@@ -206,8 +206,8 @@ class Content(unittest.TestCase):
         meta = (self.out / "disc_meta.bin").read_bytes(); at = meta.find(b"DB.BIG;1") - 33
         self.assertEqual(struct.unpack_from("<II", meta, at + 2)[0], start)
         self.assertEqual([p.split()[0] + p.split()[3] for p in layer.patches()], [f"1{start:x}", f"1{20000:x}"])
-        with self.assertRaisesRegex(ValueError, "no unused stretch"):
-            layer.replace("DATA/DATABASE/DB.BH", bytes(4 << 20), may_move=True)
+        layer.replace("DATA/DATABASE/DB.BH", bytes(4 << 20), may_move=True)  # no stretch is that long: after the last file
+        self.assertEqual(layer.moved["DATA/DATABASE/DB.BH"], 912)
 
     def test_archive_keeps_its_kind_and_order(self):
         files = {"ball1.ssh": b"b", "star1.big": b"one", "star3.big": b"three"}
