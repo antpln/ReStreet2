@@ -20,10 +20,13 @@ import ntpath
 import shutil
 from pathlib import Path
 
+import save_extension
+
 PERSISTENT = {
     "card.ps2": "the save card (engine --memcard)",
     "card.ps2.lock": "the engine's lock on the card while a game runs",
     "card.backups": "the engine's copies of the card before it replaces it (engine/runtime/src/iop/sio2.cpp)",
+    "card.restreet": "what the card's save has no room for: every player's stats, a block per mod (tools/save_extension.py)",
     "backups": "card copies made before mods' ids change (below)",
     "states": "quick saves (engine quick_keys.inc)",
     "reports": "problem reports and their input recordings (F9)",
@@ -128,7 +131,11 @@ def backup_card(data: Path, card: Path, now=None) -> Path | None:
     at = folder / f"card-{now.strftime('%Y%m%dT%H%M%S%fZ')}.ps2"
     tmp = at.with_name(at.name + ".tmp")
     shutil.copyfile(card, tmp); os.replace(tmp, at)
-    for old in sorted(folder.glob("card-*.ps2"))[:-BACKUPS_KEPT]: old.unlink()
+    extension = card.with_suffix(".restreet")  # the save extension goes with its card
+    if extension.is_file():
+        shutil.copyfile(extension, tmp); os.replace(tmp, at.with_suffix(".restreet"))
+    for old in sorted(folder.glob("card-*.ps2"))[:-BACKUPS_KEPT]:
+        old.unlink(); old.with_suffix(".restreet").unlink(missing_ok=True)
     return at
 
 
@@ -188,7 +195,20 @@ def forget_mod(data: Path, mod: str, card: Path) -> tuple[dict, Path | None]:
     if mod not in old: return {}, None
     backup = backup_card(data, card)
     write_json(data / "mod-ids.json", {"schema": 1, "mods": {m: v for m, v in old.items() if m != mod}})
+    save_extension.drop_mod(card.with_suffix(".restreet"), mod)  # its players' stats go with its ids
     return old[mod], backup
+
+
+def save_keys(path: Path, ids: dict, versions: dict) -> None:
+    """PS2_SAVE_KEYS for the engine (engine/runtime/src/save_extension.cpp): who owns each player id in this build, so the save
+    extension keeps a mod's players in the mod's block. ids: {mod: {"player:NAME": id, ...}}, versions: {mod: its version}."""
+    lines = [f"mod {save_extension.mod_name(m)} {v or ''}".rstrip() for m, v in sorted(versions.items())]
+    for mod, entities in sorted(ids.items()):
+        for entity, i in sorted(entities.items(), key=lambda e: e[1]):
+            if id_space(entity) == "player": lines.append(f"player {i} {save_extension.mod_name(mod)} {entity}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n"); os.replace(tmp, path)
 
 
 def describe(changes: list[dict], backup: Path | None) -> str:

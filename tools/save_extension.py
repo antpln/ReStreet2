@@ -142,9 +142,15 @@ def write(path: Path, chunks: list[Chunk]) -> None:
     os.replace(tmp, path)
 
 
+def mod_name(mod: str) -> str:
+    """How a mod (its id, else its folder) is named in the file and in PS2_SAVE_KEYS: one word."""
+    return "_".join(mod.split())
+
+
 def drop_mod(path: Path, mod: str) -> bool:
     """The file without the block of `mod` (an uninstalled mod); False when there is no file or no such block."""
     if not Path(path).is_file(): return False
+    mod = mod_name(mod)
     chunks = read(path)
     keep = [c for c in chunks if not (c.tag == "MOD " and c.version == 1 and parse_mod(c)[0] == mod)]
     if len(keep) == len(chunks): return False
