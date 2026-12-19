@@ -3,17 +3,17 @@
 // 0x8f200 the front-end screen the engine offers its pages on: 1 Pick Sides, 3 the Options list, 0 another one.
 static inline std::uint32_t code_imm(std::uint32_t at) { return static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(ld16(at)))); }
 extern "C" int dprintf(int, const char *, ...);  // PS2_VENUE_LOG: the venue stores, on stderr (no <cstdio> here: the game has functions of those names)
-extern "C" char *getenv(const char *);  // no <cstdlib> either: llvm-mingw does not put getenv in the global namespace without it
+extern "C" char *getenv(const char *);  // no <cstdlib> either: llvm-mingw does not put getenv in the global namespace without it. This lands in namespace gen, so call it unqualified, never ::getenv
 #define venue_log(...) dprintf(2, __VA_ARGS__)
 static inline std::uint32_t venue_pick(std::uint32_t id, std::uint32_t at) {
-    static const bool log = ::getenv("PS2_VENUE_LOG") != nullptr;
+    static const bool log = getenv("PS2_VENUE_LOG") != nullptr;
     // Friendly seeds the picker with a random venue when the teams are
     // confirmed. Give scripted SDK captures a repeatable starting slot.
     // The following store is the player's real selection.
     static bool first = true;
     if (at == 0x2E3368u && first) {
         first = false;
-        if (::getenv("PS2_SDK_PICKER_START")) id = 0;
+        if (getenv("PS2_SDK_PICKER_START")) id = 0;
     }
     for (std::uint32_t k = 0, n = ld32(0x8F010u); k < n && k < 32u; ++k)
         if (ld32(0x8F014u + 8u * k) == id) {
@@ -37,8 +37,8 @@ static inline void front_screen(std::uint32_t screen) { st32(0x8F200u, screen); 
 // screen). PS2_SKIP_INTRO=1 (restreet play sets it unless --intro) skips the EA BIG logo and the intro film the first time each is asked
 // for, so the game starts at its title; later plays (the title's idle loop) are kept. PS2_MOVIE_LOG: each film asked for, on stderr.
 static inline bool movie_skip(std::uint32_t name) {
-    static const bool on = [] { const char *v = ::getenv("PS2_SKIP_INTRO"); return v && v[0] == '1'; }();
-    static const bool log = ::getenv("PS2_MOVIE_LOG") != nullptr;
+    static const bool on = [] { const char *v = getenv("PS2_SKIP_INTRO"); return v && v[0] == '1'; }();
+    static const bool log = getenv("PS2_MOVIE_LOG") != nullptr;
     static unsigned skipped = 0;  // 1: the logo, 2: the intro film
     char s[64];
     unsigned n = 0;
