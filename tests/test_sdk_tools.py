@@ -83,7 +83,7 @@ class DevTools(unittest.TestCase):
     def test_match_camera_tracks(self):
         import struct
         import disc_layer
-        import mod_content
+        import mod_camera
         import refpack
 
         def key(distance):
@@ -97,19 +97,42 @@ class DevTools(unittest.TestCase):
         def read(data, name):
             return {n: data[a:a + size] for n, a, size in disc_layer.big_index(data)}[name]
 
-        def track(side, end):
-            return b"SideCamera\0" + key(side) * 16 + key(4) * 5 + b"EndCamera\0" + key(end) * 18
+        def profile(name, side, distance, pitch=0.4, fov=0.8):
+            # Synthetic data including an event and the initial pose after the tracking subject list.
+            label = b"SideCamera" if side else b"EndCamera"
+            buf = bytearray(104 + 164)
+            struct.pack_into("<II", buf, 0, 768, mod_camera.key(name))
+            buf[104:104+len(label)] = label
+            struct.pack_into("<ff", buf, 104 + 116, fov, fov)
+            struct.pack_into("<I", buf, 104 + 156, 1)
+            buf += struct.pack("<II", 10, 2) + key(distance) + struct.pack("<IIIf", 0xE06B1800, 0, 0, pitch)
+            count = 1 if side else 2
+            buf += struct.pack("<4I", 0, 0, 513, count) + bytes(52 + 20 * count)
+            return buf + struct.pack("<fff", distance, pitch, pitch) + bytes(32)
+
+        def track(side, end, pitch=0.4, fov=0.8):
+            return (profile("SideGamebreakerHome", True, 50)
+                    + b"".join(profile(name, True, side) for name in mod_camera.PROFILES["side"])
+                    + b"".join(profile(name, False, end, pitch, fov) for name in mod_camera.PROFILES["end"]))
 
         source = pack(track(-500, 300))
-        for settings, expected in [({"side": 1.5}, track(-750, 300)), ({"end": 0.75}, track(-500, 225))]:
-            result = mod_content.camera_archive(source, settings)
+        reports = list(mod_camera.describe(source))
+        self.assertEqual(len(reports), 5)
+        self.assertEqual(reports[0]["events"], [10])
+        self.assertEqual(reports[0]["distance_m"], 12.7)
+        self.assertEqual(reports[-1]["profile"], "CloseEndCameraGame")
+        for settings, expected in [
+            ({"side": {"distance_scale": 1.5}}, track(-750, 300)),
+            ({"end": {"distance_scale": 0.75, "pitch": 30, "fov": 60}}, track(-500, 225, np.pi / 6, mod_camera.game_fov(60))),
+        ]:
+            result = mod_camera.camera_archive(source, settings)
             inner = refpack.decode(read(result, "initstay.big"))
             self.assertEqual(read(inner, "first"), b"unchanged")
             archive = refpack.decode(read(inner, "cameras.viv"))
             self.assertEqual(read(archive, "SampleCt.bin"), expected)
             self.assertEqual(read(archive, "frontend.bin"), key(10))
         with self.assertRaisesRegex(ValueError, "layout"):
-            mod_content.camera_archive(pack(b"unknown"), {"side": 1})
+            mod_camera.camera_archive(pack(b"unknown"), {"side": {"distance_scale": 1}})
 
     def test_match_camera_settings(self):
         import mod_content
@@ -123,6 +146,26 @@ class DevTools(unittest.TestCase):
         content.apply("wide", settings)
         with self.assertRaisesRegex(ValueError, "already sets"):
             content.apply("other", settings)
+
+    def test_render_camera_settings(self):
+        import mod_content
+
+        self.assertEqual(mod_content.camera_patches({}), [])
+        with self.assertRaisesRegex(ValueError, "reserved"):
+            mod_content.memory_lines([{"address": "0x8f300", "value": 7}])
+        for bad in [{}, {"offset": [1, 2]}, {"offset": [0, 0, 0]}, {"offset": [1, 2, 3], "target": [0, 0, 0]},
+                    {"offset": [1, 2, 3], "fov": True}, {"offset": [1, 2, 3], "roll": float("nan")},
+                    {"eye": [1, 2, 3], "target": [1, 2, 3]}, {"offset": [1, float("inf"), 0]}]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                mod_content.stadium_camera(bad, None)
+        fixed = mod_content.stadium_camera({"eye": [1, 3, 4], "target": [0, 0, 0], "roll": -15, "fov": 60}, None)
+        self.assertEqual(fixed[0], 1)
+        np.testing.assert_allclose(fixed[1:4], np.array([-1, 3, 4]) * stadium_model.INCHES)
+        self.assertAlmostEqual(fixed[-1], -np.pi / 12)
+        self.assertAlmostEqual(np.tan(fixed[-2] / 2), 4 / 3 * np.tan(np.pi / 6))
+        overhead = mod_content.stadium_camera({"offset": [0, 23, 0]}, None)
+        self.assertEqual(overhead[0], 2)
+        self.assertGreater(overhead[3], 0)
 
     def test_blender_cameras_and_collision(self):
         # A visible untextured triangle, an invisible copy and two cameras under a parent.
@@ -154,6 +197,14 @@ class DevTools(unittest.TestCase):
         scene = sdk_stadium.load(out)
         np.testing.assert_allclose(scene.cameras["Stand"].eye, [-8, 0, 0], atol=1e-6)
         np.testing.assert_allclose(scene.cameras["Stand"].up, [0, -1, 0])
+        import mod_content
+        view = mod_content.stadium_camera("Stand", out)
+        self.assertAlmostEqual(view[1], 8 * stadium_model.INCHES)
+        self.assertAlmostEqual(abs(view[-1]), np.pi)
+        with self.assertRaisesRegex(ValueError, "perspective"):
+            mod_content.stadium_camera("Map", out)
+        with self.assertRaisesRegex(ValueError, "unknown camera"):
+            mod_content.stadium_camera("Balcony", out)
         self.assertEqual(scene.cameras["Map"].projection["orthographic"]["ymag"], 4)
         for name in report["cameras"]:
             self.cli("preview", out, "--camera", name, "--out", self.root / "image.png")

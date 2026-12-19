@@ -61,7 +61,7 @@ Rules, and what `DATA/mod-ids.json` is: [sdk.md, How mods stay apart](sdk.md#how
 - `"stadiums": {"blocks": {"like": "westway", "name": "OVERWORLD", "country": "MINECRAFT", "model": "models/stadium.glb"}}` adds a stadium to
   the game's (`"replaces"` instead of `"like"` takes that venue's place); up to 32. The model is a GLB in metres, y up, with UVs and one texture per material (cut-out where the texture is see-through; sides up to 1024, 256 colours), vertex
   colours as light; the pitch is x -16.83 to 16.83 and z -9.35 to 9.35, goals 5.16 wide and 1.37 high at both x ends. About 10,000 quads work.
-  Walls, light and match cameras default to the base venue's. [Blender imports](sdk-tools.md#bring-a-stadium-over-from-blender) can supply collision walls and picker views. Use `"files": {"lit.dat": "light.txt"}` for lighting.
+  Walls, light and match cameras default to the base venue's. [Blender imports](sdk-tools.md#bring-a-stadium-over-from-blender) can supply collision walls, picker views and [in-game cameras](sdk-tools.md#set-a-stadium-camera). Use `"files": {"lit.dat": "light.txt"}` for lighting.
   Several packs can use the same base stadium. An addition keeps its own slot even if another pack replaces the base.
   Each stadium needs a unique key across enabled packs. `"preview": "preview.png"` supplies its large picture in Select Venue,
   cropped to fit the wide frame. Use a 16∶9 landscape picture and keep the lower right clear for the map. Without a preview the picker uses the base venue's picture.

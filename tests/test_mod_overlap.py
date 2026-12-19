@@ -257,6 +257,39 @@ class Venues(unittest.TestCase):
             p.start(); self.addCleanup(p.stop)
         return content
 
+    def test_two_camera_stadiums_with_the_same_base(self):
+        c = self.content()
+        c.apply("stadiums", {"stadiums": {
+            "first": {"like": "bb", "model": "m.glb", "camera": {"offset": [3, 10, 4]}},
+            "second": {"like": "bb", "model": "m.glb", "camera": {"eye": [0, 4, 10], "target": [0, 1, 0]}},
+        }}, self.root)
+        c.apply("base", {"venue_cameras": {"bb": {"offset": [0, 5, 6]}}}, self.root)
+        self.assertEqual(set(c.stadium_cameras), {101, 102})
+        self.assertEqual(set(c.base_cameras), {2})
+        self.assertEqual(c.venues, {101: 2, 102: 2})
+        with mock.patch.object(c.db, "save"), mock.patch.object(c.layer, "patches", return_value=[]):
+            patches = c.finish("second")
+        words = {int(a, 16): int(v, 16) for _, a, _, v in (line.split() for line in patches)}
+        table = mod_content.CAMERA_TABLE
+        self.assertEqual(words[table], 3)
+        self.assertEqual(words[table + 4], 102)
+        self.assertEqual([words[table + 16 + 40 * i] for i in range(3)], [2, 101, 102])
+        self.assertEqual([words[table + 20 + 40 * i] for i in range(3)], [2, 2, 1])
+
+    def test_camera_conflicts_and_replacements(self):
+        c = self.content()
+        cfg = {"venue_cameras": {"aa": {"offset": [1, 2, 3]}}}
+        c.apply("first", cfg)
+        with self.assertRaisesRegex(ValueError, "already sets"):
+            c.apply("second", cfg)
+        with self.assertRaisesRegex(ValueError, "unknown venue"):
+            c.apply("third", {"venue_cameras": {"unknown": {"offset": [1, 2, 3]}}})
+        c.apply("a", {"stadiums": {"one": {"replaces": "bb", "model": "m.glb",
+                                          "camera": {"offset": [1, 2, 3]}}}}, self.root)
+        self.assertIn(2, c.stadium_cameras)
+        c.apply("b", {"stadiums": {"two": {"replaces": "bb", "model": "m.glb"}}}, self.root, declared={"a"})
+        self.assertNotIn(2, c.stadium_cameras)
+
     def test_venue_ids_are_sticky_and_places_single(self):
         add = lambda n: {"stadiums": {n: {"like": "bb", "name": n.upper(), "model": "m.glb"}}}
         c = self.content()

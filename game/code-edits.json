@@ -210,5 +210,53 @@
     "    player_table_loaded(c.r[17].w[0]); set32(c.r[2], 0u + 1u);"
    ]
   ]
+ },
+ {
+  "unit": "unit_0054.cpp",
+  "why": "Apply the chosen stadium view to the temporary eye and target vectors before the look-at calculation.",
+  "after": "L_00251620:",
+  "before": "L_0025164C:",
+  "edits": [
+   [
+    "st128((c.r[29].w[0] + 16u) & ~15u, c.r[3]);",
+    "st128((c.r[29].w[0] + 16u) & ~15u, c.r[3]); stadium_pose(c.r[19].w[0], c.r[29].w[0]);"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0054.cpp",
+  "why": "Roll for the stadium view when building the view matrix.",
+  "after": "L_002516C0:",
+  "before": "L_002517AC:",
+  "edits": [
+   [
+    "ld32((c.r[19].w[0] + 264u))",
+    "stadium_lens(c.r[19].w[0], 36u, ld32((c.r[19].w[0] + 264u)))"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0054.cpp",
+  "why": "Roll for the stadium view when building the view matrix.",
+  "after": "L_00252814:",
+  "before": "L_002528F8:",
+  "edits": [
+   [
+    "ld32((c.r[19].w[0] + 264u))",
+    "stadium_lens(c.r[19].w[0], 36u, ld32((c.r[19].w[0] + 264u)))"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0054.cpp",
+  "why": "Override field of view before the projection change check.",
+  "after": "L_00252594:",
+  "before": "L_002525BC:",
+  "edits": [
+   [
+    "L_00252594:",
+    "L_00252594:\n    c.f[2] = stadium_lens(c.r[19].w[0], 32u, c.f[2]);"
+   ]
+  ]
  }
 ]

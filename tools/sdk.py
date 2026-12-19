@@ -12,7 +12,7 @@
   ./restreet sdk versions [--remote]    list local or published runtime and SDK pairs
   ./restreet sdk compatibility MOD [--target ID] [--json]   check declared requirements without a disc
   ./restreet sdk shot MOD --out DIR     plays a match without a window and writes pictures of it (--team NAME, --stadium NAME, --frames N)
-  ./restreet sdk list players|teams|stadiums|tables|files|textures [WORD]
+  ./restreet sdk list players|teams|stadiums|cameras|tables|files|textures [WORD]
   ./restreet sdk show TABLE [ID]        rows of a game table as JSON
   ./restreet sdk find TEXT              where a name or number is in the tables
   ./restreet sdk picture MOD KEY        puts a picture of the game (KEY from `list textures`) into the mod, to repaint
@@ -161,6 +161,14 @@ def new(kind, name, into):
 
 def list_(what, word):
     word = (word or "").lower()
+    if what == "cameras":
+        import disc_layer, mod_camera
+        big = disc_layer.Layer(play_layer()).read(mod_camera.ARCHIVE)
+        for profile in mod_camera.describe(big):
+            line = json.dumps(profile)
+            if word in line.lower():
+                print(line)
+        return
     if what == "textures":
         tsv = paths.HOME / "texture-catalog" / "catalog.tsv"
         if not tsv.is_file():
@@ -488,6 +496,14 @@ def schema():
     text = {"type": "string", "minLength": 1, "maxLength": 20}; free = {"type": "object", "additionalProperties": {"type": ["integer", "string", "number"]}}
     who = {"type": ["string", "integer"], "description": "last name, FIRST LAST, or id; a player of a mod by its key"}
     stat = {"type": "integer", "minimum": 0, "maximum": 99}
+    position = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+    fov = {"type": "number", "minimum": 1, "maximum": 178}
+    camera = {"oneOf": [
+        {"type": "string", "minLength": 1, "description": "Perspective camera node in the stadium GLB"},
+        *[{"type": "object", "required": list(fields), "additionalProperties": False,
+           "properties": {**{field: position for field in fields}, "fov": fov,
+                          "roll": {"type": "number", "minimum": -180, "maximum": 180}}}
+          for fields in (("eye", "target"), ("offset",))]]}
     print(json.dumps({"$schema": "https://json-schema.org/draft/2020-12/schema", "title": "ReStreet 2 content.json", "type": "object", "additionalProperties": False, "properties": {
         "players": {"type": "object", "additionalProperties": {"type": "object", "required": ["like"], "not": {"required": ["model", "shirt"]}, "additionalProperties": False, "properties": {
             "like": who, "last_name": text, "first_name": text, "number": {"type": "integer", "minimum": 1, "maximum": 99}, "height": {"type": "integer", "minimum": 30, "maximum": 120},
@@ -497,13 +513,16 @@ def schema():
         "teams": {"type": "object", "additionalProperties": {"type": "object", "required": ["like", "players"], "additionalProperties": False, "properties": {
             "like": who, "name": text, "rating": {**stat, "minimum": 1}, "bench": {"type": "array", "items": who}, "players": {"type": "array", "minItems": 5, "maxItems": 5, "items": who, "description": "the fourth keeps goal"},
             "flag": {"type": "string"}, "columns": free}}},
+        "venue_cameras": {"type": "object", "additionalProperties": {"oneOf": camera["oneOf"][1:]}},
         "cameras": {"type": "object", "additionalProperties": False, "properties": {
-            view: {"type": "object", "required": ["distance_scale"], "additionalProperties": False,
-                   "properties": {"distance_scale": {"type": "number", "minimum": 0.5, "maximum": 2}}}
+            view: {"type": "object", "minProperties": 1, "additionalProperties": False,
+                   "properties": {"distance_scale": {"type": "number", "minimum": 0.5, "maximum": 2},
+                                  "pitch": {"type": "number", "minimum": 0, "maximum": 89}, "fov": fov}}
             for view in ("side", "end")}},
         "stadiums": {"type": "object", "additionalProperties": {"type": "object", "required": ["model"], "oneOf": [{"required": ["like"]}, {"required": ["replaces"]}], "additionalProperties": False, "properties": {
             "like": {"type": "string"}, "replaces": {"type": "string"}, "name": {"type": "string", "minLength": 1, "maxLength": 24}, "country": {"type": "string", "minLength": 1, "maxLength": 24},
             "model": {"type": "string"}, "files": {"type": "object", "additionalProperties": {"type": "string"}}, "columns": free,
+            "camera": camera,
             "preview": {"type": "string", "description": "landscape picture for the venue picker (approximately 16:9)"},
             "movers": {"type": "object", "description": "scene parts that travel: GLB nodes named mover:NAME, modelled at the first point; at most the frame's moving zones (Westway 3)",
                        "additionalProperties": {"type": "object", "required": ["path", "speed"], "additionalProperties": False, "properties": {
@@ -565,7 +584,7 @@ def main(argv=None):
     p.add_argument("--picker", action="store_true", help="select --stadium through Friendly and verify its id")
     p.add_argument("--renderer", choices=("classic", "gpu"), default="classic")
     p.add_argument("--env", action="append", default=[], metavar="NAME=VALUE", help="an engine switch for this run (repeatable)")
-    p = sub.add_parser("list"); p.add_argument("what", choices=("players", "teams", "stadiums", "tables", "files", "textures")); p.add_argument("word", nargs="?")
+    p = sub.add_parser("list"); p.add_argument("what", choices=("players", "teams", "stadiums", "cameras", "tables", "files", "textures")); p.add_argument("word", nargs="?")
     p = sub.add_parser("show"); p.add_argument("table"); p.add_argument("id", nargs="?")
     p = sub.add_parser("find"); p.add_argument("text")
     p = sub.add_parser("get"); p.add_argument("file"); p.add_argument("out")

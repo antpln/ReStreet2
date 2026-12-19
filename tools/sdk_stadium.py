@@ -377,6 +377,23 @@ class Scene:
         }
 
 
+def camera_views(src, *, turn=None, center=(0, 0, 0), scale=1):
+    """The same names and world transforms for import, previews and match cameras."""
+    turn = np.eye(3) if turn is None else turn
+    views = {}
+    for i in src.scene_nodes():
+        node = src.g["nodes"][i]
+        if "camera" in node:
+            camera = src.g["cameras"][node["camera"]]
+            name = node.get("name") or camera.get("name") or f"Camera_{i}"
+            if name in views:
+                name = f"{name}_{i}"
+                while name in views:
+                    name += "_"
+            views[name] = Camera.from_node(src.world[i], camera, turn, center, scale)
+    return views
+
+
 def load(path, *, mirror_x=False, scale=1.0, rotate_y=0, center=(0, 0, 0), max_side=1024, drop=()):
     """Flatten the active scene, keeping mover groups, collision meshes and named camera views."""
     import stadium_model
@@ -389,20 +406,13 @@ def load(path, *, mirror_x=False, scale=1.0, rotate_y=0, center=(0, 0, 0), max_s
     scene = Scene(mirror_x)
     groups = {}
     turn = rot_y(rotate_y)
+    scene.cameras = camera_views(src, turn=turn, center=center, scale=scale)
     for i in src.scene_nodes():
         group = groups.get(src.parent.get(i), scene)
         node = doc["nodes"][i]
         if node.get("name", "").startswith("mover:"):
             group = scene.mover(node["name"][6:])
         groups[i] = group
-        if "camera" in node:
-            camera = doc["cameras"][node["camera"]]
-            name = node.get("name") or camera.get("name") or f"Camera_{i}"
-            if name in scene.cameras:
-                name = f"{name}_{i}"
-                while name in scene.cameras:
-                    name += "_"
-            scene.cameras[name] = Camera.from_node(src.world[i], camera, turn, center, scale)
         if "mesh" not in node:
             continue
         if "skin" in node:

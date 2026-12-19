@@ -93,12 +93,30 @@ Counting the lines of `wall.dat` in the ten PAL venue archives gives one triangl
 towards negative z. The GLB conversion reflects x, so the wall writer reverses winding to keep the normal.
 
 Match camera data lives outside the stadium. Decode the RefPack members `initstay.big` in `DATA/INITSTAZ.BIG`
-and then `cameras.viv`. All 11 PAL `*Ct.bin` tracks have the same pattern of little-endian
-`0x056b6eab, 0, 0, float` records. The first 16 between the first `SideCamera` and `EndCamera` names
-vary with the side view and venue. The next five are left alone. There are 18 after `EndCamera`, or 20 for Westway.
-Offsets differ between tracks. The converter checks the counts and scales signed values in place before repacking.
-With the same generated stadium and Play Now inputs, frame 4860 showed more of both sidelines and a smaller far
-goal at an end distance scale of 1.65 than at the default. The side mapping is inferred from the track layout.
+and then `cameras.viv`. Each of the 11 PAL `*Ct.bin` tracks has two side profiles
+(`SideCameraGame`, `LargeSideCameraGame`) and three end profiles
+(`EndCameraGame`, `LargeEndCameraGame`, `CloseEndCameraGame`). The game computes name IDs
+at 0x246658 and 0x42c668. Start with 5381 and for each uppercase ASCII letter multiply by 33
+and add the byte, keeping the low 32 bits.
+
+`tools/mod_camera.py` reads these little-endian fields. Offsets are in bytes.
+
+- A profile starts with 768 and its name ID. The `SideCamera` or `EndCamera` label is at +104.
+- Relative to the label, +116 and +120 hold horizontal FOV in radians. The SDK converts vertical degrees using 4:3.
+  The event count is at +156. From +164 each event has an ID, a count and that many 16-byte updates
+  (property ID, index, component, value).
+- Relative to the end of the events, +8 holds 513 and +12 gives the number of tracking subjects.
+  Initial settings start at +68 plus 20 bytes per subject. Signed distance in inches comes first,
+  then current and desired pitch in radians. Heading is 16 bytes into the settings.
+  The converter updates the starting values and scalar event assignments for `BaseDistance`,
+  `PitchCurrent` and `PitchDesired`. It keeps all other properties and special profiles intact.
+
+For per-pitch overrides, `venue_pick` saves the selected ID at 0x8f004 before substituting the base venue.
+0x8f300 holds the camera count and 0x8f304 the optional forced venue for SDK shots. Up to 48 rows at
+0x8f310 contain the ID, mode, eye or offset, target, FOV and roll (40 bytes per row).
+The render hooks check the sequence ID and active profile at +0x288. For a matching gameplay profile
+they change the temporary look-at vectors at 0x251620, roll at 0x251740 and 0x25288c, and FOV at
+0x252594. The tracking state keeps updating underneath the override.
 
 ## Checking custom squads and venues in game
 

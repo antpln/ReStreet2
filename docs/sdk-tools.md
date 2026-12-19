@@ -90,7 +90,7 @@ Import reads the default static scene, flattens node transforms, subtracts the s
 ./restreet sdk shot "$work/heights" --stadium heights --out "$work/match" --renderer gpu --frames 1100
 ```
 
-The preview fits the authored camera frame into 960×540. A camera without a saved aspect ratio uses the output aspect. The camera moves with the mesh when you centre, scale, rotate or mirror it. Use either `--camera` or the manual eye, target and vertical field of view options. Blender cameras are available for previews and picker art. Match cameras track play using the game's own rigs.
+The preview fits the authored camera frame into 960×540. A camera without a saved aspect ratio uses the output aspect. The camera moves with the mesh when you centre, scale, rotate or mirror it. Use either `--camera` or the manual eye, target and vertical field of view options. A preview has no effect on gameplay. To use the same camera in a match, set the stadium's `camera` field below.
 
 ### Author collision walls
 
@@ -98,20 +98,62 @@ By default the base stadium supplies all collision. To replace **all** its ball 
 
 Keep the collision mesh simple. The converter accepts up to 156 nondegenerate triangles, the largest count observed in the base venues. Check `wall_triangles` in the import report. Remove any `files.wall.dat` override before using wall objects. The match rules, goal detection and player starting positions still assume the original pitch. Check rebounds and sight lines in play.
 
-### Change the match camera distance
+### Set a stadium camera
 
-In `content.json`, add a top-level `cameras` entry alongside `stadiums`. You can also make a camera-only mod. Each view is optional.
+For a fixed match view, set `camera` in the stadium entry in `content.json` to the name of a perspective camera in the converted GLB. This example uses the starter's overhead camera.
 
 ```json
 {
-  "cameras": {
-    "end": {"distance_scale": 1.25},
-    "side": {"distance_scale": 0.9}
+  "stadiums": {
+    "heights": {
+      "like": "westway",
+      "name": "HEIGHTS",
+      "model": "models/stadium.glb",
+      "camera": "Overhead"
+    }
   }
 }
 ```
 
-The multiplier applies to the selected tracking view across **all venues** while the mod is enabled. The SDK accepts 0.5 to 2, with 1 keeping the original distances. A larger multiplier moves the camera farther away. Keep nearby roofs and stands out of its path. Only one enabled pack may set each view. These settings preserve the game's tracking and transitions. They do not switch the camera mode or turn a Blender camera into a fixed gameplay viewpoint.
+The game uses the camera's position, orientation and vertical field of view. Check the framing in a match. The native 4:3 view can crop the sides of a widescreen composition. The game reflects the model's X axis, including its camera. Use `--mirror-x` on import to keep the original scene's left and right in game. Orthographic cameras work only for previews. Camera animation and custom clipping planes don't carry over to gameplay.
+
+You can also put either of these objects in place of `"Overhead"`.
+
+| Match view | Value of `camera` |
+| --- | --- |
+| Fixed sideline | `{"eye":[0,12,23], "target":[0,0,0], "fov":56, "roll":0}` |
+| Follow play | `{"offset":[0,10,14], "fov":60}` |
+
+Use metres in the converted GLB's coordinates. The centre of the pitch is `[0,0,0]`, Y points up and the goals lie along X. The follow view adds a constant offset to the game's moving, smoothed target. It keeps looking at that target. Vertical `fov` defaults to 50° (1–178°) and `roll` defaults to 0° (−180–180°).
+
+For an existing pitch, use its file key from `./restreet sdk list stadiums` and either object in a top-level `venue_cameras` map. No stadium model is needed.
+
+```json
+{
+  "venue_cameras": {
+    "westway": {"offset": [0, 10, 14], "fov": 60}
+  }
+}
+```
+
+One override per pitch covers both side and end views during ordinary play. Replays and Gamebreakers keep their own cameras. Two added stadiums can share a base and use different cameras. Remove the override to restore the usual tracking views. Keep roofs and stands out of the camera's path.
+
+### Tune the tracking cameras
+
+Run `./restreet sdk list cameras` to inspect the disc's five gameplay profiles for each pitch. Filter by track or profile with e.g. `./restreet sdk list cameras WestCt`. The output gives the initial distance in metres, angles in degrees and the IDs of events that can change the camera.
+
+To change the native tracking views across **all venues**, add a top-level `cameras` entry in `content.json`. This also works in a camera-only mod.
+
+```json
+{
+  "cameras": {
+    "end": {"distance_scale": 1.25, "pitch": 27},
+    "side": {"fov": 46}
+  }
+}
+```
+
+Each view and setting is optional. Scale the original distance by 0.5–2, set the downward pitch to 0–89° or set the vertical field of view to 1–178°. Only one enabled pack may set each view. These settings preserve the game's tracking and transitions. A per-pitch camera takes precedence during ordinary play.
 
 ### Python API
 

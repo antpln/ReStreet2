@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import struct
-import mod_cache
 from pathlib import Path
+
+import mod_cache
+import mod_camera
 
 import disc_layer
 import game_db
@@ -28,7 +29,7 @@ STATS = {"pace": "rating_7", "shooting": "rating_8", "skill": "rating_9", "defen
 POSITIONS = {"goalkeeper": 0, "defender": 1, "midfielder": 2, "forward": 3}
 PLAYER_KEYS = {"like", "last_name", "first_name", "number", "position", "stats", "height", "stat_columns", "look_columns", "model", "shirt"}
 TEAM_KEYS = {"like", "name", "rating", "players", "columns", "flag", "bench"}
-STADIUM_KEYS = {"like", "replaces", "name", "country", "model", "files", "columns", "movers", "preview"}
+STADIUM_KEYS = {"like", "replaces", "name", "country", "model", "files", "columns", "movers", "preview", "camera"}
 PLAYER_IDS = range(616, 800)  # free on the disc, below the game's own placeholder ids
 TEAM_IDS = range(320, 500)  # from 500 the game means teams created by the player; up to 310 there are pictures by team id
 VENUE_IDS = range(101, 133)  # from 999: pitches the player creates
@@ -71,15 +72,15 @@ def read(path: Path) -> dict:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError) as e:
         raise ValueError(f"content.json is not valid JSON: {e}") from e
-    if not isinstance(data, dict) or set(data) - {"players", "teams", "stadiums", "tables", "memory", "cameras"}:
-        raise ValueError("content.json may have only players, teams, stadiums, cameras, tables and memory")
+    if not isinstance(data, dict) or set(data) - {"players", "teams", "stadiums", "tables", "memory", "cameras", "venue_cameras"}:
+        raise ValueError("content.json may have only players, teams, stadiums, cameras, venue_cameras, tables and memory")
     for name, part in data.items():
         if name == "memory":
             if not isinstance(part, list) or any(not isinstance(v, dict) for v in part):
                 raise ValueError("content.json: memory holds a list of {address, bytes, value}")
             continue
         if not isinstance(part, dict) or any(not isinstance(v, dict) for v in part.values()):
-            raise ValueError("content.json: players, teams, stadiums, cameras and tables each hold {name: {...}}")
+            raise ValueError("content.json: players, teams, stadiums, cameras, venue_cameras and tables each hold {name: {...}}")
     return data
 
 
@@ -104,6 +105,8 @@ def memory_lines(entries: list) -> list[str]:
             raise ValueError(f"{where}: {at:#x} is program code; change game/code-edits.json instead (docs/sdk.md, Code)")
         if RUNTIME_MEMORY[0] <= at + size - 1 and at < RUNTIME_MEMORY[1]:
             raise ValueError(f"{where}: {at:#x} is memory ReStreet itself uses ({RUNTIME_MEMORY[0]:#x} to {RUNTIME_MEMORY[1] - 1:#x}, game/hooks.inc)")
+        if CAMERA_TABLE <= at + size - 1 and at < CAMERA_TABLE + 16 + CAMERA_LIMIT * 40:
+            raise ValueError(f"{where}: {at:#x} is reserved for stadium cameras")
         if at % size:
             raise ValueError(f"{where}: {at:#x} is not a multiple of {size}")
         value = m.get("value")
@@ -135,48 +138,78 @@ def known(where: str, entry: dict, keys: set[str]) -> None:
         raise ValueError(f"{where}: unknown {', '.join(sorted(set(entry) - keys))}; possible: {', '.join(sorted(keys))}")
 
 
-CAMERA_ARCHIVE = "DATA/INITSTAZ.BIG"
+# 0x8f300: count and SDK forced venue, followed at 0x8f310 by up to 48 ten-word rows.
+# The runtime selects by picker id, before it substitutes the base venue for gameplay.
+CAMERA_TABLE = 0x8F300
+CAMERA_LIMIT = 48
 
 
-def camera_archive(big: bytes, scales: dict) -> bytes:
-    """Adjust the PAL venue camera tracks without touching menu cameras or replay tracks."""
-    def edit(data, members):
-        if members:
-            name = members[0]
-            entry = next(((a, s) for n, a, s in disc_layer.big_index(data) if n == name), None)
-            if entry is None:
-                raise ValueError(f"missing camera archive {name}")
-            at, size = entry
-            payload = edit(refpack.decode(data[at:at + size]), members[1:])
-            return disc_layer.big_replace(data, None, {name: (refpack.encode(payload), len(payload))}, align=16)[0]
+def stadium_camera(config, model):
+    """Compile a named GLB view, fixed eye/target or tracking offset into the game's coordinate system."""
+    import numpy as np
+    import stadium_model
 
-        result = bytearray(data)
-        found = False
-        for name, at, size in disc_layer.big_index(data):
-            if not name.endswith("Ct.bin"):
-                continue
-            found = True
-            track = data[at:at + size]
-            # In PAL the first 16 distance keys belong to the five side views.
-            # Five unrelated keys follow them before the first end view.
-            side, end = track.find(b"SideCamera\0"), track.find(b"EndCamera\0")
-            key = struct.pack("<III", 0x056B6EAB, 0, 0)
-            offsets = [m.start() for m in re.finditer(re.escape(key), track)]
-            before = [o for o in offsets if side < o < end]
-            after = [o for o in offsets if o > end]
-            if not 0 <= side < end or len(before) != 21 or len(after) not in (18, 20) or after[-1] + 16 > size:
-                raise ValueError(f"{name}: unrecognized camera layout")
-            for view, entries in (("side", before[:16]), ("end", after)):
-                if view not in scales:
-                    continue
-                for offset in entries:
-                    distance, = struct.unpack_from("<f", track, offset + 12)
-                    struct.pack_into("<f", result, at + offset + 12, distance * scales[view])
-        if not found:
-            raise ValueError("no venue camera tracks")
-        return bytes(result)
+    def vector(value):
+        if not isinstance(value, list) or len(value) != 3 or any(type(x) not in (int, float) for x in value):
+            raise ValueError("camera vectors must be [x, y, z] in metres")
+        if any(not -1e6 <= x <= 1e6 for x in value):
+            raise ValueError("camera coordinates out of range")
+        return np.asarray(value, float)
 
-    return edit(big, ["initstay.big", "cameras.viv"])
+    if isinstance(config, str) and model is not None:
+        from sdk_gltf import Gltf
+        from sdk_stadium import camera_views
+        cameras = camera_views(Gltf(model, load_buffers=False))
+        if config not in cameras:
+            raise ValueError(f"unknown camera {config!r}, available: {', '.join(cameras) or 'none'}")
+        view = cameras[config]
+        if view.projection["type"] != "perspective":
+            raise ValueError("match cameras must be perspective, use orthographic for previews only")
+        fov = math.degrees(view.projection["perspective"]["yfov"])
+        eye, direction = view.eye, view.forward
+        # The game's look-at calculation needs a nonzero horizontal direction.
+        # At a pole the image up axis determines the heading.
+        if np.linalg.norm(direction[[0, 2]]) < 1e-5:
+            direction = direction - direction[1] * view.up * 1e-4
+        right = np.cross(direction, [0, 1, 0])
+        right /= np.linalg.norm(right)
+        # Reflect the roll with the GLB X axis, just like the camera position.
+        roll = -math.degrees(math.atan2(view.up @ right, view.up @ np.cross(right, direction)))
+        target = eye + 10 * direction
+        fixed = True
+    else:
+        fixed = isinstance(config, dict) and "offset" not in config
+        known("camera", config, {"fov", "roll"} | ({"eye", "target"} if fixed else {"offset"}))
+        eye = vector(config.get("eye" if fixed else "offset"))
+        target = vector(config.get("target")) if fixed else np.zeros(3)
+        fov = config.get("fov", 50)
+        roll = config.get("roll", 0)
+
+    if not np.isfinite([eye, target]).all() or np.max(np.abs([eye, target])) > 1e6:
+        raise ValueError("camera coordinates out of range")
+    if np.linalg.norm(eye - target) < 1e-5:
+        raise ValueError("camera position and target must differ")
+    if np.linalg.norm((eye - target)[[0, 2]]) < 1e-5:
+        # Exactly vertical manual views have no heading. Use -Z as image up.
+        eye[2] += abs(eye[1] - target[1]) * 1e-4
+    if type(fov) not in (int, float) or not 1 <= fov <= 178:
+        raise ValueError("camera fov must be in [1, 178] degrees")
+    if type(roll) not in (int, float) or not -180 <= roll <= 180:
+        raise ValueError("camera roll must be between -180 and 180 degrees")
+    units = np.array([-1, 1, 1]) * stadium_model.INCHES
+    return (1 if fixed else 2, *(eye * units), *(target * units), mod_camera.game_fov(fov), math.radians(roll))
+
+
+def camera_patches(views, forced=0):
+    """Encode the per-venue cameras as ordinary layer patches, also used by SDK shots."""
+    if not views:
+        return []
+    if len(views) > CAMERA_LIMIT:
+        raise ValueError(f"at most {CAMERA_LIMIT} stadium cameras")
+    blob = struct.pack("<4I", len(views), forced, 0, 0)
+    for venue, params in sorted(views.items()):
+        blob += struct.pack("<II8f", venue, *params)
+    return [f"1 {CAMERA_TABLE + i:x} 4 {struct.unpack_from('<I', blob, i)[0]:x}" for i in range(0, len(blob), 4)]
 
 
 def venue_picture(path: Path):
@@ -211,6 +244,8 @@ class Content:
         self.models: dict[str, bytes] = {}
         self.flags: dict[int, object] = {}
         self.cameras = {}
+        self.stadium_cameras = {}
+        self.base_cameras = {}
         self.previews: dict[int, object] = {}
         self.shirts: dict[Path, dict[str, int]] = {}
         self.stadiums: dict[str, int] = {}
@@ -603,6 +638,14 @@ class Content:
         self.teams[name] = key
         self.team_owner[name] = self.owner
 
+    def load_venue_bases(self):
+        # A replacement changes the file column. Keep the original template for
+        # subsequent additions and the live row for higher-priority replacements.
+        if self.venue_bases is None:
+            rows = self.db.table("xdbvenues").rows
+            file_of = lambda r: self.db.get("xdbvenues", r, "file").removeprefix("stadium/").removesuffix(".big")
+            self.venue_bases = {file_of(r): (r.copy(), r) for r in rows if r[15] and r[1] < 100 and not file_of(r).startswith("custom")}
+
     def add_stadium(self, pack: str, name: str, t: dict) -> None:
         """A venue with its own archive: the scene (GLB) and name, and the light, walls and cameras of the venue it is like. It is added
         to the game's venues (like) or takes one's place (replaces)."""
@@ -613,11 +656,7 @@ class Content:
         if ("like" in t) == ("replaces" in t):
             raise ValueError(f"{where}: give either like (adds a stadium) or replaces")
         table = db.table("xdbvenues")
-        file_of = lambda r: db.get("xdbvenues", r, "file").removeprefix("stadium/").removesuffix(".big")
-        # A replacement changes the file column. Keep the original template for
-        # subsequent additions and the live row for higher-priority replacements.
-        if self.venue_bases is None:
-            self.venue_bases = {file_of(r): (r.copy(), r) for r in table.rows if r[15] and r[1] < 100 and not file_of(r).startswith("custom")}
+        self.load_venue_bases()
         kind = "like" if "like" in t else "replaces"
         if not isinstance(t[kind], str) or t[kind] not in self.venue_bases:
             raise ValueError(f"{where}: {kind} must be one of {', '.join(sorted(self.venue_bases))}")
@@ -638,6 +677,7 @@ class Content:
         path = self.pack_file(f"{where} model", t.get("model"))
         import stadium_model
         try:
+            camera = stadium_camera(t["camera"], path) if "camera" in t else None
             source = big[at:at + size]
             def convert():
                 archive = refpack.decode(source)
@@ -691,6 +731,9 @@ class Content:
             self.previews[row[1]] = (picture, globes.get(country))
         for column, value in t.get("columns", {}).items():
             put(column, value)
+        self.stadium_cameras.pop(row[1], None)
+        if camera:
+            self.stadium_cameras[row[1]] = camera
         self.stadiums[name] = number
         self.stadium_owner[name] = self.owner
         self.metrics["stadiums"][name].update(id=row[1], archive=number, added=kind == "like")
@@ -722,16 +765,28 @@ class Content:
             auto_bench.clear()
         for name, t in data.get("stadiums", {}).items():
             self.add_stadium(pack, name, t)
+        for name, config in data.get("venue_cameras", {}).items():
+            self.load_venue_bases()
+            if name not in self.venue_bases:
+                raise ValueError(f"unknown venue {name}, choose from {', '.join(sorted(self.venue_bases))}")
+            venue = self.venue_bases[name][0][1]
+            if venue in self.base_cameras:
+                raise ValueError(f"another pack already sets the camera for {name}")
+            self.base_cameras[venue] = stadium_camera(config, None)
         cameras = data.get("cameras", {})
         known("cameras", cameras, {"side", "end"})
         for view, settings in cameras.items():
-            known(f"cameras.{view}", settings, {"distance_scale"})
-            scale = settings.get("distance_scale")
-            if type(scale) not in (float, int) or not 0.5 <= scale <= 2:
-                raise ValueError(f"cameras.{view}.distance_scale must be between 0.5 and 2")
+            limits = {"distance_scale": (0.5, 2), "pitch": (0, 89), "fov": (1, 178)}
+            known(f"cameras.{view}", settings, set(limits))
+            if not settings:
+                raise ValueError(f"cameras.{view}: supply distance_scale, pitch or fov")
+            for prop, value in settings.items():
+                low, high = limits[prop]
+                if type(value) not in (float, int) or not low <= value <= high:
+                    raise ValueError(f"cameras.{view}.{prop} must be between {low} and {high}")
             if view in self.cameras:
                 raise ValueError(f"another pack already sets the {view} camera")
-            self.cameras[view] = scale
+            self.cameras[view] = settings
         self.memory += memory_lines(data.get("memory", []))
         for table, rows in data.get("tables", {}).items():
             for key, edits in rows.items():
@@ -747,7 +802,7 @@ class Content:
     def finish(self, only_stadium: str | None = None) -> list[str]:
         """Store the tables in the layer; returns executable edits ("place address bytes value", the runtime's --patches format)."""
         if self.cameras:
-            self.layer.replace(CAMERA_ARCHIVE, camera_archive(self.layer.read(CAMERA_ARCHIVE), self.cameras))
+            self.layer.replace(mod_camera.ARCHIVE, mod_camera.camera_archive(self.layer.read(mod_camera.ARCHIVE), self.cameras))
         # SDK shots redirect the whole table only after every pack has resolved its base.
         if only_stadium:
             if only_stadium not in self.stadiums:
@@ -771,7 +826,13 @@ class Content:
             words = [len(self.venues), *(w for pair in self.venues.items() for w in pair)]
             teams.append(f"0 {VENUE_ROWS[0]:x} 4 {VENUE_ROWS[1] + rows:x}")
             teams += [f"1 {VENUE_MAP + 4 * i:x} 4 {w:x}" for i, w in enumerate(words)]
-        return teams + self.layer.patches() + self.memory
+        forced = self.metrics["stadiums"][only_stadium]["id"] if only_stadium else 0
+        views = self.base_cameras.copy()
+        for venue, params in self.stadium_cameras.items():
+            if venue in views:
+                raise ValueError(f"venue {venue} has both a replacement camera and a venue_cameras entry")
+            views[venue] = params
+        return teams + self.layer.patches() + camera_patches(views, forced) + self.memory
 
 
 def main(argv=None):

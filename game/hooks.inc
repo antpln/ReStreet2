@@ -15,6 +15,7 @@ static inline std::uint32_t venue_pick(std::uint32_t id, std::uint32_t at) {
         first = false;
         if (getenv("PS2_SDK_PICKER_START")) id = 0;
     }
+    st32(0x8F004u, id);
     for (std::uint32_t k = 0, n = ld32(0x8F010u); k < n && k < 32u; ++k)
         if (ld32(0x8F014u + 8u * k) == id) {
             if (log) venue_log("[venue] %06X: pack venue %u chosen, stored as %u\n", at, id, ld32(0x8F018u + 8u * k));
@@ -98,4 +99,53 @@ static inline void player_table_loaded(std::uint32_t obj) {
         for (std::uint32_t k = 0; k < 7u; ++k) st32(obj + 4u + r * 0x1Cu + 4u * k, merged[r].w[k]);
     st32(obj + 0x4F34u, out);
     dprintf(2, "[players] the save has %u players; %u of the game's own were not in it and are back (%u in all)\n", n, added, out);
+}
+
+// PAL gameplay profiles only. The first word is the uppercase name id (tools/mod_camera.py).
+// Keep replays, Gamebreakers and the menu on their own cameras.
+static inline std::uint32_t stadium_view(std::uint32_t camera) {
+    const auto count = ld32(0x8F300u);
+    if (!count || count > 48u) return 0;
+    const auto sequence = ld32(camera);
+    if (sequence != 0x673B4425u && sequence != 0xDE935673u) return 0; // EndCamera, SideCamera
+    const auto active = ld32(camera + 0x288u);
+    if (!active) return 0;
+    switch (ld32(active)) {
+        case 0x5E02DC3Fu: // EndCameraGame
+        case 0x71B87A6Au: // LargeEndCameraGame
+        case 0xE507B0B5u: // CloseEndCameraGame
+        case 0x0C97658Du: // SideCameraGame
+        case 0x9700C918u: // LargeSideCameraGame
+            break;
+        default: return 0;
+    }
+    const auto forced = ld32(0x8F304u); // sdk shot --stadium redirects every pitch to this venue
+    const auto selected = forced ? forced : ld32(0x8F004u);
+    for (unsigned i = 0; i < count; ++i) {
+        const auto row = 0x8F310u + 40 * i;
+        if (ld32(row) == selected) return row;
+    }
+    return 0;
+}
+
+// Change only the render copy. Feeding an override back into the smoothing state moves
+// the game's tracked target and affects transitions into the next camera.
+static inline void stadium_pose(std::uint32_t camera, std::uint32_t stack) {
+    const auto row = stadium_view(camera);
+    if (!row) return;
+    for (unsigned k = 0; k < 12; k += 4) {
+        const auto value = ld32(row + 8 + k);
+        if (ld32(row + 4) == 1) {
+            st32(stack + k, value);
+            st32(stack + 16 + k, ld32(row + 20 + k));
+        } else {
+            const float target = std::bit_cast<float>(ld32(stack + 16 + k));
+            st32(stack + k, std::bit_cast<std::uint32_t>(target + std::bit_cast<float>(value)));
+        }
+    }
+}
+
+static inline std::uint32_t stadium_lens(std::uint32_t camera, unsigned offset, std::uint32_t original) {
+    const auto row = stadium_view(camera);
+    return row ? ld32(row + offset) : original;
 }

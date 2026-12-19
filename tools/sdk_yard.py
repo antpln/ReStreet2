@@ -65,7 +65,7 @@ def build(path):
                 scene.box(facade, (x - 6, 0, z - 6), (x + 6, height, z + 6), scale=16, light=0.78)
     path.parent.mkdir(parents=True, exist_ok=True)
     scene.camera("Corner", (10, 5, 7), (-6, 1, -2), fov=65)
-    scene.camera("Overhead", (0, 22, 0), (0, 0, 0), up=(0, 0, -1))
+    scene.camera("Overhead", (0, 25, 0), (0, 0, 0), up=(0, 0, -1))
     scene.save(path)
     preview(scene, camera="Corner", size=(512, 512)).save(path.parent.parent / "preview.png")
     return scene.stats()
