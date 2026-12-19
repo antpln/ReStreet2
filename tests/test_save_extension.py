@@ -82,6 +82,20 @@ class SaveExtension(unittest.TestCase):
         self.assertFalse(se.drop_mod(self.path, "pack.a"))
         self.assertFalse(se.drop_mod(Path(self.dir.name) / "none.restreet", "pack.a"))
 
+    def test_damaged_file_is_left_alone(self):
+        se.write(self.path, sample_chunks())
+        data = self.path.read_bytes()
+        self.path.write_bytes(data[:-6])  # cut off
+        with self.assertRaises(ValueError):
+            se.read(self.path)
+        self.assertFalse(se.drop_mod(self.path, "pack.a"))
+        self.assertEqual(self.path.read_bytes(), data[:-6])
+        body = bytearray(data[12:])
+        struct.pack_into("<I", body, 12 + 8 + 12, 999)  # the GAME block's PLYR count: more records than there are
+        self.path.write_bytes(data[:4] + struct.pack("<HHI", 1, 3, zlib.crc32(body)) + body)
+        with self.assertRaises(ValueError):
+            se.show(self.path)
+
     def test_records_crc(self):
         self.assertEqual(se.records_crc([(1, 2, 3, 4, 5, 6, 7)]), zlib.crc32(struct.pack("<7I", 1, 2, 3, 4, 5, 6, 7)))
 

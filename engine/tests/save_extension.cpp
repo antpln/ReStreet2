@@ -172,6 +172,58 @@ void hooks() {
     fs::remove_all(dir);
 }
 
+// A load clears what the boot serializations staged: a card write before the next save must not put the table as built at boot
+// over the extension of the save just loaded.
+void load_clears_the_boot_copy() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "ps2saveexttest-boot";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const std::string card = (dir / "card.ps2").string();
+    reset_run();
+    use_card(card);
+    const std::uint32_t saved[] = {1, 1, 9, 9, 9, 9, 9};
+    ps2_saveext_players_saved(saved, 1, 1);
+    card_written(card);  // the extension of the save on the card
+    std::ifstream before_in(path_for(card), std::ios::binary);
+    const std::vector<char> before((std::istreambuf_iterator<char>(before_in)), std::istreambuf_iterator<char>());
+    reset_run();  // the next run: boots, stages the table as built, then loads the save
+    const std::uint32_t boot[] = {1, 1, 5, 5, 5, 5, 5};
+    ps2_saveext_players_saved(boot, 1, 1);
+    std::vector<std::uint32_t> out(kTable * 7);
+    check(ps2_saveext_players_loaded(saved, 1, boot, 1, out.data(), nullptr) == 1, "boot copy: the save pairs");
+    card_written(card);  // a card write before any save
+    std::ifstream after_in(path_for(card), std::ios::binary);
+    const std::vector<char> after((std::istreambuf_iterator<char>(after_in)), std::istreambuf_iterator<char>());
+    check(after == before, "boot copy: the extension of the loaded save is left as it is");
+    use_card("");
+    fs::remove_all(dir);
+}
+
+// A run that began from a quick save never loads the card; its first save still keeps the blocks of mods that are off.
+void quick_save_run_keeps_mods_that_are_off() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "ps2saveexttest-quick";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const std::string card = (dir / "card.ps2").string();
+    std::vector<Chunk> file = build({row(1, 10), row(616, 90)}, 2, keys("mod pack.x 1.0\nplayer 616 pack.x player:X\n"), {}, true);
+    const std::vector<std::uint8_t> bytes = serialize(file);
+    std::ofstream(path_for(card), std::ios::binary).write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    reset_run();
+    use_card(card);
+    const std::uint32_t table[] = {1, 1, 11, 11, 11, 11, 11};  // pack.x is off in this run (keys() names no mod)
+    ps2_saveext_players_saved(table, 1, 1);
+    card_written(card);
+    std::vector<Chunk> now;
+    check(load(now), "quick save run: the extension is written");
+    bool kept = false;
+    for (const Chunk &c : now) kept = kept || c.tag == "MOD ";
+    check(kept, "quick save run: the block of the mod that is off is kept");
+    use_card("");
+    fs::remove_all(dir);
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -186,6 +238,8 @@ int main(int argc, char **argv) {
     bad_key_lines();
     at_most_the_table();
     hooks();
+    load_clears_the_boot_copy();
+    quick_save_run_keeps_mods_that_are_off();
     std::printf("save extension: %d of %d checks passed, %d failed\n", checks - failed, checks, failed);
     return failed ? 1 : 0;
 }

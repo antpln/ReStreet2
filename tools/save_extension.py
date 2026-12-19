@@ -114,11 +114,21 @@ def mod_chunk(mod: str, version: str, records: list[Record], extra: list[Chunk] 
     return Chunk("MOD ", 1, pack_string(mod) + pack_string(version) + pack_chunks([pack_players(records), *extra]))
 
 
+def damaged_as_value_error(parse):
+    """A block cut short or with bad text raises ValueError, as a damaged file does."""
+    def checked(c: Chunk):
+        try: return parse(c)
+        except (struct.error, UnicodeDecodeError) as e: raise ValueError(f"chunk {c.tag} is damaged: {e}") from None
+    return checked
+
+
+@damaged_as_value_error
 def parse_game(c: Chunk) -> tuple[int, int, list[Record], list[Chunk]]:
     count, crc = struct.unpack_from("<II", c.payload, 0)
     return (count, crc, *split_players(unpack_chunks(c.payload[8:])))
 
 
+@damaged_as_value_error
 def parse_mod(c: Chunk) -> tuple[str, str, list[Record], list[Chunk]]:
     mod, at = unpack_string(c.payload, 0)
     version, at = unpack_string(c.payload, at)
@@ -148,11 +158,16 @@ def mod_name(mod: str) -> str:
 
 
 def drop_mod(path: Path, mod: str) -> bool:
-    """The file without the block of `mod` (an uninstalled mod); False when there is no file or no such block."""
+    """The file without the block of `mod` (an uninstalled mod); False when there is no file or no such block. A damaged file is
+    left as it is: the engine does not use it either, and keeps a copy of it before it writes a new one."""
     if not Path(path).is_file(): return False
     mod = mod_name(mod)
-    chunks = read(path)
-    keep = [c for c in chunks if not (c.tag == "MOD " and c.version == 1 and parse_mod(c)[0] == mod)]
+    try:
+        chunks = read(path)
+        keep = [c for c in chunks if not (c.tag == "MOD " and c.version == 1 and parse_mod(c)[0] == mod)]
+    except ValueError as e:
+        print(f"warning: {e}; the block of {mod} stays in it", file=sys.stderr)
+        return False
     if len(keep) == len(chunks): return False
     write(path, keep)
     return True

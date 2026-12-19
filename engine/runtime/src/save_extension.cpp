@@ -375,6 +375,7 @@ bool g_has_staged = false;
 // this run's history is the file's (a paired load, or a file this run wrote), which lets the blocks of mods that are off stay.
 std::vector<Chunk> g_previous;
 bool g_ours = false;
+bool g_known = false;  // g_previous was taken from a load, or from the file (a run that began from a quick save never loads)
 
 bool read_bytes(const std::string &path, std::vector<std::uint8_t> &out) {
     std::ifstream in(os::path(path), std::ios::binary);
@@ -436,6 +437,15 @@ void card_written(const std::string &card) {
     g_ours = true;
 }
 
+void reset_run() {
+    std::lock_guard<std::mutex> hold(g_lock);
+    g_staged.clear();
+    g_has_staged = false;
+    g_previous.clear();
+    g_ours = false;
+    g_known = false;
+}
+
 const Keys &keys() {
     static const Keys k = [] {
         const std::string path = os::env("PS2_SAVE_KEYS");
@@ -456,11 +466,18 @@ extern "C" void ps2_saveext_players_saved(const std::uint32_t *rows, std::uint32
     std::vector<Row> table(std::min(n, kTable));
     for (std::size_t i = 0; i < table.size(); ++i) std::copy(rows + 7 * i, rows + 7 * i + 7, table[i].w);
     std::vector<Chunk> previous;
-    bool carry;
+    bool carry, known;
     {
         std::lock_guard<std::mutex> hold(g_lock);
         previous = g_previous;
         carry = g_ours;
+        known = g_known;
+    }
+    if (!known) {  // before the load (boot), or a run that began from a quick save: the file goes on as it is
+        carry = load(previous);
+        std::lock_guard<std::mutex> hold(g_lock);
+        g_known = true;
+        g_ours = carry;
     }
     std::vector<Chunk> chunks = build(table, count, keys(), previous, carry);
     {
@@ -484,6 +501,9 @@ extern "C" std::uint32_t ps2_saveext_players_loaded(const std::uint32_t *loaded,
         std::lock_guard<std::mutex> hold(g_lock);
         g_previous = chunks;
         g_ours = paired == Paired::yes;
+        g_known = true;
+        g_staged.clear();  // the boot serializations staged the table as built: never write that over this save's extension
+        g_has_staged = false;
     }
     if (aside) *aside = apart;
     if (paired != Paired::yes) {

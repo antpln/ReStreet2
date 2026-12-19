@@ -60,6 +60,8 @@ bool load(std::vector<Chunk> &out);
 // sio2.cpp, right after the card file was written: the staged chunks go to its extension. A write that fails is said once and
 // tried again with the next card write.
 void card_written(const std::string &card);
+// Forgets what this run loaded, staged and wrote, as at the start of a run (for tests).
+void reset_run();
 // The ids' owners in this build, from the file named by PS2_SAVE_KEYS (read once).
 const Keys &keys();
 
