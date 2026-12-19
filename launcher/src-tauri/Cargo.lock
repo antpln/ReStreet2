@@ -2954,7 +2954,7 @@ dependencies = [
 
 [[package]]
 name = "restreet-launcher"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gilrs",
  "reqwest 0.12.28",
