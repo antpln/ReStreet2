@@ -30,7 +30,8 @@ class ReleaseTool(unittest.TestCase):
     def test_show_and_check(self):
         rc, out = self.run_tool("show"); self.assertEqual(rc, 0); self.assertEqual(json.loads(out), versions.load())
         self.assertEqual(self.run_tool("check")[0], 0)
-        p = self.root / "launcher/src-tauri/tauri.conf.json"; p.write_text(p.read_text().replace('"version": "0.1.0"', '"version": "9.9.9"', 1))
+        cur = versions.component("launcher", self.root)
+        p = self.root / "launcher/src-tauri/tauri.conf.json"; p.write_text(p.read_text().replace(f'"version": "{cur}"', '"version": "9.9.9"', 1))
         rc, out = self.run_tool("check"); self.assertEqual(rc, 1); self.assertIn("tauri.conf.json: 9.9.9", out)
 
     def test_bump_launcher_changes_every_place_and_nothing_else(self):
@@ -64,7 +65,7 @@ class ReleaseTool(unittest.TestCase):
         rc, out = self.run_tool("bump", "runtime", "0.1.9"); self.assertEqual(rc, 1); self.assertIn("lower", out)
         self.assertEqual(self.run_tool("bump", "runtime", "0.2.0-rc.1")[0], 1)  # a pre-release of it sorts lower too
         self.assertEqual(versions.component("runtime", self.root), "0.2.0")
-        self.assertEqual(self.run_tool("bump", "runtime", "0.1.0", "--force")[0], 0)
+        self.assertEqual(self.run_tool("bump", "runtime", versions.component("runtime"), "--force")[0], 0)
         self.assertEqual(self.text("versions.json"), before)
 
     def test_bump_is_all_or_nothing(self):
