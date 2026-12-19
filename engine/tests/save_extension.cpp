@@ -93,6 +93,24 @@ void mod_off_then_on() {
     check(!kept, "without carry (a new save history) the block of a mod that is off goes");
 }
 
+// An update of a mod adds a player (a new id) and drops one: the others keep their records, the new one starts as built, and the
+// dropped one leaves the mod's block at the next save.
+void mod_update_adds_players() {
+    const Keys v1 = keys("mod pack.a 1.0\nplayer 616 pack.a player:ADA\nplayer 617 pack.a player:BOB\n");
+    const Keys v2 = keys("mod pack.a 2.0\nplayer 616 pack.a player:ADA\nplayer 633 pack.a player:NEW\n");
+    const std::vector<Row> saved{row(1, 10), row(616, 95), row(617, 80)};
+    const std::vector<Chunk> file = build(saved, 3, v1, {}, true);
+    std::vector<Row> out;
+    check(rebuild(file, v2, saved.data(), 3, {row(1, 10), row(616, 60), row(633, 70)}, out) == Paired::yes, "update: pairs");
+    check(out.size() == 3 && find(out, 616) && find(out, 616)->w[2] == 95, "update: ADA keeps her stats");
+    check(find(out, 633) && find(out, 633)->w[2] == 70, "update: the new player starts as built");
+    check(!find(out, 617), "update: the dropped player is not in the table");
+    const std::vector<Chunk> next = build(out, 3, v2, file, true);
+    std::vector<Row> again;
+    check(rebuild(next, v2, out.data(), 3, {row(1, 10), row(616, 60), row(633, 70)}, again) == Paired::yes && again.size() == 3,
+          "update: the next save holds the mod's players of the new version");
+}
+
 void created_player_deleted() {
     const std::vector<Chunk> first = build({row(1, 10), row(700, 60)}, 2, keys(""), {}, true);
     const std::vector<Chunk> second = build({row(1, 10)}, 1, keys(""), first, true);
@@ -231,6 +249,7 @@ int main(int argc, char **argv) {
     crc();
     keys_win_inside_the_save();
     mod_off_then_on();
+    mod_update_adds_players();
     created_player_deleted();
     unknown_chunks_kept();
     pairing();
