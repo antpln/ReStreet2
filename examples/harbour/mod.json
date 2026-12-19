@@ -4,8 +4,8 @@
   "priority": 50,
   "sdk": 2,
   "requires": {
-    "engine": "0.1.0",
-    "sdk": "0.1.0"
+    "engine": ">=0.1.0 <0.2.0",
+    "sdk": ">=0.1.0 <0.2.0"
   },
   "built_with": {
     "sdk": "0.1.0"

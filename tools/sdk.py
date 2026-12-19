@@ -91,6 +91,16 @@ def yard(path):
     sdk_yard.build(path)
 
 
+
+def compatible_range(version: str) -> str:
+    """The versions a new mod accepts: this one and its later patches (docs/versioning.md). While the major number is 0 a minor
+    release may change what mods rely on, so the range stops at the next minor; from 1.0.0 on, at the next major."""
+    import semver
+    v = semver.parse(version)
+    upper = f"0.{v.minor + 1}.0" if v.major == 0 else f"{v.major + 1}.0.0"
+    return f">={version} <{upper}"
+
+
 def new(kind, name, into):
     if not name.replace("-", "").replace("_", "").isalnum(): sys.exit("The name may have letters, digits, - and _.")
     at = (into or MODS) / name
@@ -134,7 +144,7 @@ def new(kind, name, into):
     import versions, mod_releases
     components = versions.components()
     meta = {"name": title, "version": "0.1.0", "priority": 50, "sdk": versions.format_version("mod"),
-            "requires": {part: components[part] for part in ("engine", "sdk")},
+            "requires": {part: compatible_range(components[part]) for part in ("engine", "sdk")},
             "built_with": {"sdk": components["sdk"]}}
     if mod_releases.valid_id(name.lower()):
         meta["id"] = name.lower()

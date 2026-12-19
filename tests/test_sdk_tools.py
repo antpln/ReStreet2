@@ -259,3 +259,17 @@ class DevTools(unittest.TestCase):
         self.assertTrue(restreet_mods.check(self.root, None, selected=[self.root / "missing"])["errors"])
         (mods[0] / "mod.json").write_text('{"name":"old","priority":1,"version":"1","sdk":999}')
         self.assertIn("sdk", restreet_mods.check(self.root, None, selected=mods)["errors"][0])
+
+
+class NewModRange(unittest.TestCase):
+    """`sdk new` writes ranges, not exact versions: a mod made with one patch keeps loading on the next (docs/versioning.md)."""
+
+    def test_range_accepts_later_patches_only(self):
+        import semver
+        self.assertEqual(sdk.compatible_range("0.1.0"), ">=0.1.0 <0.2.0")
+        self.assertEqual(sdk.compatible_range("0.1.1"), ">=0.1.1 <0.2.0")
+        self.assertEqual(sdk.compatible_range("1.4.2"), ">=1.4.2 <2.0.0")
+        r = sdk.compatible_range("0.1.0")
+        self.assertTrue(semver.satisfies("0.1.1", r))
+        self.assertFalse(semver.satisfies("0.2.0", r))
+        self.assertFalse(semver.satisfies("0.0.9", r))
