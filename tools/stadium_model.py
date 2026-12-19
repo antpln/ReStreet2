@@ -479,12 +479,43 @@ def package(archive: bytes, glb: Path, extra: dict[str, bytes], movers: dict | N
     if "visibility.dat" in files:
         files["visibility.dat"] = show_always(files["visibility.dat"].decode("latin1"), [main] + [z + "_compile" for z in placed]).encode("latin1")
     names = set(re.findall(rb"SHAPENAME=(\w+),", files["pitch.orl"]))
+    frame_ssh = files["pitch.ssh"]
     files["pitch.ssh"] = textures({n.decode() for n in names}, images)
     for n, data in extra.items():
         if n not in files:
             raise ValueError(f"the stadium has no file {n}; it has {', '.join(sorted(files))}")
         files[n] = data
+    crowd(files, frame_ssh, "crowds.dat" in extra)
     return disc_layer.big_pack(files, 128)
+
+
+def crowd(files: dict, frame_ssh: bytes, own: bool) -> None:
+    """The frame's crowd leaves with the rest of what the frame draws; a pack's own crowds.dat keeps the frame's crowd pictures.
+
+    Each crowd model draws with a picture of pitch.ssh (MODEL,model,picture,...). Without it the game files one crowd material per
+    level into a table sized by PARAMS and writes past it into the heap, and a later match load hangs in the allocator."""
+    if "crowds.dat" not in files:
+        return
+    models = re.findall(r"^MODEL,(\w+),(\w+),", files["crowds.dat"].decode("latin1"), re.M)
+    if not own:
+        for n in ["crowds.dat"] + [f"{m}.{x}" for m, _ in models for x in ("ord", "orl")]:
+            files.pop(n, None)
+        return
+    import ssh_decode
+    from PIL import Image
+    have, frame = set(ssh_pack.names(files["pitch.ssh"])), ssh_pack.names(frame_ssh)
+    entries = ssh_decode.images(frame_ssh)
+    pictures = {}
+    for _, picture in models:
+        if picture in have or picture in pictures:
+            continue
+        if picture not in frame:
+            raise ValueError(f"crowds.dat draws with the picture {picture}, which the frame stadium does not have ({', '.join(frame)})")
+        w, h, pixels = ssh_decode.decode_indexed8(frame_ssh, entries[frame.index(picture)])
+        pictures[picture] = Image.frombytes("RGBA", (w, h), pixels)
+    if pictures:
+        files["pitch.ssh"] = ssh_pack.add(files["pitch.ssh"], pictures)
+
 
 def budget(archive, scene, path):
     """Report empirical load budgets. A larger archive is a risk, not a proven hard limit."""
