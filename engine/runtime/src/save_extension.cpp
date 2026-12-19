@@ -1,7 +1,14 @@
 // The save extension (include/ps2/save_extension.hpp; tools/save_extension.py says the format).
 #include "ps2/save_extension.hpp"
 
+#include "ps2/os.hpp"
+
 #include <algorithm>
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <iterator>
+#include <mutex>
 #include <cstring>
 #include <set>
 #include <sstream>
@@ -350,6 +357,91 @@ Paired rebuild(const std::vector<Chunk> &chunks, const Keys &keys, const Row *lo
     }
     if (aside) *aside = apart;
     return Paired::yes;
+}
+
+std::string path_for(const std::string &card) {
+    const std::string ext = ".ps2";
+    if (card.size() > ext.size() && card.compare(card.size() - ext.size(), ext.size(), ext) == 0)
+        return card.substr(0, card.size() - ext.size()) + ".restreet";
+    return card + ".restreet";
+}
+
+namespace {
+std::mutex g_lock;
+std::string g_card;
+std::vector<Chunk> g_staged;
+bool g_has_staged = false;
+
+bool read_bytes(const std::string &path, std::vector<std::uint8_t> &out) {
+    std::ifstream in(os::path(path), std::ios::binary);
+    if (!in) return false;
+    out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return true;
+}
+}
+
+void use_card(const std::string &card) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    g_card = card;
+}
+
+void stage(std::vector<Chunk> chunks) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    g_staged = std::move(chunks);
+    g_has_staged = true;
+}
+
+bool load(std::vector<Chunk> &out) {
+    std::string card;
+    {
+        std::lock_guard<std::mutex> hold(g_lock);
+        card = g_card;
+    }
+    out.clear();
+    if (card.empty()) return false;
+    const std::string path = path_for(card);
+    std::vector<std::uint8_t> file;
+    if (!read_bytes(path, file)) return false;
+    std::string why;
+    if (parse(file, out, why)) return true;
+    static bool said = false;
+    if (!said) {
+        said = true;
+        char when[32];
+        const std::time_t t = std::time(nullptr);
+        std::strftime(when, sizeof when, "%Y%m%dT%H%M%SZ", std::gmtime(&t));
+        const std::string aside = path + ".bad-" + when;
+        const bool kept = os::replace_file(aside, file.data(), file.size());
+        std::fprintf(stderr, "[save-ext] %s is not used: %s%s\n", path.c_str(), why.c_str(), kept ? ("; kept as " + aside).c_str() : "");
+    }
+    return false;
+}
+
+void card_written(const std::string &card) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    if (!g_has_staged) return;
+    const std::vector<std::uint8_t> file = serialize(g_staged);
+    std::string why;
+    if (!os::replace_file(path_for(card), file.data(), file.size(), &why)) {
+        static bool complained = false;
+        if (!complained) std::fprintf(stderr, "[save-ext] cannot write %s (%s); tried again with the next save\n", path_for(card).c_str(), why.c_str());
+        complained = true;
+        return;
+    }
+    g_has_staged = false;
+}
+
+const Keys &keys() {
+    static const Keys k = [] {
+        const std::string path = os::env("PS2_SAVE_KEYS");
+        std::vector<std::uint8_t> text;
+        if (path.empty() || !read_bytes(path, text)) return Keys{};
+        std::string warnings;
+        Keys parsed = parse_keys(std::string(text.begin(), text.end()), warnings);
+        if (!warnings.empty()) std::fprintf(stderr, "[save-ext] %s:\n%s", path.c_str(), warnings.c_str());
+        return parsed;
+    }();
+    return k;
 }
 
 }
