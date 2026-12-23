@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import difflib
 import json
+import subprocess
+from pathlib import Path
 
 
 def nearest(word, choices) -> str:
@@ -32,10 +34,23 @@ def read_json(path, label=None):
     return parse_json(path.read_bytes(), label or path)
 
 
+def missing_package(error: BaseException):
+    """'NumPy' or 'Pillow' when that is what an import did not find. Any other failed import is a bug, not a missing package."""
+    name = (getattr(error, "name", None) or "").split(".")[0] if isinstance(error, ModuleNotFoundError) else ""
+    return {"numpy": "NumPy", "PIL": "Pillow"}.get(name)
+
+
 def explain(error: BaseException) -> str:
     """One line for whatever stopped a command."""
+    if package := missing_package(error):
+        return (f"this needs the Python package {package}. Run ./restreet with the Python that has it, or install both packages: "
+                "python3 -m pip install numpy pillow")
     if isinstance(error, OSError) and error.filename is not None and error.strerror:
         return f"{error.filename}: {error.strerror}"
+    if isinstance(error, subprocess.CalledProcessError) and isinstance(error.cmd, (list, tuple)):
+        words = [str(word) for word in error.cmd]
+        tool = next((word for word in words if word.endswith(".py")), words[0])
+        return f"{Path(tool).name} failed (exit {error.returncode}), its message is above"
     if isinstance(error, (ValueError, SystemExit)):
         return str(error)
     # A bare KeyError says only 'name': keep its type, so that a report of it means something.

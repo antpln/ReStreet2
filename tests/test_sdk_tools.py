@@ -177,6 +177,38 @@ class DevTools(unittest.TestCase):
             with self.subTest(text), self.assertRaisesRegex(ValueError, f"fit.json: .*{words}"):
                 sdk.main(["import", "player", "in.glb", "out.glb", "--config", str(config)])
 
+    def test_missing_packages_say_what_to_install(self):
+        folder = self.root / "demo"
+        folder.mkdir()
+        (folder / "mod.json").write_text(json.dumps({"name": "Demo", "version": "1", "priority": 0}))
+        (folder / "art.png").write_bytes(b"x")
+        (folder / "distribution.json").write_text('{"source": ["mod.json"]}')
+        self.assertEqual(self.plain("pack", folder, "--source", "--dry-run", without=("numpy", "PIL")).returncode, 0)
+        body = self.root / "in.glb"
+        body.write_bytes(b"")
+        script = Path(sdk.__file__).resolve().parents[1] / "examples/harbour/setup.py"
+        for args in [("new", "stadium", "a", "--into", self.root), ("new", "team", "b", "--into", self.root), ("import", "player", body, "o.glb"),
+                     ("import", "stadium", body, "o.glb"), ("preview", body, "--out", "p.png"), ("shot", folder, "--out", "s"),
+                     ("picture", folder, "abc"), ("tidy-textures", folder)]:
+            with self.subTest(args):
+                run = self.plain(*args, without=("numpy", "PIL"))
+                self.assertEqual((run.returncode, run.stdout), (1, ""))
+                self.assertRegex(run.stderr, r"^sdk: .*(NumPy|Pillow).*pip install numpy pillow")
+                self.assertNotIn("Traceback", run.stderr)
+        self.assertEqual([p.name for p in self.root.iterdir() if p.name in "ab"], [])
+        for error, words in [(ModuleNotFoundError("x", name="numpy"), "pip install"),
+                             (subprocess.CalledProcessError(3, [sys.executable, "/a/make_layer.py", "--long"]), "^make_layer.py failed")]:
+            out = io.StringIO()
+            with mock.patch.object(sdk, "play_layer", side_effect=error), contextlib.redirect_stdout(out):
+                self.assertEqual(sdk.main(["check", str(folder), "--json"]), 1)
+            self.assertRegex(json.loads(out.getvalue())["errors"][0], words)
+        with mock.patch.object(sdk, "play_layer", side_effect=ModuleNotFoundError("x", name="our_typo")), self.assertRaises(ImportError):
+            sdk.main(["check", str(folder), "--json"])
+        code = f"import runpy, sys; sys.modules['PIL'] = None; runpy.run_path({str(script)!r}, run_name='__main__')"
+        run = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 1)
+        self.assertRegex(run.stderr, "^setup.py needs Pillow: .*pip install pillow")
+
     def test_match_camera_tracks(self):
         import struct
         import disc_layer

@@ -563,7 +563,7 @@ def schema():
 
 # What stops a command because of the modder's files, options or setup: said in one line.
 PROBLEMS = (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, struct.error, ArithmeticError, RecursionError,
-            subprocess.SubprocessError)
+            subprocess.SubprocessError, ModuleNotFoundError)
 
 
 def checked(a):
@@ -576,6 +576,7 @@ def checked(a):
         return check(a.mod, a.json, a.strict, a.installed)
     except (*PROBLEMS, SystemExit) as error:
         if not a.json or isinstance(error, SystemExit) and not isinstance(error.code, str): raise
+        if isinstance(error, ModuleNotFoundError) and not sdk_errors.missing_package(error): raise
         print(json.dumps({"packs": [], "errors": [sdk_errors.explain(error)], "warnings": [], "metrics": {}}))
         return 1
 
@@ -693,5 +694,6 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except PROBLEMS as error:
+        if isinstance(error, ModuleNotFoundError) and not sdk_errors.missing_package(error): raise
         print(f"sdk: {sdk_errors.explain(error)}", file=sys.stderr)
         sys.exit(1)

@@ -62,8 +62,6 @@ def selection(folder, mode):
 
 def protect(folder):
     """Catch verbatim game files, known pictures and unchanged SDK exports. Provenance still needs author review."""
-    from PIL import Image
-
     files = [p for p in folder.rglob("*") if p.is_file()]
     sizes = {p.stat().st_size for p in files}
 
@@ -76,6 +74,8 @@ def protect(folder):
         if digest(p) in game:
             raise ValueError(f"{p.name}: unchanged game file")
         if p.suffix.lower() in ART - {".glb"}:
+            from PIL import Image  # here: a pack of text needs no Pillow
+
             with Image.open(p) as im:
                 images[hashlib.sha256(im.convert("RGBA").tobytes()).digest()] = p
     if not images:

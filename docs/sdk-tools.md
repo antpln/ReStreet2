@@ -2,7 +2,7 @@
 
 [SDK 0.1.0 release guide](sdk/0.1.0.md) covers exact runtime checks, compatibility reports, packaging and author CI.
 
-Start here when building or checking a mod by hand or with an agent. Run commands from the ReStreet 2 checkout. Use the Python environment that runs ReStreet, with NumPy and Pillow. Run `./restreet setup GAME.iso` once for the game rig, compilation checks and match captures. Reading a bone map, building a stadium, rendering an offline preview and packing text sources work before setup.
+Start here when building or checking a mod by hand or with an agent. Run commands from the ReStreet 2 checkout. Use the Python environment that runs ReStreet, with NumPy and Pillow. Without them, a command that needs one says so. Packing text sources works without either. Run `./restreet setup GAME.iso` once for the game rig, compilation checks and match captures. Reading a bone map, building a stadium, rendering an offline preview and packing text sources work before setup.
 
 ## First run
 
