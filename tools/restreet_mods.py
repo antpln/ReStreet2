@@ -168,8 +168,11 @@ def switches(mods: Path, listing: Path) -> set[str]:
             title = str(json.loads((d / "mod.json").read_text(encoding="utf-8-sig")).get("name", d.name))
         except (OSError, ValueError, AttributeError):
             title = d.name
-        rows.append(f"{0 if d.name in off else 1}\t{d.name}\t" + title.replace("\t", " ").replace("\n", " "))
-    listing.write_text("".join(r + "\n" for r in rows), encoding="utf-8")
+        title = " ".join(title.encode("utf-8", "replace").decode("utf-8").split())  # one line, whatever the name holds
+        rows.append(f"{0 if d.name in off else 1}\t{d.name}\t{title}")
+    tmp = listing.with_name(listing.name + ".tmp")  # whole or not at all: an empty list would turn every mod on
+    tmp.write_text("".join(r + "\n" for r in rows), encoding="utf-8")
+    os.replace(tmp, listing)
     return off
 
 
@@ -235,7 +238,7 @@ def resources(p: dict) -> dict[str, dict]:
         try:
             at = int(m["address"], 0) if isinstance(m.get("address"), str) else m.get("address")
             size = m.get("bytes", 4)
-            if type(at) is int and type(size) is int:
+            if type(at) is int and type(size) is int and size in (1, 2, 4):
                 for a in range(at, at + size):
                     out["memory"][a] = f"memory {at:#x}"
         except (ValueError, TypeError):
@@ -346,7 +349,7 @@ def load_packs(mods: Path, rows: dict | None, base: Path | None, skip=frozenset(
         else:
             try:
                 meta = json.loads(manifest.read_text(encoding="utf-8-sig"))
-            except (OSError, UnicodeError, json.JSONDecodeError) as e:
+            except (OSError, ValueError) as e:
                 problem(f"mod.json is not valid JSON: {e}")
             else:
                 if not isinstance(meta, dict):

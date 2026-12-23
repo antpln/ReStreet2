@@ -211,6 +211,14 @@ class Resources(unittest.TestCase):
         self.assertEqual(restreet_mods.conflicts(self.mods, ["a", "b"], ["a"]), [])
         self.assertEqual(len(restreet_mods.conflicts(self.mods, ["a", "b"], ["b"])), 1)
 
+    def test_a_huge_memory_size_is_refused_not_walked(self):
+        """Every byte of an entry is compared; before, "bytes": 4000000000 made the Mods page hang and fill the memory."""
+        self.pack("a", 1, content={"memory": [{"address": "0x4c1234", "bytes": 4000000000, "value": 1}]})
+        packs = restreet_mods.load_packs(self.mods, None, None)[0]
+        self.assertEqual(restreet_mods.resources(packs[0])["memory"], {})
+        with self.assertRaisesRegex(ValueError, "bytes is 1, 2 or 4"):
+            mod_content.memory_lines(packs[0]["content"]["memory"])
+
     def test_reserved_memory(self):
         self.pack("a", 1, content={"memory": [{"address": "0x8f010", "bytes": 4, "value": 1}]})
         with self.assertRaisesRegex(ValueError, "memory ReStreet itself uses"):
