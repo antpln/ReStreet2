@@ -20,6 +20,15 @@ set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this s
 # keeps SDL2.dll beside the program.
 option(PS2_WIN_STATIC "Link ps2run.exe fully static, for the single-file pack" OFF)
 
+# The tests under AddressSanitizer and UndefinedBehaviorSanitizer, in a build folder of its own (several times slower, not for playing):
+# cmake -S engine -B bs -G Ninja -DPS2_SANITIZE=ON ..., cmake --build bs --target ps2tests, ctest --test-dir bs --output-on-failure
+# -O1 comes after the build type's own level and wins, so the reports' line numbers stay useful.
+option(PS2_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer, for the tests" OFF)
+if(PS2_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g1 -O1)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 if(WIN32)
     add_link_options(-static-libgcc -static-libstdc++)
     if(PS2_WIN_STATIC)
@@ -661,6 +670,35 @@ if(NOT EMSCRIPTEN)
         target_include_directories(ps2padtest PRIVATE runtime/src)
         target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
     endif()
+endif()
+
+# Every test above that needs no game, disc or graphics chip, together: ninja ps2tests && ctest --output-on-failure
+# A new add_executable(ps2...test) is in the list by itself. The names that do not end in "test" (ps2hwalpha, ps2hwprobe) need a chip.
+if(NOT EMSCRIPTEN)
+    # host code with no runtime, window or SDL: the stick's mapping, the sound stretcher, switches.txt, the live compiler's long link line
+    add_executable(ps2stickmaptest EXCLUDE_FROM_ALL tests/stick_map.cpp)
+    target_include_directories(ps2stickmaptest PRIVATE host)
+    add_executable(ps2stretchtest EXCLUDE_FROM_ALL tests/stretch_test.cpp host/stretch.cpp)
+    add_executable(ps2switchfiletest EXCLUDE_FROM_ALL tests/switch_file_test.cpp host/switch_file.cpp)
+
+    enable_testing()
+    get_property(PS2_TESTS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    list(FILTER PS2_TESTS INCLUDE REGEX "^ps2.*test$")
+    add_custom_target(ps2tests DEPENDS ${PS2_TESTS})
+    set(ps2saveexttest_ARGS "${CMAKE_SOURCE_DIR}/../tests/data/save-extension-sample.json")
+    set(ps2mipmaptest_ARGS --cpu)
+    set(ps2depthtriptest_ARGS vif)
+    foreach(test ${PS2_TESTS})
+        add_test(NAME ${test} COMMAND ${test} ${${test}_ARGS})
+    endforeach()
+    add_test(NAME ps2vifdefertest-off COMMAND ps2vifdefertest off)
+    set(PS2_TEST_ENV PS2_GS=cpu SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy)
+    if(PS2_SANITIZE)
+        list(APPEND PS2_TEST_ENV UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1)
+    endif()
+    set_tests_properties(${PS2_TESTS} ps2vifdefertest-off PROPERTIES TIMEOUT 300 ENVIRONMENT "${PS2_TEST_ENV}")
+    # these compare times or keep a real-time pace: nothing else runs beside them
+    set_tests_properties(ps2netplaytest ps2queuestresstest ps2lobbylinktest PROPERTIES RUN_SERIAL ON)
 endif()
 
 if(PS2_GENERATED)
