@@ -381,7 +381,7 @@ def main(argv=None) -> int:
             log(step="mods", **report)
         except (OSError, ValueError) as e:  # the player should know rather than play without the mod
             log(step="mods", errors=getattr(e, "errors", [str(e)]),
-                hint="fix the pack (docs/modding.md), add .off to its folder name, or use --no-mods")
+                hint="fix the pack (docs/installing-mods.md), add .off to its folder name, or use --no-mods")
             return 2
     env["PS2_STATE_IDENTITY"] = snapshot_identity.env_value(snapshot_identity.describe(merged, data / "cache" / "pack-hashes.json"), ids=ids)
     if a.dump_textures:
