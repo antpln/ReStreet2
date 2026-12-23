@@ -200,6 +200,18 @@ class Releases(rt.Base):
         self.assertIn("move or delete", self.install(self.publish(), False)["text"])
         self.assertTrue((self.data / "mods/city/files").is_dir())
 
+    def test_a_valid_mod_of_the_same_name_in_other_case_is_never_called_broken(self):
+        """macOS and Windows open mods/City as mods/city: it is another mod, not a leftover to delete."""
+        for folder in ("City", "CITY.off"):
+            at = self.data / "mods" / folder
+            at.mkdir(parents=True)
+            (at / "mod.json").write_text(json.dumps({"name": "Mine", "version": "1", "priority": 1}))
+            text = self.install(self.publish(), False)["text"]
+            self.assertIn(f"already exists as the mod in the folder {folder}", text)
+            self.assertNotIn("delete", text)
+            self.assertTrue((at / "mod.json").is_file())
+            at.rename(self.data / "kept" if folder == "City" else self.data / "kept2")
+
     def archive(self, *names):
         at = self.tmp_archive = self.data / f"{len(list(self.data.glob('*.zip')))}.zip"
         self.data.mkdir(parents=True, exist_ok=True)
@@ -210,6 +222,8 @@ class Releases(rt.Base):
     def test_a_zip_made_by_the_finder_installs(self):
         at = self.archive(".DS_Store", "kit/mod.json", "kit/files/A", "__MACOSX/._kit", "__MACOSX/kit/._mod.json")
         self.assertEqual(mod_releases.unpack(at, self.data / "a").name, "kit")
+        at = self.archive(".DS_Store", "._.kit", ".kit/mod.json")  # only the Finder's own names are ignored
+        self.assertEqual(mod_releases.unpack(at, self.data / "dot").name, ".kit")
         at = self.archive("mod.json", "files/A", "__MACOSX/._mod.json")
         self.assertEqual(sorted(p.name for p in mod_releases.unpack(at, self.data / "b").iterdir()), ["files", "mod.json"])
 

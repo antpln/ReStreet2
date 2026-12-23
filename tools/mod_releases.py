@@ -303,7 +303,7 @@ def unpack_checked(archive, directory):
                     shutil.copyfileobj(src, dst)
     if (directory / "mod.json").is_file():
         return directory
-    roots = [p for p in directory.iterdir() if not p.name.startswith(".")]  # .DS_Store
+    roots = [p for p in directory.iterdir() if p.name != ".DS_Store" and not p.name.startswith("._")]  # the Finder's
     if len(roots) == 1 and (roots[0] / "mod.json").is_file():
         return roots[0]
     raise ValueError("mod ZIP needs mod.json at its root or in its single top-level folder")
@@ -492,7 +492,12 @@ def apply_plan(data, choices, gh, source, env, event, *, new=None, restore=(), b
                     replacements[name] = dest
         if new:
             name, release = new
-            if (data / "mods" / name).exists() or (data / "mods" / (name + ".off")).exists():
+            for taken in (data / "mods").iterdir() if (data / "mods").is_dir() else ():
+                if taken.name.casefold() not in (name, name + ".off"):  # macOS and Windows open City as city
+                    continue
+                if (taken / "mod.json").is_file():
+                    raise ValueError(f"{name}: already exists as the mod in the folder {taken.name} of {data / 'mods'}. Nothing was changed. "
+                                     "To have both, rename that folder, then install again.")
                 raise ValueError(f"{name}: already exists, without a mod.json. Look in {data / 'mods'}, move or delete that folder, then install again.")
             replacements[name] = stage_release(gh, release, work, name, event)
             if release["manifest"].get("manual_setup"):
