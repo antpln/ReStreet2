@@ -204,7 +204,9 @@ public:
             if (!remembered[p].empty()) t += "player" + std::to_string(p + 1) + " = " + remembered[p] + "\n";
         return t;
     }
-    void read(const std::string &text) {
+    // Return the keyboard seat. Only an explicit zero disables it, so a damaged file stays playable.
+    int read(const std::string &text) {
+        int keyboard = 0;
         std::size_t at = 0;
         while (at < text.size()) {
             std::size_t end = text.find('\n', at);
@@ -212,9 +214,17 @@ public:
             std::string line = text.substr(at, end - at);
             at = end + 1;
             if (!line.empty() && line.back() == '\r') line.pop_back();
+            constexpr char prefix[] = "keyboard = ";
+            if (first == 0 && line.starts_with(prefix)) {
+                const auto digit = line.find_first_not_of(" \t", sizeof(prefix) - 1);
+                if (digit != std::string::npos && line[digit] >= '0' && line[digit] <= '0' + limit &&
+                    line.find_first_not_of(" \t", digit + 1) == std::string::npos)
+                    keyboard = line[digit] - '1';
+            }
             if (line.compare(0, 6, "player") == 0 && line.size() > 10 && line[6] >= '1' && line[6] <= '4' && line.compare(7, 3, " = ") == 0)
                 remembered[line[6] - '1'] = device_key(line.substr(10));
         }
+        return keyboard;
     }
 
 private:

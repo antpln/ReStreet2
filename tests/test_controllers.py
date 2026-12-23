@@ -54,7 +54,15 @@ int main() {
     wake.remove(4);
     CHECK(wake.add(5, "guest") == 0 && wake.add(6, "deck") == 2 && wake.player(3) == 1);
     Seats keyboard;
-    keyboard.first = 1; keyboard.limit = 2;
+    CHECK(keyboard.read("keyboard = 4\n") == 3);
+    keyboard.limit = 2;
+    CHECK(keyboard.read("keyboard = 0\r\n") == -1);
+    CHECK(keyboard.read("# keyboard = 0\nkeyboard = 2 \t\r\n") == 1);
+    for (const char *line : {"keyboard = ", "keyboard = x", "keyboard = -1", "keyboard = 3", "keyboard = 0bad",
+                             "keyboard = 00", "keyboard = 999999999999999999999", "player1 = keyboard = 0", "keyboard = \n0"})
+        CHECK(keyboard.read(line) == 0);
+    keyboard.first = 1;
+    CHECK(keyboard.read("keyboard = 0\n") == 0 && keyboard.read("keyboard = 2\n") == 0);
     CHECK(keyboard.add(1, "a") == 1 && keyboard.add(2, "b") == -1 && keyboard.join(2) && keyboard.player(2) == 0);
     return 0;
 }

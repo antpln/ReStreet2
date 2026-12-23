@@ -274,7 +274,7 @@ bool Menu::select_at(int x, int y) {
 
 void Menu::draw_keys(int window_width, int window_height, const Values &values, Picture &out) {
     static const std::string kTitleText = "Change keys - the game waits", kHint = "Enter / click: change a key     Esc / Circle: back",
-                             kFixed = "Not usable: F1 F2 F5 F8 F9 F10 F11 (the program's)", kCapture = "Press a key or mouse button... (Esc: cancel)";
+                             kFixed = "Not usable: F1 F2 F3 F5 F8 F9 F10 F11 (the program's)", kCapture = "Press a key or mouse button... (Esc: cancel)";
     key_rows_ = static_cast<int>(values.key_rows.size());
     fit();
     const int n = key_rows_, shown = std::min(n, kVisibleRows);
