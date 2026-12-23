@@ -4,7 +4,7 @@ verified installs into versioned folders, interrupted installs, use, rollback, c
 import shutil
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-import copy, hashlib, io, json, os, subprocess, sys, tarfile, tempfile, threading, unittest
+import copy, hashlib, io, json, os, subprocess, sys, tarfile, tempfile, threading, unittest, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -555,9 +555,22 @@ class Interrupted(Base):
         at = self.rt.path(ident)
         return all((at / f).is_file() for f in ("restreet", "versions.json", "engine/runtime/main.cpp", "game/entries.txt", "tools/x.py", runtimes.SOURCE_RECEIPT))
 
+    def answer(self, url, headers=None):
+        """The fixture's answers without its server: a connection for each of a thousand requests is half of these tests' time."""
+        path = url.removeprefix(self.gh_fixture.base).split("?")[0]
+        body = self.gh_fixture.routes.get(path)
+        if body is None: raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO())
+        if not isinstance(body, bytes): body = json.dumps(body).encode()
+        start = int(headers["Range"].split("=")[1].split("-")[0]) if headers and "Range" in headers else 0
+        if start and start >= len(body): raise urllib.error.HTTPError(url, 416, "Range Not Satisfiable", {}, io.BytesIO())
+        r = io.BytesIO(body[start:])
+        return mock.MagicMock(read=r.read, status=206 if start else 200, headers={"Content-Length": str(len(body) - start)},
+                              __enter__=lambda m: m, __exit__=lambda *a: None)
+
     def every_step(self, operation, check, kinds=("kill", "full")):
         """operation() stopped at each step from the same start; check(ident running then) after it, and after running it again."""
         import mod_releases
+        self.gh._open = self.answer
         start = Path(self.tmp.name) / "start"; shutil.copytree(self.data, start)
         for kind in kinds:
             for steps in range(1, MOST_STEPS):
