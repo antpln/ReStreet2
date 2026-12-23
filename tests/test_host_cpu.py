@@ -3,6 +3,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plain_tests  # noqa: E402
 import host_cpu  # noqa: E402
 
 
@@ -21,3 +23,6 @@ def test_intel_mac_sysctl():
 def test_apple_silicon_gets_portable_flags():
     assert host_cpu.flags("darwin", "arm64") == "-ffp-contract=off"
     assert host_cpu.flags("linux", "aarch64") == "-ffp-contract=off"
+
+
+Functions = plain_tests.case(globals())
