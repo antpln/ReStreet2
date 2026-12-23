@@ -19,6 +19,8 @@ import subprocess
 import time
 from typing import Dict, List, Optional, Tuple
 
+from .iso9660 import is_inside_directory, is_safe_iso_name, output_file
+
 BUNDLE_MAGIC = b"PS2PACK1"
 
 KIND_ASSET = 0
@@ -70,6 +72,8 @@ def _copy_file_into_bundle(src_path: str, dst_file, align: int = 64) -> Tuple[in
     offset = _align_up_file(dst_file, align)
     size = 0
     with open(src_path, "rb") as sf:
+        if os.path.samestat(os.fstat(sf.fileno()), os.fstat(dst_file.fileno())):
+            raise ValueError(f'Cannot append bundle to itself: {src_path}')
         while True:
             chunk = sf.read(4 * 1024 * 1024)
             if not chunk:
@@ -92,6 +96,9 @@ def _patch_iso9660_dir_record_in_meta(
     old_size: int,
     new_sec: int,
     new_size: int,
+    spans=None,
+    layer_start=0,
+    layer_end=0,
 ) -> bool:
     """
     Locate and patch an ISO-9660 directory record inside `disc_meta.bin` (`meta_buf`)
@@ -112,6 +119,13 @@ def _patch_iso9660_dir_record_in_meta(
         if idx == -1:
             break
         rec_start = idx - 2
+        if spans is not None and not any(
+            off <= rec_start < off + count * 2048
+            and layer_start <= sector + (rec_start - off) // 2048 < layer_end
+            for sector, count, off in spans
+        ):
+            search_pos = idx + 1
+            continue
         if rec_start >= 0 and rec_start + 34 <= len(meta_buf):
             rec_len = meta_buf[rec_start]
             name_len = meta_buf[rec_start + 32]
@@ -338,6 +352,53 @@ def ensure_windows_binary(repo_root: str, game_name: str) -> str:
     return exe_path
 
 
+def read_manifest(disc_dir):
+    path = os.path.join(disc_dir, "disc_manifest.tsv")
+    meta_size = os.path.getsize(os.path.join(disc_dir, "disc_meta.bin"))
+    total = None
+    layer1 = 0
+    spans = []
+    rows = []
+    with open(path, encoding="utf-8") as mf:
+        for number, line in enumerate(mf, 1):
+            if not line.strip() or line.startswith("#"):
+                continue
+            parts = line.rstrip("\r\n").split("\t")
+            try:
+                if parts[0] == "TOTAL_SECTORS" and total is None and len(parts) in (2, 4):
+                    total = int(parts[1])
+                    if len(parts) == 4:
+                        if parts[2] != "LAYER1_START":
+                            raise ValueError("invalid layer field")
+                        layer1 = int(parts[3])
+                    if not 0 <= layer1 < total <= 0xffffffff:
+                        raise ValueError("invalid sector count or layer boundary")
+                elif parts[0] == "META" and len(parts) == 4:
+                    sec, cnt, off = map(int, parts[1:])
+                    if (total is None or sec < 0 or cnt <= 0 or sec + cnt > total
+                            or off < 0 or off + cnt * 2048 > meta_size):
+                        raise ValueError("invalid META span or truncated disc_meta.bin")
+                    spans.append((sec, cnt, off))
+                elif parts[0] == "FILE" and len(parts) == 6:
+                    layer, sec, size = map(int, parts[1:4])
+                    name, local = parts[4:]
+                    if (total is None or layer not in (0, 1) or (layer and (not layer1 or sec < layer1))
+                            or sec < 0 or size < 0 or sec * 2048 + size > total * 2048
+                            or not name or not local or "\0" in local):
+                        raise ValueError("invalid FILE span")
+                    # Mod layers can explicitly reference absolute paths in their base layer.
+                    if not os.path.isabs(local) and not is_inside_directory(disc_dir, local):
+                        raise ValueError("relative file outside disc directory")
+                    rows.append((layer, sec, size, name, local))
+                else:
+                    raise ValueError("unexpected or incomplete record")
+            except ValueError as exc:
+                raise ValueError(f"{path}:{number}: {exc}") from exc
+    if total is None:
+        raise ValueError(f"{path}: missing TOTAL_SECTORS")
+    return total, layer1, spans, rows
+
+
 def build_single_file_bundle(
     binary_path: str,
     disc_dir: str,
@@ -385,6 +446,8 @@ def build_single_file_bundle(
     detected_game_id = str(game_id or disc_info.get("disc_id") or "ps2game")
 
     if not elf_path:
+        if boot_elf_rel and not is_inside_directory(os.path.join(disc_dir, "layer0"), boot_elf_rel):
+            raise ValueError(f"Invalid boot path {boot_elf_rel!r}")
         if boot_elf_rel:
             candidate = os.path.join(disc_dir, "layer0", boot_elf_rel)
             if os.path.isfile(candidate):
@@ -398,32 +461,18 @@ def build_single_file_bundle(
         boot_raw = f"cdrom0:\\{boot_name};1"
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
-    shutil.copyfile(binary_path, output_path)
+    output_file(os.path.dirname(output_path) or ".", os.path.basename(output_path))
 
     # Tuple layout: (kind, disk_offset, bundle_offset, byte_length, vpath)
     toc_entries: List[Tuple[int, int, int, int, str]] = []
 
-    total_sectors = 0
-    layer1_start = 0
-    meta_spans: List[Tuple[int, int, int]] = []
-    file_rows: List[Tuple[int, int, int, str, str]] = []
-
-    with open(manifest_path, "r", encoding="utf-8") as mf:
-        for raw_line in mf:
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split("\t")
-            if parts[0] == "TOTAL_SECTORS":
-                total_sectors = int(parts[1])
-                if len(parts) >= 4:
-                    layer1_start = int(parts[3])
-            elif parts[0] == "META":
-                meta_spans.append((int(parts[1]), int(parts[2]), int(parts[3])))
-            elif parts[0] == "FILE":
-                file_rows.append(
-                    (int(parts[1]), int(parts[2]), int(parts[3]), parts[4], parts[5])
-                )
+    total_sectors, layer1_start, meta_spans, file_rows = read_manifest(disc_dir)
+    if os.path.exists(output_path):
+        inputs = [binary_path, manifest_path, meta_path, info_path, elf_path]
+        inputs.extend(os.path.join(disc_dir, row[4]) for row in file_rows)
+        for src in inputs:
+            if os.path.exists(src) and os.path.samefile(output_path, src):
+                raise ValueError(f"Bundle output aliases input {src}")
 
     with open(meta_path, "rb") as mf_bin:
         meta_buf = bytearray(mf_bin.read())
@@ -448,11 +497,15 @@ def build_single_file_bundle(
             if new_sectors > old_sectors:
                 new_sec = total_sectors
                 total_sectors += new_sectors
-            _patch_iso9660_dir_record_in_meta(
-                meta_buf, iso_path, sec, manifest_size, new_sec, actual_size
-            )
+            base = layer1_start if layer_idx else 0
+            if actual_size > 0xffffffff or not _patch_iso9660_dir_record_in_meta(
+                meta_buf, iso_path, sec - base, manifest_size, new_sec - base, actual_size,
+                meta_spans, base, total_sectors if layer_idx or not layer1_start else layer1_start,
+            ):
+                raise ValueError(f"Cannot patch ISO directory record for {iso_path}")
         resolved_file_rows.append((layer_idx, new_sec, actual_size, iso_path, local_rel))
 
+    shutil.copyfile(binary_path, output_path)
     with open(output_path, "ab") as out:
         exe_size = out.tell()
         bundle_start = _align_up_file(out, 4096)
@@ -626,6 +679,8 @@ def bundle_game_targets(
         `disc_files/`, optional `extensions/<name>/translations/`, and per-OS binaries & `ee-live` caches,
         automatically cross-compiling the Windows runner and `ee-live` DLLs if needed.
     """
+    if game_name and not is_safe_iso_name(game_name):
+        raise ValueError(f"Invalid game name {game_name!r}")
     if binary_path and target_os == "auto":
         if not disc_dir and game_name:
             disc_dir = os.path.join(repo_root, "games", game_name, "disc_files")
@@ -659,6 +714,8 @@ def bundle_game_targets(
     if os.path.isfile(info_path):
         with open(info_path, "r", encoding="utf-8") as jf:
             boot_elf_rel = str(json.load(jf).get("boot_elf") or "")
+    if not elf_path and boot_elf_rel and not is_inside_directory(os.path.join(resolved_disc, "layer0"), boot_elf_rel):
+        raise ValueError(f"Invalid boot path {boot_elf_rel!r}")
     resolved_elf = elf_path or (
         os.path.join(resolved_disc, "layer0", boot_elf_rel) if boot_elf_rel else None
     )

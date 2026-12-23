@@ -46,6 +46,7 @@ Physical container drivers for PS2 disc images:
 """
 
 from collections import OrderedDict
+import binascii
 import ctypes
 import ctypes.util
 import lzma
@@ -58,6 +59,9 @@ SECTOR_SIZE = 2048
 RAW_CD_SECTOR_SIZE = 2352
 CD_FRAME_SIZE = 2448
 CD_SYNC_PATTERN = b'\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x00'
+# Bound allocations from untrusted headers, allowing room beyond a dual-layer DVD.
+MAX_DISC_BYTES = 16 << 30
+MAX_BLOCK_BYTES = 16 << 20
 CSO_MAGIC = b'CISO'
 CHD_MAGIC = b'MComprHD'
 
@@ -95,19 +99,25 @@ class Iso2048Device(SectorDevice):
     format_name = 'ISO-2048'
     raw_sector_size = SECTOR_SIZE
 
-    def __init__(self, path):
+    def __init__(self, path, track_sector_offset=0):
         self._fp = open(path, 'rb')
-        size = os.path.getsize(path)
+        self.track_sector_offset = track_sector_offset
+        size = os.path.getsize(path) - track_sector_offset * SECTOR_SIZE
+        if size % SECTOR_SIZE or size <= 0 or track_sector_offset < 0:
+            self._fp.close()
+            raise ValueError(f'{path}: incomplete ISO sector')
         super().__init__(path, size // SECTOR_SIZE)
 
     def read_sectors(self, sector, count):
+        if sector < 0:
+            raise ValueError(f'Negative sector {sector}')
         if count <= 0 or sector >= self.total_sectors:
             return b''
         clamped = min(count, self.total_sectors - sector)
-        self._fp.seek(sector * SECTOR_SIZE)
+        self._fp.seek((self.track_sector_offset + sector) * SECTOR_SIZE)
         data = self._fp.read(clamped * SECTOR_SIZE)
         if len(data) < clamped * SECTOR_SIZE:
-            data += b'\x00' * (clamped * SECTOR_SIZE - len(data))
+            raise IOError(f'{self.path}: short ISO read at sector {sector}')
         return data
 
     def close(self):
@@ -128,11 +138,14 @@ class Bin2352Device(SectorDevice):
     def __init__(self, path, bin_path=None, track_sector_offset=0):
         self.cue_path = path if path != bin_path and bin_path else None
         actual_bin = bin_path or path
-        self._fp = open(actual_bin, 'rb')
+        self._fp = open(actual_bin, 'rb', buffering=0)
         self.bin_path = actual_bin
         self.track_sector_offset = track_sector_offset
         size = os.path.getsize(actual_bin)
-        total = max(0, (size // RAW_CD_SECTOR_SIZE) - track_sector_offset)
+        total = size // RAW_CD_SECTOR_SIZE - track_sector_offset
+        if size % RAW_CD_SECTOR_SIZE or track_sector_offset < 0 or total <= 0:
+            self._fp.close()
+            raise ValueError(f'{actual_bin}: incomplete raw CD sector or invalid track offset')
         super().__init__(path, total)
         self.cd_mode = self._detect_mode()
 
@@ -148,25 +161,29 @@ class Bin2352Device(SectorDevice):
     @staticmethod
     def extract_user_data(raw_sector, default_mode=2):
         if len(raw_sector) < RAW_CD_SECTOR_SIZE:
-            raw_sector = raw_sector.ljust(RAW_CD_SECTOR_SIZE, b'\x00')
+            raise ValueError('Truncated raw CD sector')
         mode = raw_sector[15] if raw_sector[:12] == CD_SYNC_PATTERN else default_mode
+        if mode not in (1, 2):
+            raise ValueError(f'Unsupported CD mode {mode}')
         if mode == 1:
             return raw_sector[16:16 + SECTOR_SIZE]
         # Mode 2 XA: 12B sync + 4B header + 8B subheader = 24B offset
         return raw_sector[24:24 + SECTOR_SIZE]
 
     def read_sectors(self, sector, count):
+        if sector < 0:
+            raise ValueError(f'Negative sector {sector}')
         if count <= 0 or sector >= self.total_sectors:
             return b''
         clamped = min(count, self.total_sectors - sector)
         phys_sector = self.track_sector_offset + sector
         self._fp.seek(phys_sector * RAW_CD_SECTOR_SIZE)
         raw = self._fp.read(clamped * RAW_CD_SECTOR_SIZE)
+        if len(raw) != clamped * RAW_CD_SECTOR_SIZE:
+            raise IOError(f'{self.path}: short BIN read at sector {sector}')
         out = bytearray(clamped * SECTOR_SIZE)
         for i in range(clamped):
             chunk = raw[i * RAW_CD_SECTOR_SIZE:(i + 1) * RAW_CD_SECTOR_SIZE]
-            if not chunk:
-                break
             out[i * SECTOR_SIZE:(i + 1) * SECTOR_SIZE] = self.extract_user_data(chunk, self.cd_mode)
         return bytes(out)
 
@@ -174,6 +191,18 @@ class Bin2352Device(SectorDevice):
         if getattr(self, '_fp', None):
             self._fp.close()
             self._fp = None
+
+
+def _inflate(raw, expected, minimum=None):
+    for bits in (-zlib.MAX_WBITS, zlib.MAX_WBITS):
+        decoder = zlib.decompressobj(bits)
+        try:
+            data = decoder.decompress(raw, expected + 1)
+        except zlib.error:
+            continue
+        if decoder.eof and len(data) in (expected, minimum):
+            return data
+    raise ValueError(f'Invalid or truncated deflate block, expected {expected} bytes')
 
 
 class CsoDevice(SectorDevice):
@@ -198,8 +227,12 @@ class CsoDevice(SectorDevice):
         if len(hdr) < 24 or hdr[:4] != CSO_MAGIC:
             self._fp.close()
             raise ValueError(f'{path}: invalid CISO header')
-        _, _, total_bytes, block_size, version, align = struct.unpack('<4sIQIBB2x', hdr)
-        if block_size == 0 or block_size % SECTOR_SIZE != 0:
+        _, header_size, total_bytes, block_size, version, align = struct.unpack('<4sIQIBB2x', hdr)
+        if (header_size not in (0, 24) or version not in (1, 2) or align > 31
+                or not 0 < total_bytes <= MAX_DISC_BYTES or total_bytes % SECTOR_SIZE):
+            self._fp.close()
+            raise ValueError(f'{path}: invalid or unsupported CISO header (version {version})')
+        if not 0 < block_size <= MAX_BLOCK_BYTES or block_size % SECTOR_SIZE != 0:
             self._fp.close()
             raise ValueError(f'{path}: unsupported CSO block size {block_size}')
         self.block_size = block_size
@@ -208,13 +241,17 @@ class CsoDevice(SectorDevice):
         self.align = align
         self.num_blocks = (total_bytes + block_size - 1) // block_size
         idx_bytes = (self.num_blocks + 1) * 4
+        self._file_size = os.fstat(self._fp.fileno()).st_size
+        if idx_bytes + 24 > self._file_size:
+            self._fp.close()
+            raise ValueError(f'{path}: truncated CSO block index table')
         idx_raw = self._fp.read(idx_bytes)
         if len(idx_raw) < idx_bytes:
             self._fp.close()
             raise ValueError(f'{path}: truncated CSO block index table')
         self.index = struct.unpack(f'<{self.num_blocks + 1}I', idx_raw)
         self._cache = OrderedDict()
-        self._max_cache_blocks = 64
+        self._max_cache_blocks = min(64, (64 << 20) // block_size)
         super().__init__(path, total_bytes // SECTOR_SIZE)
 
     def _read_block(self, block_idx):
@@ -222,27 +259,27 @@ class CsoDevice(SectorDevice):
             self._cache.move_to_end(block_idx)
             return self._cache[block_idx]
         if block_idx < 0 or block_idx >= self.num_blocks:
-            return b'\x00' * self.block_size
+            raise ValueError(f'Invalid CSO block {block_idx}')
 
         entry = self.index[block_idx]
         plain = (entry & 0x80000000) != 0
         next_entry = self.index[block_idx + 1] & 0x7FFFFFFF
         offset = (entry & 0x7FFFFFFF) << self.align
         end_offset = next_entry << self.align
-        read_len = max(0, end_offset - offset)
-
+        read_len = end_offset - offset
+        required = min(self.block_size, self.logical_size - block_idx * self.block_size)
+        if (offset < 24 + 4 * len(self.index) or end_offset > self._file_size
+                or not 0 < read_len <= 2 * MAX_BLOCK_BYTES):
+            raise ValueError(f'{self.path}: invalid CSO index for block {block_idx}')
+        if self.version == 2:
+            if plain and read_len < self.block_size:
+                raise ValueError(f'{self.path}: unsupported LZ4 CSO block {block_idx}')
+            plain = read_len >= self.block_size
         self._fp.seek(offset)
         raw = self._fp.read(read_len)
-        if plain:
-            data = raw.ljust(self.block_size, b'\x00')[:self.block_size]
-        else:
-            # CISO uses raw deflate (-zlib.MAX_WBITS) or standard zlib
-            try:
-                data = zlib.decompress(raw, -zlib.MAX_WBITS)
-            except zlib.error:
-                data = zlib.decompress(raw)
-            if len(data) < self.block_size:
-                data = data.ljust(self.block_size, b'\x00')
+        if len(raw) != read_len or (plain and read_len < required):
+            raise ValueError(f'{self.path}: truncated CSO block {block_idx}')
+        data = raw[:self.block_size] if plain else _inflate(raw, self.block_size, required)
 
         self._cache[block_idx] = data
         if len(self._cache) > self._max_cache_blocks:
@@ -250,6 +287,8 @@ class CsoDevice(SectorDevice):
         return data
 
     def read_sectors(self, sector, count):
+        if sector < 0:
+            raise ValueError(f'Negative sector {sector}')
         if count <= 0 or sector >= self.total_sectors:
             return b''
         clamped = min(count, self.total_sectors - sector)
@@ -292,11 +331,13 @@ class _MsbBitReader:
         return (acc >> shift) & ((1 << nbits) - 1)
 
     def remove(self, nbits):
+        if self.bit_pos + nbits > self.total_bits:
+            raise ValueError('Truncated CHD map bitstream')
         self.bit_pos += nbits
 
     def read(self, nbits):
         val = self.peek(nbits)
-        self.bit_pos += nbits
+        self.remove(nbits)
         return val
 
 
@@ -378,7 +419,10 @@ class ChdDevice(SectorDevice):
         if self.unit_bytes not in (SECTOR_SIZE, RAW_CD_SECTOR_SIZE, CD_FRAME_SIZE):
             self._fp.close()
             raise ValueError(f'{path}: unsupported CHD unit_bytes={self.unit_bytes}')
-        if self.hunk_bytes == 0 or self.hunk_bytes % self.unit_bytes != 0:
+        if not 0 < self.logical_bytes <= MAX_DISC_BYTES or self.logical_bytes % self.unit_bytes:
+            self._fp.close()
+            raise ValueError(f'{path}: invalid CHD logical size {self.logical_bytes}')
+        if not 0 < self.hunk_bytes <= MAX_BLOCK_BYTES or self.hunk_bytes % self.unit_bytes != 0:
             self._fp.close()
             raise ValueError(f'{path}: invalid CHD hunk_bytes={self.hunk_bytes} for unit_bytes={self.unit_bytes}')
 
@@ -393,15 +437,25 @@ class ChdDevice(SectorDevice):
         self.raw_sector_size = self.unit_bytes
 
         # Map entries: list of tuples (comp_type, comp_len, offset)
-        self.map_entries = self._load_v5_map()
+        super().__init__(path, self.logical_bytes // self.unit_bytes)
+        self._file_size = os.fstat(self._fp.fileno()).st_size
+        self._hunk_crc = None
+        try:
+            self.map_entries = self._load_v5_map()
+        except Exception:
+            self.close()
+            raise
         self._cache = OrderedDict()
-        self._max_cache_hunks = 32
-        total_units = self.logical_bytes // self.unit_bytes
-        super().__init__(path, total_units)
+        self._max_cache_hunks = min(32, (64 << 20) // self.hunk_bytes)
 
     def _load_v5_map(self):
+        if not self.CHD_V5_HEADER_SIZE <= self.map_offset <= self._file_size:
+            raise ValueError(f'{self.path}: invalid CHD map offset {self.map_offset}')
         self._fp.seek(self.map_offset)
         if not self.is_compressed:
+            self._map_end = self.map_offset + self.hunk_count * 4
+            if self.hunk_count * 4 > self._file_size - self.map_offset:
+                raise ValueError(f'{self.path}: truncated uncompressed CHD v5 map')
             raw = self._fp.read(self.hunk_count * 4)
             if len(raw) < self.hunk_count * 4:
                 raise ValueError(f'{self.path}: truncated uncompressed CHD v5 map')
@@ -423,9 +477,14 @@ class ChdDevice(SectorDevice):
         )
         first_offs = (first_hi << 32) | first_lo
 
+        self._map_end = self._fp.tell() + map_bytes
+        if map_bytes > self._file_size - self._fp.tell() or map_bytes > 16 * self.hunk_count + 64:
+            raise ValueError(f'{self.path}: truncated or oversized CHD map')
         # Support direct 12-byte uncompressed map table when reserved == 0xFF and length_bits == 0
         if reserved == 0xFF and length_bits == 0 and map_bytes == self.hunk_count * 12:
             raw = self._fp.read(map_bytes)
+            if len(raw) != map_bytes:
+                raise ValueError(f'{self.path}: truncated direct CHD map')
             entries = []
             for i in range(self.hunk_count):
                 rec = raw[i * 12:(i + 1) * 12]
@@ -435,6 +494,8 @@ class ChdDevice(SectorDevice):
                 entries.append((ctype, clen, (off_hi << 32) | off_lo))
             return entries
 
+        if length_bits > 24 or self_bits > 32 or parent_bits > 48:
+            raise ValueError(f'{self.path}: invalid CHD map bit widths')
         comp_blob = self._fp.read(map_bytes)
         if len(comp_blob) < map_bytes:
             raise ValueError(f'{self.path}: truncated CHD v5 map bitstream')
@@ -471,22 +532,26 @@ class ChdDevice(SectorDevice):
             bithisto[codelen] = curstart
             curstart = nextstart
 
-        lookup = [(0, 1)] * 256
+        lookup = [(0, 0)] * 256
         for sym, nb in enumerate(lengths):
             if nb > 0:
                 code = bithisto[nb]
                 bithisto[nb] += 1
+                if nb > 8 or code >= 1 << nb:
+                    raise ValueError(f'{self.path}: invalid CHD Huffman code')
                 shift = 8 - nb
                 for idx in range(code << shift, (code + 1) << shift):
                     lookup[idx] = (sym, nb)
 
         def decode_sym():
             sym, nb = lookup[bs.peek(8)]
+            if not nb:
+                raise ValueError(f'{self.path}: invalid CHD Huffman symbol')
             bs.remove(nb)
             return sym
 
         # 3. Pass 1: decode hunk compression types
-        types = [0] * self.hunk_count
+        types = bytearray(self.hunk_count)
         repcount = 0
         lastcomp = 0
         for h in range(self.hunk_count):
@@ -505,22 +570,28 @@ class ChdDevice(SectorDevice):
                 else:
                     types[h] = lastcomp = val
 
+        if repcount:
+            raise ValueError(f'{self.path}: CHD map run exceeds hunk count')
+
         # 4. Pass 2: decode hunk lengths and offsets
         entries = []
         curoffset = first_offs
         last_self = 0
         last_parent = 0
+        self._hunk_crc = bytearray(self.hunk_count * 2)
+        map_crc = 0xffff
         for h, t in enumerate(types):
+            crc = 0
             offset = curoffset
             length = 0
             if t in (0, 1, 2, 3):
                 length = bs.read(length_bits)
                 curoffset += length
-                bs.remove(16)  # skip CRC16
+                crc = bs.read(16)
             elif t == 4:  # COMPRESSION_NONE
                 length = self.hunk_bytes
                 curoffset += length
-                bs.remove(16)
+                crc = bs.read(16)
             elif t == 5:  # COMPRESSION_SELF
                 last_self = offset = bs.read(self_bits)
             elif t == 6:  # COMPRESSION_PARENT
@@ -540,26 +611,37 @@ class ChdDevice(SectorDevice):
                 offset = last_parent
             else:
                 raise ValueError(f'{self.path}: unknown CHD v5 hunk compression type {t}')
+            if length >= 1 << 24 or offset >= 1 << 48:
+                raise ValueError(f'{self.path}: invalid CHD map entry {h}')
+            struct.pack_into('>H', self._hunk_crc, h * 2, crc)
+            record = struct.pack('>BBHHIH', t, length >> 16, length & 0xffff,
+                                 offset >> 32, offset & 0xffffffff, crc)
+            map_crc = binascii.crc_hqx(record, map_crc)
             entries.append((t, length, offset))
+        if map_crc != _map_crc:
+            raise ValueError(f'{self.path}: CHD map CRC mismatch')
         return entries
 
     def _decompress_base_codec(self, codec_tag, raw, dest_len, is_cd=False):
         if codec_tag == b'zlib':
-            try:
-                data = zlib.decompress(raw, -zlib.MAX_WBITS)
-            except zlib.error:
-                data = zlib.decompress(raw)
+            data = _inflate(raw, dest_len)
         elif codec_tag == b'lzma':
             dict_size = self._lzma_dict_cd if is_cd else self._lzma_dict_raw
             alone_hdr = struct.pack('<BIQ', 93, dict_size, dest_len)
-            data = lzma.decompress(alone_hdr + raw, format=lzma.FORMAT_ALONE)
+            try:
+                decoder = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE)
+                data = decoder.decompress(alone_hdr + raw, max_length=dest_len + 1)
+            except lzma.LZMAError as exc:
+                raise ValueError(f'{self.path}: invalid CHD LZMA stream') from exc
+            if not decoder.eof:
+                raise ValueError(f'{self.path}: truncated CHD LZMA stream')
         elif codec_tag == b'zstd':
             data = _zstd_decompress(raw, dest_len)
         else:
             raise ValueError(f'{self.path}: unsupported CHD codec {codec_tag!r}')
-        if len(data) < dest_len:
-            data = data.ljust(dest_len, b'\x00')
-        return data[:dest_len]
+        if len(data) != dest_len:
+            raise ValueError(f'{self.path}: expected {dest_len} CHD bytes, decoded {len(data)}')
+        return data
 
     def _decompress_cd_codec(self, base_tag, raw):
         frames = self.units_per_hunk
@@ -572,6 +654,8 @@ class ChdDevice(SectorDevice):
             complen_base = (raw[ecc_bytes] << 8) | raw[ecc_bytes + 1]
         else:
             complen_base = (raw[ecc_bytes] << 16) | (raw[ecc_bytes + 1] << 8) | raw[ecc_bytes + 2]
+        if complen_base > len(raw) - header_bytes:
+            raise ValueError(f'{self.path}: truncated CD codec stream')
         base_stream = raw[header_bytes:header_bytes + complen_base]
         sector_bytes = bytearray(self._decompress_base_codec(base_tag, base_stream, frames * RAW_CD_SECTOR_SIZE, is_cd=True))
 
@@ -579,7 +663,7 @@ class ChdDevice(SectorDevice):
         logical_hunk = bytearray(frames * SECTOR_SIZE)
         for f in range(frames):
             sec_off = f * RAW_CD_SECTOR_SIZE
-            if (raw[f >> 3] & (1 << (7 - (f & 7)))) != 0:
+            if (raw[f >> 3] & (1 << (f & 7))) != 0:
                 sector_bytes[sec_off:sec_off + 12] = CD_SYNC_PATTERN
             raw_sec = sector_bytes[sec_off:sec_off + RAW_CD_SECTOR_SIZE]
             logical_hunk[f * SECTOR_SIZE:(f + 1) * SECTOR_SIZE] = Bin2352Device.extract_user_data(raw_sec)
@@ -590,19 +674,33 @@ class ChdDevice(SectorDevice):
             self._cache.move_to_end(hunk_idx)
             return self._cache[hunk_idx]
         if hunk_idx < 0 or hunk_idx >= self.hunk_count:
-            return b'\x00' * (self.units_per_hunk * SECTOR_SIZE)
+            raise ValueError(f'{self.path}: invalid CHD hunk {hunk_idx}')
 
         ctype, clen, offset = self.map_entries[hunk_idx]
-        if ctype == 5:  # COMPRESSION_SELF
+        requested = hunk_idx
+        while ctype == 5:
             if offset >= hunk_idx:
                 raise ValueError(f'{self.path}: invalid self-reference in hunk {hunk_idx} -> {offset}')
-            data = self._read_logical_hunk(offset)
-        elif ctype == 4:  # COMPRESSION_NONE
+            hunk_idx = offset
+            ctype, clen, offset = self.map_entries[hunk_idx]
+        if requested != hunk_idx:
+            # Shorten chains while keeping the CRC attached to the original hunk.
+            self.map_entries[requested] = (5, 0, hunk_idx)
+            if hunk_idx in self._cache:
+                return self._cache[hunk_idx]
+        if (ctype != 4 or clen or offset) and (
+                offset < self.CHD_V5_HEADER_SIZE or not 0 < clen <= 2 * MAX_BLOCK_BYTES
+                or (offset < self._map_end and offset + clen > self.map_offset)
+                or offset + clen > self._file_size or (ctype == 4 and clen != self.hunk_bytes)):
+            raise ValueError(f'{self.path}: invalid or truncated CHD hunk {hunk_idx}')
+        if ctype == 4:  # COMPRESSION_NONE
             if clen == 0 and offset == 0:
                 raw_hunk = b'\x00' * self.hunk_bytes
             else:
                 self._fp.seek(offset)
-                raw_hunk = self._fp.read(self.hunk_bytes).ljust(self.hunk_bytes, b'\x00')
+                raw_hunk = self._fp.read(self.hunk_bytes)
+                if len(raw_hunk) != self.hunk_bytes:
+                    raise ValueError(f'{self.path}: truncated CHD hunk {hunk_idx}')
             if self.unit_bytes == SECTOR_SIZE:
                 data = raw_hunk
             else:
@@ -615,6 +713,8 @@ class ChdDevice(SectorDevice):
             codec_tag = self.codecs[ctype]
             self._fp.seek(offset)
             raw = self._fp.read(clen)
+            if len(raw) != clen:
+                raise ValueError(f'{self.path}: truncated compressed CHD hunk {hunk_idx}')
             if codec_tag in (b'cdzl', b'cdlz', b'cdzs'):
                 base_map = {b'cdzl': b'zlib', b'cdlz': b'lzma', b'cdzs': b'zstd'}
                 data = self._decompress_cd_codec(base_map[codec_tag], raw)
@@ -631,12 +731,19 @@ class ChdDevice(SectorDevice):
         else:
             raise ValueError(f'{self.path}: unsupported hunk type {ctype}')
 
+        # CD codecs reconstruct only user bytes, not the ECC and subcode covered by the CRC.
+        if self._hunk_crc is not None and (ctype == 4 or codec_tag not in (b'cdzl', b'cdlz', b'cdzs')):
+            expected = struct.unpack_from('>H', self._hunk_crc, 2 * hunk_idx)[0]
+            if binascii.crc_hqx(raw_hunk, 0xffff) != expected:
+                raise ValueError(f'{self.path}: CHD hunk {hunk_idx} CRC mismatch')
         self._cache[hunk_idx] = data
         if len(self._cache) > self._max_cache_hunks:
             self._cache.popitem(last=False)
         return data
 
     def read_sectors(self, sector, count):
+        if sector < 0:
+            raise ValueError(f'Negative sector {sector}')
         if count <= 0 or sector >= self.total_sectors:
             return b''
         clamped = min(count, self.total_sectors - sector)
@@ -657,23 +764,39 @@ class ChdDevice(SectorDevice):
 
 def parse_cue_sheet(cue_path):
     """Parse a .cue file to locate its primary data .bin file and sector size."""
+    path, size, _ = _cue_data_track(cue_path)
+    return path, size
+
+
+def _cue_data_track(cue_path):
     cue_dir = os.path.dirname(os.path.abspath(cue_path))
-    bin_file = None
-    sector_size = RAW_CD_SECTOR_SIZE
-    with open(cue_path, 'r', encoding='utf-8', errors='replace') as f:
+    candidate = None
+    size = None
+    with open(cue_path, 'r', encoding='utf-8-sig', errors='replace') as f:
         for line in f:
             line = line.strip()
-            m_file = re.match(r'^FILE\s+"([^"]+)"', line, re.IGNORECASE) or re.match(r'^FILE\s+(\S+)', line, re.IGNORECASE)
-            if m_file and bin_file is None:
-                candidate = os.path.join(cue_dir, m_file.group(1))
-                if os.path.isfile(candidate):
-                    bin_file = candidate
-            m_track = re.match(r'^TRACK\s+\d+\s+MODE\d/(\d+)', line, re.IGNORECASE)
-            if m_track:
-                sector_size = int(m_track.group(1))
-    if not bin_file:
-        raise ValueError(f'{cue_path}: could not find referenced .bin file')
-    return bin_file, sector_size
+            if size is not None:
+                if re.match(r'^(FILE|TRACK)\s', line, re.I):
+                    break
+                if re.match(r'^INDEX\s+01\b', line, re.I):
+                    index = re.fullmatch(r'INDEX\s+01\s+(\d+):([0-5]\d):(\d\d)', line, re.I)
+                    if not index or int(index[3]) >= 75:
+                        raise ValueError(f'{cue_path}: invalid CUE index {line}')
+                    return candidate, size, (int(index[1])*60 + int(index[2]))*75 + int(index[3])
+                continue
+            source = re.match(r'^FILE\s+(?:"([^"]+)"|(\S+))', line, re.I)
+            if source:
+                candidate = os.path.join(cue_dir, source[1] or source[2])
+            track = re.match(r'^TRACK\s+\d+\s+(\S+)', line, re.I)
+            if track and track[1].upper() != 'AUDIO':
+                if track[1].upper() not in ('MODE1/2048', 'MODE1/2352', 'MODE2/2352'):
+                    raise ValueError(f'{cue_path}: unsupported track {track[1]}')
+                if not candidate or not os.path.isfile(candidate):
+                    raise ValueError(f'{cue_path}: missing data track file {candidate}')
+                size = int(track[1].split('/')[1])
+    if size is None:
+        raise ValueError(f'{cue_path}: no data track')
+    return candidate, size, 0
 
 
 def open_container(path):
@@ -684,12 +807,12 @@ def open_container(path):
     if not os.path.isfile(path):
         raise FileNotFoundError(f'Disc image not found: {path}')
 
-    lower = path.lower()
+    lower = os.fspath(path).lower()
     if lower.endswith('.cue'):
-        bin_path, sec_size = parse_cue_sheet(path)
+        bin_path, sec_size, start = _cue_data_track(path)
         if sec_size == RAW_CD_SECTOR_SIZE:
-            return Bin2352Device(path, bin_path=bin_path)
-        return Iso2048Device(bin_path)
+            return Bin2352Device(path, bin_path=bin_path, track_sector_offset=start)
+        return Iso2048Device(bin_path, track_sector_offset=start)
 
     with open(path, 'rb') as probe:
         head = probe.read(32)
