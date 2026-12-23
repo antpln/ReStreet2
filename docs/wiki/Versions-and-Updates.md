@@ -1,14 +1,14 @@
 # Versions and Updates
 
-ReStreet 0.1.0 is Beta 1. Every part has its own version, all recorded in [versions.json](https://github.com/antpln/ReStreet2/blob/main/versions.json). `./restreet version` shows them.
+The 0.1.x releases are Beta 1. Every part has its own version, all recorded in [versions.json](https://github.com/antpln/ReStreet2/blob/main/versions.json). `./restreet version` shows the ones you have, and [Compatibility](Compatibility.md) lists them for each release.
 
-| Component | Covers | Beta 1 |
-|---|---|---|
-| runtime | a release as players install it: the `restreet` command, engine, game integration and SDK together. Tag `vX.Y.Z` | 0.1.0 |
-| engine | recompiler, runtime, renderers, window | 0.1.0 |
-| game | game-specific code changes, hooks, translation tools | 0.1.0 |
-| sdk | the mod tools (`restreet sdk`). Each runtime ships exactly one SDK | 0.1.0 |
-| launcher | the app. Released separately (`launcher-vX.Y.Z`); can run an older or newer runtime | 0.1.0 |
+| Component | Covers |
+|---|---|
+| runtime | a release as players install it: the `restreet` command, engine, game integration and SDK together. Tag `vX.Y.Z` |
+| engine | recompiler, runtime, renderers, window |
+| game | game-specific code changes, hooks, translation tools |
+| sdk | the mod tools (`restreet sdk`). Each runtime ships exactly one SDK |
+| launcher | the app. Released separately (`launcher-vX.Y.Z`); can run an older or newer runtime |
 
 Versions are semantic (MAJOR.MINOR.PATCH). A patch fixes bugs and keeps saves, mods and online games working with the previous patch. While the major number is 0, a minor release may also change behaviour mods rely on; the release notes say so. Details: [versioning.md](https://github.com/antpln/ReStreet2/blob/main/docs/versioning.md).
 
