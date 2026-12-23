@@ -80,6 +80,48 @@ class DevTools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cycle"):
             sdk_stadium.load(path)
 
+    def test_import_mistakes_name_the_file_and_the_field(self):
+        import struct
+
+        body = self.root / "in.glb"
+        with mock.patch.object(rig, "load", return_value=fake_skeleton.bones()):
+            sdk.block_player(body)
+        raw = body.read_bytes()
+        (n,) = struct.unpack_from("<I", raw, 12)
+        blob = raw[28 + n:]
+
+        def broken(change, data=blob):
+            g = json.loads(raw[20:20 + n])
+            change(g, g["meshes"][0]["primitives"][0])
+            text = json.dumps(g).encode()
+            body.write_bytes(b"glTF" + struct.pack("<III", 2, 28 + len(text) + len(data), len(text)) + b"JSON" + text
+                             + struct.pack("<I", len(data)) + b"BIN\0" + data)
+
+        for change, words in [
+            (lambda g, p: p.update(mode=5), "triangle strip"),
+            (lambda g, p: p["attributes"].pop("POSITION"), "no POSITION"),
+            (lambda g, p: p["attributes"].pop("JOINTS_0"), "no JOINTS_0"),
+            (lambda g, p: p["attributes"].update(POSITION=999), r"accessors\[999\]"),
+            (lambda g, p: g["accessors"][p["indices"]].update(count=4), "multiple of 3"),
+            (lambda g, p: g["textures"][0].pop("source"), "no picture"),
+            (lambda g, p: g["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"].update(texCoord=1), "second UV map"),
+            (lambda g, p: g.update(extensionsRequired=["KHR_draco_mesh_compression"]), "compression off"),
+        ]:
+            broken(change)
+            with self.subTest(words), self.assertRaisesRegex(ValueError, f"^in.glb: .*{words}"):
+                sdk_player.Character(body)
+        broken(lambda g, p: None, b"")  # NumPy would read stray memory here
+        with self.assertRaisesRegex(ValueError, "in.glb: .*missing from the file"):
+            sdk_player.Character(body)
+        body.write_bytes(raw[:-100])
+        with self.assertRaisesRegex(ValueError, "in.glb: the file is cut short"):
+            sdk_stadium.load(body)
+        body.write_bytes(raw)
+        for config, words in [({"real_heigth": 1.7}, "did you mean 'real_height'"), ({"bones": {"head": "hed"}}, "did you mean 'head'"),
+                              ({"bones": {"heed": "head"}}, "did you mean 'head'"), ({"atlas_boost": {"Fase": 2}}, "no used material 'Fase'")]:
+            with self.subTest(words), self.assertRaisesRegex(ValueError, words):
+                sdk_player.Character(body, config)
+
     def test_match_camera_tracks(self):
         import struct
         import disc_layer
