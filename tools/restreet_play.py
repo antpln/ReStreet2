@@ -350,6 +350,7 @@ def main(argv=None) -> int:
         log(step="keys", scale=DEFAULT_SCALE)
     game_layer, mods = play, data / "mods"
     screens_patches = play / "fe-table.patches"  # the game's FE.VIV size: the play layer's, or the Radio Stations screen's (radio_screen)
+    ids = {}  # the ids of the mods' players, teams and stadiums in this build
     merged = []  # the packs in play: a quick save records them (tools/snapshot_identity.py)
     if not a.no_mods and mods.is_dir() and any(mods.iterdir()):
         try:
@@ -376,7 +377,7 @@ def main(argv=None) -> int:
             log(step="mods", errors=getattr(e, "errors", [str(e)]),
                 hint="fix the pack (docs/modding.md), add .off to its folder name, or use --no-mods")
             return 2
-    env["PS2_STATE_IDENTITY"] = snapshot_identity.env_value(snapshot_identity.describe(merged, data / "cache" / "pack-hashes.json"))
+    env["PS2_STATE_IDENTITY"] = snapshot_identity.env_value(snapshot_identity.describe(merged, data / "cache" / "pack-hashes.json"), ids=ids)
     if a.dump_textures:
         (data / "texture-dump").mkdir(exist_ok=True)
         env["PS2_TEX_DUMP"] = str(data / "texture-dump")

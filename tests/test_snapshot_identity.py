@@ -124,6 +124,16 @@ class SnapshotIdentityTests(unittest.TestCase):
         self.assertEqual(m[3], snapshot_identity.mod_set_id(packs))
         self.assertEqual(m[4], "HD Pitches 2.0, Street Team 1.3.0", "the label is one line, for the engine's message")
 
+    def test_the_ids_are_part_of_it(self):
+        self.pack("a", "A", "1", {"DATA/A.BIN": b"hi"})
+        packs = self.merged()
+        mods = lambda ids: re.search(r"mods=([^;]*);", snapshot_identity.env_value(packs, ids=ids))[1]
+        one = mods({"a": {"player:ANN": 616, "stadium:S": 101}})
+        self.assertRegex(one, r"^[0-9a-f]{64}\+[0-9a-f]{16}$")
+        self.assertEqual(mods({"a": {"stadium:S": 101, "player:ANN": 616}}), one, "their order does not matter")
+        self.assertNotEqual(mods({"a": {"player:ANN": 617, "stadium:S": 101}}), one)
+        self.assertEqual(mods({"a": {}}), snapshot_identity.mod_set_id(packs), "mods that add nobody")
+
 
 if __name__ == "__main__":
     unittest.main()

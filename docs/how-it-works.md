@@ -173,6 +173,7 @@ The game's save keeps 362 player stat records (0x2798 bytes) and its count; with
   read must be the ones written with it. Then every player whose current owner has a record gets it, a new mod's players start at
   their base stats, and the blocks of mods that are off stay in the file until the mod is back. Without it, the players the save does
   not have get their stats as built.
-- Card backups (`card.backups`, `DATA/backups`) copy the extension with the card; `mod-remove` drops the mod's block.
+- Card backups (`card.backups`, `DATA/backups`) copy the extension with the card, and so does a quick save (`<state>.ps2`, `<state>.restreet`);
+  `mod-remove` drops the mod's block. An extension that cannot be written is tried again every few seconds and when the game ends.
   `python3 tools/save_extension.py show DATA/card.restreet` lists the blocks.
 

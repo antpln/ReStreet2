@@ -64,7 +64,7 @@ class SaveExtension(unittest.TestCase):
             path = Path(t) / "save-keys.txt"
             data_layout.save_keys(path, {"pack.a": {"player:ADA": 616, "squad:CODERS:RONALDO": 617, "team:CODERS": 320},
                                          "folder b": {"stadium:paris": 101}}, {"pack.a": "1.2.0", "folder b": None})
-            self.assertEqual(path.read_text().splitlines(), ["mod folder_b", "mod pack.a 1.2.0", "player 616 pack.a player:ADA",
+            self.assertEqual(path.read_text().splitlines(), ["mod folder%20b", "mod pack.a 1.2.0", "player 616 pack.a player:ADA",
                                                              "player 617 pack.a squad:CODERS:RONALDO"])
 
     def test_backup_copies_the_extension(self):

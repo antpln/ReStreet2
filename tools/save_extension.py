@@ -153,8 +153,9 @@ def write(path: Path, chunks: list[Chunk]) -> None:
 
 
 def mod_name(mod: str) -> str:
-    """How a mod (its id, else its folder) is named in the file and in PS2_SAVE_KEYS: one word."""
-    return "_".join(mod.split())
+    """How a mod (its id, else its folder) is named in the file and in PS2_SAVE_KEYS: one word, another one for every mod ("Street Team" and
+    "Street_Team" are two folders): white space and % are written as %XX."""
+    return "".join("".join(f"%{b:02X}" for b in c.encode("utf-8")) if c.isspace() or c == "%" else c for c in mod)
 
 
 def drop_mod(path: Path, mod: str) -> bool:
