@@ -41,7 +41,7 @@ MAX_WAITING = 16           # connections that have not said hello yet
 MEMBER_MESSAGE = 64 << 10  # bytes; what a member sends is short
 MAX_CARD = 72 << 20        # bytes; the largest PS2 card images are 64 MB and their error correction
 SLOWEST = 16 << 10         # bytes a second: a slower connection cannot get the card
-SEND_BUFFER = 256 << 10    # bytes the system may hold for a member: Windows takes a whole card, and one that does not read goes unnoticed
+SEND_BUFFER = 256 << 10    # bytes the system may hold for a member, so that one that does not read is noticed
 FLOOD = (300, 10.0)        # messages in seconds; a member sends one every two seconds and one for each change of players
 
 
@@ -386,7 +386,8 @@ class Party:
                     why = f"{m.name} sent too many messages"
                     break
             except ro.Silent:
-                if time.perf_counter() < m.card_until:
+                # (Windows does not wake this thread when the writer ends the connection: it finds out here)
+                if time.perf_counter() < m.card_until and not m.stuck and m in self.members:
                     continue
                 why = f"{m.name} stopped answering"
                 break

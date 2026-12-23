@@ -74,7 +74,7 @@ class ControlPort:
                 try:
                     chunk = conn.recv(4096)
                 except socket.timeout:
-                    if not trusted:
+                    if conn not in self.clients:  # no secret yet, or dropped by _send (Windows does not wake this thread then)
                         break
                     continue  # a game says something only when the player does
                 if not chunk:
@@ -110,6 +110,7 @@ class ControlPort:
         try:
             self.clients[conn].sendall(("\n".join(lines) + "\n").encode("utf-8", "replace"))
         except OSError:  # gone, or it does not read; _serve closes it
+            self.clients.pop(conn).close()
             try:
                 conn.shutdown(socket.SHUT_RDWR)
             except OSError:
