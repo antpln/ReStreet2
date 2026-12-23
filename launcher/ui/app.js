@@ -12,7 +12,17 @@ const SCREENS = ["start", "check", "setup", "home"];
 
 function screen(name) {
   document.querySelector("main").scrollTop = 0;
+  const from = document.activeElement;
   for (const s of SCREENS) show(`screen-${s}`, s === name);
+  // The control that led here is gone: continue from the new title, which a screen reader then reads.
+  if (from !== document.body && !from.getClientRects().length) $(`screen-${name}`).querySelector("h1")?.focus({ preventScroll: true });
+}
+
+// A disabled or replaced control loses the keyboard. Give it back, unless the player has moved on.
+function refocus(...targets) {
+  const now = document.activeElement;
+  if (now !== document.body && now.getClientRects().length && !now.disabled) return;
+  targets.find((el) => el?.isConnected && !el.disabled && (el.closest(".switch") || el).getClientRects().length)?.focus({ preventScroll: true });
 }
 
 function channel(handler) {
@@ -29,12 +39,13 @@ function errorText(outcome, fallback) {
 }
 
 let toastTimer = null;
-function toast(text) {
+function toast(text, failed = false) {
   const t = $("toast");
   t.textContent = text;
+  t.classList.toggle("failure", failed);
   show(t);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => show(t, false), 3000);
+  toastTimer = setTimeout(() => show(t, false), failed ? 8000 : 3000);
 }
 
 const state = { info: { settings: {} }, busy: false, lastLog: null, modError: false, modCount: 0 };
@@ -96,8 +107,16 @@ async function boot() {
 
 const FIX_LABEL = { "xcode-select": "Install" };
 
+let checking = false;  // until the check has started the next step: a second click would queue the same build again
 async function runCheck(auto) {
+  if (checking) return;
+  checking = true;
+  try { await checkSystem(auto); } finally { checking = false; }
+}
+
+async function checkSystem(auto) {
   if (!auto) screen("check");
+  show("check-wait", false);
   $("check-continue").disabled = true;
   $("check-list").replaceChildren(row({ id: "wait", ok: null, label: `Checking this ${device()}...` }));
   let report;
@@ -162,21 +181,23 @@ async function fix(item, li, button) {
     const ready = await invoke("install_compiler", {
       onEvent: channel((e) => { if (e.event === "log") wait.textContent = e.text; }),
     });
-    show(wait, false);
-    if (!ready) {
-      li.querySelector(".state").textContent = "Not installed yet";
-      button.disabled = false;
-      return;
-    }
+    // "Check again" may have found the compiler and started a job meanwhile.
+    if (ready && !$("screen-check").hidden) return await runCheck(true);
+    if (!li.isConnected) return;
+    wait.textContent = "The installer has not finished. Click Install to try again, or Check again once it is done.";
   } catch (e) {
-    wait.textContent = String(e);
-    button.disabled = false;
-    return;
+    if (!li.isConnected) return;
+    wait.textContent = `${e}\nClick Install to try again.`;
   }
-  await runCheck(true);
+  show(wait);
+  li.querySelector(".dot").className = "dot bad";
+  li.querySelector(".state").textContent = "Not installed yet";
+  button.disabled = false;
+  refocus(button);
 }
 
 async function afterCheck() {
+  $("check-continue").disabled = true;
   const s = state.info.settings;
   if (s.setup_done) {
     let rebuild = { needed: false };
@@ -185,13 +206,12 @@ async function afterCheck() {
       s.setup_done = false;
       if (!$("disc-path").value) $("disc-path").value = s.disc || "";
       updateStart();
-      return goHome();
-    }
-    if (rebuild.needed) return runBuild(rebuild);
-    return goHome();
+    } else if (rebuild.needed) { runBuild(rebuild); return; }  // not awaited: the check ends here, the build goes on
+    goHome();
+    return;
   }
   if (!$("disc-path").value) $("disc-path").value = s.disc || "";
-  return goHome();
+  goHome();
 }
 
 function discPath() {
@@ -207,15 +227,16 @@ function editDisc() {
 }
 
 async function chooseDisc() {
+  if (state.busy) return;
   show("disc-error", false);
+  busy(true);  // a second click would queue a second file window
   try {
     const path = await invoke("choose_disc");
     if (path) $("disc-path").value = path;
-    updateStart();
   } catch (e) {
-    $("disc-error").textContent = String(e);
+    $("disc-error").textContent = `${e}\nYou can also paste the path of the disc image above.`;
     show("disc-error");
-  }
+  } finally { busy(false); }
 }
 
 function updateStart() {
@@ -224,7 +245,8 @@ function updateStart() {
   show("play-clean", ready && !state.modError && state.modCount > 0);
   $("play").disabled = state.busy || (!ready && !discPath());
   $("play").textContent = state.modError ? "Start without mods" : resume ? "Resume & play" : ready ? "Play" : "Start";
-  $("play-status").textContent = state.modError ? "Fix or disable the highlighted mods, or skip all mods for this session."
+  $("play-status").textContent = state.modError ? (state.modCount ? "Fix or disable the highlighted mods, or skip all mods for this session."
+    : "The mods could not be checked. Press Check to try again, or start without them.")
     : resume ? "Setup will reuse completed steps and open the game automatically."
     : ready ? "Ready to play."
     : "First start downloads build tools and prepares the game. Allow about 10 minutes and 5 GB of free space.";
@@ -326,7 +348,7 @@ function onJobEvent(e) {
       $("setup-line").textContent = "";
       if (job.zeroBased === null && typeof e.index === "number") job.zeroBased = e.index === 0;
       const list = $("stage-list");
-      for (const li of list.children) if (li.classList.contains("active")) { li.classList.remove("active"); li.classList.add("done"); }
+      for (const li of list.children) if (li.classList.contains("active")) { li.classList.remove("active"); li.classList.add("done"); li.removeAttribute("aria-current"); }
       let li = [...list.children].find((x) => x.dataset.name === e.name);
       if (!li) {
         li = document.createElement("li");
@@ -336,6 +358,7 @@ function onJobEvent(e) {
       }
       li.classList.remove("done");
       li.classList.add(e.skipped ? "done" : "active");
+      if (!e.skipped) li.setAttribute("aria-current", "step");
       if (typeof e.index === "number" && e.count) {
         const n = e.index + (job.zeroBased ? 1 : 0);
         $("setup-step").textContent = `Step ${n} of ${e.count} · ${stageLabel(e)}`;
@@ -414,10 +437,13 @@ async function finishJob(out) {
     $("setup-error").textContent = errorText(out, "Setup stopped with an error. Show log has the details.");
     show("setup-error");
   }
-  show("setup-other-disc", job.kind === "setup");
+  // After a failed update, home still offers repair, rollback and diagnostics.
+  $("setup-other-disc").textContent = job.kind === "setup" ? "Back to setup" : "Back to home";
+  show("setup-other-disc");
   $("setup-resume").textContent = out.cancelled ? "Resume" : "Try again";
   show("setup-resume");
   $("setup-progress").classList.remove("indeterminate");
+  refocus($("setup-resume"));
 }
 
 async function startSetup(disc) {
@@ -467,6 +493,16 @@ function resumeJob() {
 // ------------------------------------------------------------------------------------------------
 // 4. Home: play (6), mods (7), diagnostics (9)
 
+let opener = null;
+function crash(on) {
+  // Like a native dialog: the page behind it does not take the keyboard, and Play gets it back.
+  for (const el of document.querySelectorAll("header, #update-banner, main")) el.inert = on;
+  if (on) opener = document.activeElement;
+  show("crash", on);
+  if (on) $("crash-close").focus();
+  else refocus(opener, $("play"));
+}
+
 async function goHome() {
   show("disc-panel", !state.info.settings.setup_done);
   screen("home");
@@ -507,10 +543,16 @@ async function play(withoutMods = state.modError) {
   $("play-status").textContent = "The game stopped with an error.";
   $("crash-text").textContent = errorText(out, "Could not start the game.");
   $("crash-tail").textContent = (out.tail || []).slice(-15).join("\n") || "(no output)";
-  show("crash");
+  crash(true);
 }
 
+let returnFocus = null;
+
 function busy(on) {
+  if (on && !state.busy) {
+    const el = document.activeElement;
+    returnFocus = el === document.body ? null : { el, folder: el.dataset.folder, group: el.closest("details")?.querySelector("summary") };
+  }
   state.busy = on;
   for (const el of document.querySelectorAll("#screen-home button, #screen-home select, #mod-list input, #releases input")) el.disabled = on;
   if (!on) {
@@ -518,6 +560,12 @@ function busy(on) {
     $("mod-add-known").disabled = !$("mod-known").value;
   }
   updateStart();
+  if (!on && returnFocus) {
+    const { el, folder, group } = returnFocus;
+    returnFocus = null;
+    // A mod refresh replaces its checkbox, and a finished review hides its buttons.
+    refocus(el, folder && [...$("mod-list").querySelectorAll("input")].find((x) => x.dataset.folder === folder), group);
+  }
 }
 
 async function loadMods() {
@@ -557,6 +605,7 @@ function modRow(m) {
     const versions = document.createElement("button");
     versions.className = "ghost small-btn";
     versions.textContent = "Versions";
+    versions.setAttribute("aria-label", `Versions of ${name.textContent}`);
     versions.onclick = () => findReleases(m.release.repo, m.release.manifest.id);
     main.append(versions);
   }
@@ -586,7 +635,7 @@ function modRow(m) {
       const out = await invoke("toggle_mod", { folder, enabled: input.checked });
       if (!out.ok) throw errorText(out, "The mod could not be switched.");
     } catch (e) {
-      toast(String(e));
+      toast(String(e), true);
     }
     loadMods();
   });
@@ -596,10 +645,19 @@ function modRow(m) {
   return li;
 }
 
+let knownFailed = false;
 async function loadKnownMods() {
   const select = $("mod-known");
   let known = [];
-  try { known = await invoke("known_mods"); } catch (e) { console.error(e); }
+  try {
+    known = await invoke("known_mods");
+    if (knownFailed) show("mod-add-status", false);
+    knownFailed = false;
+  } catch (e) {
+    knownFailed = true;
+    $("mod-add-status").textContent = `The list of available mods could not be read. Press Check to try again.\n${e}`;
+    show("mod-add-status");
+  }
   const first = select.options[0];
   select.replaceChildren(first);
   for (const k of known) {
@@ -616,6 +674,7 @@ async function addMod(kind, path = null) {
   const status = $("mod-add-status");
   const name = kind === "known" ? $("mod-known").value : null;
   busy(true);
+  knownFailed = false;
   status.textContent = "Adding...";
   show(status);
   let out;
@@ -641,12 +700,12 @@ async function copyDiagnostics() {
     await invoke("copy_diagnostics");
     toast("Diagnostics copied. Paste them into your report.");
   } catch (e) {
-    toast(`Could not copy: ${e}`);
+    toast(`Could not copy: ${e}`, true);
   }
 }
 
 async function showLog(path) {
-  try { await invoke("show_log", { path: path || state.lastLog || null, console: false }); } catch (e) { toast(String(e)); }
+  try { await invoke("show_log", { path: path || state.lastLog || null, console: false }); } catch (e) { toast(String(e), true); }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -686,6 +745,7 @@ async function versionJob(statusId, action) {
       if (e.event === "stage") status.textContent = e.label || e.name;
       if (e.event === "progress" && e.total) status.textContent = `Preparing… ${Math.floor(100 * e.done / e.total)}%`;
     }) });
+    state.lastLog = out.log_path || state.lastLog;
     if (!out.ok || !out.result) throw Error(errorText(out, "The operation failed."));
     return out.result;
   };
@@ -774,6 +834,7 @@ function choiceRow(mod) {
     const button = document.createElement("button");
     button.className = "ghost small-btn";
     button.textContent = title;
+    button.setAttribute("aria-label", `${title}: ${mod.mod}`);
     button.onclick = action;
     controls.append(button);
   };
@@ -871,7 +932,7 @@ function wireVersions() {
     return "Preference saved. Review a switch to change the active runtime.";
   });
   $("runtime-preview").onclick = previewSwitch;
-  $("runtime-cancel").onclick = () => { resetReview(); $("runtime-status").textContent = ""; };
+  $("runtime-cancel").onclick = () => { resetReview(); $("runtime-status").textContent = ""; refocus($("runtime-preview")); };
   $("runtime-apply").onclick = () => runtimeJob(async request => {
     if (!review) return;
     const args = ["use", review.id, review.confirmation, JSON.stringify(choices)];
@@ -918,12 +979,12 @@ function wire() {
   $("disc-choose").addEventListener("click", chooseDisc);
   $("setup-quit").addEventListener("click", quitJob);
   $("setup-resume").addEventListener("click", resumeJob);
-  $("setup-other-disc").addEventListener("click", editDisc);
+  $("setup-other-disc").addEventListener("click", () => (job.kind === "setup" ? editDisc() : goHome()));
   $("setup-showlog").addEventListener("click", () => showLog());
   $("play").addEventListener("click", start);
   $("play-clean").addEventListener("click", () => play(true));
-  $("mods-refresh").addEventListener("click", loadMods);
-  $("mods-folder").addEventListener("click", () => invoke("show_data_folder", { sub: "mods" }).catch((e) => toast(String(e))));
+  $("mods-refresh").addEventListener("click", () => Promise.all([loadMods(), loadKnownMods()]));
+  $("mods-folder").addEventListener("click", () => invoke("show_data_folder", { sub: "mods" }).catch((e) => toast(String(e), true)));
   $("mod-add-folder").addEventListener("click", () => addMod("folder"));
   $("mod-add-zip").addEventListener("click", () => addMod("zip"));
   $("mod-known").addEventListener("change", () => { $("mod-add-known").disabled = !$("mod-known").value; });
@@ -934,16 +995,18 @@ function wire() {
   });
   $("copy-diag").addEventListener("click", copyDiagnostics);
   $("home-showlog").addEventListener("click", () => showLog());
-  $("home-data").addEventListener("click", () => invoke("show_data_folder", { sub: null }).catch((e) => toast(String(e))));
+  $("home-data").addEventListener("click", () => invoke("show_data_folder", { sub: null }).catch((e) => toast(String(e), true)));
   $("home-recheck").addEventListener("click", () => runCheck(false));
   $("crash-copy").addEventListener("click", copyDiagnostics);
   $("crash-log").addEventListener("click", () => showLog());
-  $("crash-close").addEventListener("click", () => show("crash", false));
+  $("crash-close").addEventListener("click", () => crash(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("crash").hidden) crash(false); });
   $("update-download").addEventListener("click", () => {
-    if (update) invoke("open_download", { url: update.download_url || update.url }).catch((e) => toast(String(e)));
+    if (update) invoke("open_download", { url: update.download_url || update.url }).catch((e) => toast(String(e), true));
   });
   $("update-skip").addEventListener("click", () => {
     show("update-banner", false);
+    refocus($("play"), $("disc-path"));
     if (update && update.latest) invoke("skip_update", { tag: update.latest }).catch(console.error);
   });
 }

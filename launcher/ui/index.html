@@ -40,13 +40,13 @@
 
     <!-- 1. System check -->
     <section id="screen-check" class="screen" hidden>
-      <h1>Is this <span class="device">Mac</span> ready?</h1>
+      <h1 tabindex="-1">Is this <span class="device">Mac</span> ready?</h1>
       <p class="muted">ReStreet builds the game on your <span class="device">Mac</span> from your own disc. It needs a few things first.</p>
-      <ul id="check-list" class="checklist"></ul>
-      <p id="check-wait" class="note" hidden></p>
+      <ul id="check-list" class="checklist" aria-live="polite"></ul>
+      <p id="check-wait" class="note" role="status" hidden></p>
       <details id="check-notes-box" hidden>
         <summary>Details</summary>
-        <pre id="check-notes" class="log"></pre>
+        <pre id="check-notes" class="log" tabindex="0" role="group" aria-label="Details"></pre>
       </details>
       <div class="actions">
         <button id="check-again" class="ghost">Check again</button>
@@ -56,7 +56,7 @@
 
     <!-- 3. Setup / rebuild -->
     <section id="screen-setup" class="screen" hidden>
-      <h1 id="setup-title">Setting up</h1>
+      <h1 id="setup-title" tabindex="-1">Setting up</h1>
       <p id="setup-sub" class="muted">Completed steps are saved.</p>
       <ol id="stage-list" class="stages"></ol>
       <div class="progress-wrap">
@@ -68,11 +68,11 @@
       </div>
       <div id="setup-elapsed" class="small muted"></div>
       <p id="setup-line" class="last-line muted small"></p>
-      <p id="setup-error" class="error-box" hidden></p>
-      <p id="setup-stopped" class="note" hidden>Setup paused. Completed steps are saved.</p>
+      <p id="setup-error" class="error-box" role="alert" hidden></p>
+      <p id="setup-stopped" class="note" role="status" hidden>Setup paused. Completed steps are saved.</p>
       <details>
         <summary>Details</summary>
-        <pre id="setup-log" class="log"></pre>
+        <pre id="setup-log" class="log" tabindex="0" role="group" aria-label="Setup log"></pre>
       </details>
       <div class="actions">
         <button id="setup-showlog" class="ghost">Show log</button>
@@ -86,14 +86,14 @@
     <section id="screen-home" class="screen" hidden>
       <div class="hero">
         <div class="pitch" aria-hidden="true"></div>
-        <h1>FIFA Street 2</h1>
+        <h1 tabindex="-1">FIFA Street 2</h1>
         <p>PlayStation 2 &nbsp; / &nbsp; PAL &nbsp; / &nbsp; SLES-53797</p>
       </div>
       <div class="card" id="disc-panel">
         <label for="disc-path">Disc image</label>
         <p class="muted small">Use an ISO from your own six-language PAL disc. Your game files stay on this <span class="device">computer</span>.</p>
         <div class="file-row">
-          <input id="disc-path" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the path to your .iso file">
+          <input id="disc-path" aria-describedby="disc-error" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the path to your .iso file">
           <button id="disc-choose" class="ghost">Browse…</button>
         </div>
         <p id="disc-error" role="alert" class="error-box" hidden></p>
@@ -156,7 +156,7 @@
         </div>
         <ul id="mod-list" class="mods"></ul>
         <p id="mods-empty" class="muted small" hidden>Start with the original game or add a mod below.</p>
-        <p id="mods-error" class="error-box" hidden></p>
+        <p id="mods-error" class="error-box" role="alert" hidden></p>
         <div class="add-row">
           <button id="mod-add-folder" class="ghost small-btn">Add folder…</button>
           <button id="mod-add-zip" class="ghost small-btn">Add ZIP…</button>
@@ -198,7 +198,6 @@
         <button id="home-showlog" class="ghost small-btn">Show log</button>
         <button id="home-data" class="ghost small-btn">Show my files</button>
         <button id="home-recheck" class="ghost small-btn">System check</button>
-        <span id="toast" class="toast" hidden></span>
       </div>
     </section>
   </main>
@@ -214,12 +213,15 @@
     </div>
   </dialog>
 
+  <!-- Outside the screens and the crash message: every one of them reports here. -->
+  <div role="status"><span id="toast" class="toast" hidden></span></div>
+
   <!-- Crash message -->
   <div id="crash" class="modal" hidden>
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="crash-title">
       <h2 id="crash-title">The game stopped unexpectedly</h2>
       <p id="crash-text" class="muted"></p>
-      <pre id="crash-tail" class="log"></pre>
+      <pre id="crash-tail" class="log" tabindex="0" role="group" aria-label="Last lines of the log"></pre>
       <p class="small muted">Copy diagnostics and send them with the log when you report it.</p>
       <div class="actions">
         <button id="crash-copy" class="ghost">Copy diagnostics</button>

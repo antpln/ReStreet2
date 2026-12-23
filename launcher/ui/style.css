@@ -9,6 +9,7 @@
   --ok: #1a8f4a;
   --bad: #c2372d;
   --warn: #b7791f;
+  --off: #858d9a;
   --error-bg: #fdecea;
   --note-bg: #eef6f5;
   --log-bg: #f0f2f5;
@@ -31,6 +32,7 @@
     --ok: #3ccf7a;
     --bad: #ff6b5f;
     --warn: #e9b252;
+    --off: #5d6573;
     --error-bg: #3a1f1d;
     --note-bg: #19302d;
     --log-bg: #121418;
@@ -46,10 +48,12 @@ body { display: flex; flex-direction: column; -webkit-user-select: none; user-se
 .brand { font-style: italic; font-weight: 900; font-size: 18px; display: flex; align-items: center; gap: 10px; letter-spacing: 0.2px; }
 .logo { width: 26px; height: 26px; background: url("mark.svg") center / contain no-repeat; }
 
-main { flex: 1; overflow: auto; padding: 18px 26px 24px; }
+/* the padding keeps a control reached with the keyboard clear of the launch bar */
+main { flex: 1; overflow: auto; padding: 18px 26px 24px; scroll-padding-bottom: 100px; }
 .screen { max-width: 720px; margin: 0 auto; }
 h1 { font-size: 22px; margin: 4px 0 8px; }
 h2 { font-size: 16px; margin: 0; }
+h1:focus { outline: none; }  /* a title only takes the keyboard's place, it is not a control */
 p { line-height: 1.5; }
 .muted { color: var(--muted); }
 .small { font-size: 12.5px; }
@@ -74,7 +78,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 .checklist { list-style: none; padding: 0; margin: 18px 0 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .checklist li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
 .checklist li:first-child { border-top: 0; }
-.checklist .label { flex: 1; }
+.checklist .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
@@ -96,7 +100,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 #setup-elapsed, #play-detail, .progress-meta { font-variant-numeric: tabular-nums; }
 #setup-elapsed { margin-top: 6px; }
 #play-meter .progress { margin: 7px 0 4px; height: 5px; }
-.error-box, #mod-add-status { overflow-wrap: anywhere; }
+.error-box, .note, .mods, .banner, #mod-add-status, #crash-text { overflow-wrap: anywhere; }
+.note, #mod-add-status, #crash-text { white-space: pre-line; }
 .progress-wrap { margin-top: 18px; }
 .progress { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; position: relative; }
 /* no width transition: WebKit pauses transitions while the window is covered, which left the bar short of 100% */
@@ -148,19 +153,21 @@ summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
 .mods .mod-name { font-weight: 600; }
 .mods .mod-errors { color: var(--bad); font-size: 12px; margin: 4px 0 0; padding-left: 16px; }
 .add-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-select { padding: 5px 8px; font-size: 12.5px; }
+select { padding: 5px 8px; font-size: 12.5px; max-width: 100%; min-width: 0; }
 
 .switch { position: relative; width: 38px; height: 22px; flex: none; margin-top: 2px; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.switch span { position: absolute; inset: 0; background: var(--line); border-radius: 11px; transition: background 0.15s; cursor: pointer; }
+.switch span { position: absolute; inset: 0; background: var(--off); border-radius: 11px; transition: background 0.15s; cursor: pointer; }
 .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
 .switch input:checked + span { background: var(--accent); }
-.switch input:checked + span::after { transform: translateX(16px); }
+.switch input:checked + span::after { transform: translateX(16px); background: var(--accent-text); }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .footer-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 .footer-row button { background: transparent; color: var(--muted); border-color: transparent; padding: 4px 6px; }
-.toast { font-size: 12.5px; color: var(--ok); }
+.toast { position: fixed; z-index: 3; left: 50%; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 48px);
+  padding: 8px 14px; font-size: 12.5px; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--ok); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 20%); }
+.toast.failure { border-color: var(--bad); }
 
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 24px; background: var(--note-bg); border-bottom: 1px solid var(--line); font-size: 13px; }
 .banner-actions { display: flex; gap: 8px; flex: none; }
@@ -191,7 +198,7 @@ select { padding: 5px 8px; font-size: 12.5px; }
 #runtime-changes strong { display: block; font-size: 15px; }
 #runtime-changes code { display: block; font-size: 12px; color: var(--muted); margin: 3px 0; }
 #runtime-mods .blocked { color: var(--bad); }
-#runtime-review, #releases { scroll-margin-block: 10px 85px; }
+#runtime-review, #releases { scroll-margin-block: 10px 0; }
 
 /* Controller focus stays visible after scripted focus changes, including the hidden switch input. */
 #pad-guide { display: flex; align-items: center; gap: 16px; font-size: 13px; font-weight: 600; }
@@ -211,3 +218,14 @@ select { padding: 5px 8px; font-size: 12.5px; }
 #picker-items button { display: block; width: 100%; text-align: left; padding: 11px 14px; margin-bottom: 8px; }
 #picker-items .folder::after { content: "›"; float: right; font-weight: 700; }
 #picker-items button[aria-current="true"] { background: var(--note-bg); color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+  .progress.indeterminate .bar { width: 100%; opacity: 0.35; }  /* a still 30% bar would read as progress */
+}
+
+/* Windows contrast themes drop backgrounds, which is all these are made of. */
+@media (forced-colors: active) {
+  .switch span, .dot, .progress, .progress .bar, .stages li::before { forced-color-adjust: none; }
+  .switch span, .progress { border: 1px solid CanvasText; }
+}
