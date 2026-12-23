@@ -66,6 +66,36 @@ def wall_data(walls):
     return ("\r\n".join(lines) + "\r\n").encode("ascii")
 
 
+def court_size(wall_dat):
+    """Half the court's length and width in inches, from a base venue's own wall.dat: where its side walls end. The game keeps this
+    size apart from the walls and, while the ball is inside it, does not look at them (0x15c3d8)."""
+    rows = [line.replace(b",", b" ").split() for line in wall_dat.splitlines()[1:] if line.strip()]
+    x, z = np.abs(np.array([[float(row[0]), float(row[2])] for row in rows])).T
+    width = z.max()
+    return x[z > width * 0.95].max(), width
+
+
+def walls_inside(walls, court, margin=4.0):
+    """How many triangles reach into the court seen from above, by more than `margin` inches (about the ball's radius)."""
+    count = 0
+    for _, points in walls:
+        for triangle in points:
+            shape = [np.asarray(p)[[0, 2]] for p in triangle]
+            for axis, limit in enumerate(court):
+                for sign in (1, -1):  # cut away what lies beyond this side of the court
+                    room = [limit - margin - sign * p[axis] for p in shape]
+                    cut = []
+                    for i, p in enumerate(shape):
+                        if room[i] > 0:
+                            cut.append(p)
+                        j = (i + 1) % len(shape)
+                        if room[i] * room[j] < 0:
+                            cut.append(p + (shape[j] - p) * room[i] / (room[i] - room[j]))
+                    shape = cut
+            count += bool(shape)
+    return count
+
+
 def read_groups(path: Path, *, walls=None) -> dict:
     """{mover name or None: {texture key: (image, parts)}} in game units. A node named `mover:NAME` and everything below it
     belong to mover NAME; the rest is the still scene."""
@@ -587,6 +617,14 @@ def budget(archive, scene, path):
         warnings.append(f"archive {len(scene)} bytes exceeds the base payload {base_size}, reduce geometry or textures")
     if size > 1_712_480 * 1.1:
         warnings.append(f"pitch.ssh {size} bytes exceeds 110% of the largest original texture set")
+    base = next((archive[o:o + n] for name, o, n in disc_layer.big_index(archive) if name == "wall.dat"), None)
+    if walls and base:
+        court = court_size(base)
+        inside = walls_inside(walls, court)
+        if inside:
+            length, width = (v / INCHES for v in court)
+            warnings.append(f"{inside} wall triangles are inside the base stadium's court ({length:.2f} m by {width:.2f} m from the centre): "
+                            "the ball goes through walls there")
     if triangles > 20_000:
         warnings.append(f"{triangles} triangles exceeds the approximate 10,000 quad guideline")
     return dict(archive_bytes=len(scene), base_bytes=base_size, texture_bytes=size, pictures=len(pictures),
