@@ -15,9 +15,12 @@ from __future__ import annotations
 import secrets
 import socket
 import threading
+import time
 from typing import Callable
 
 MAX_LINE = 4096
+SECRET_WITHIN = 10.0  # seconds a new connection has to say it
+READ_WITHIN = 2.0  # seconds a game may leave the launcher waiting before it is dropped (a frozen game must still be restarted)
 
 
 def _clean(text) -> str:
@@ -45,8 +48,9 @@ class ControlPort:
         self.srv = socket.create_server(("127.0.0.1", 0))
         self.port = self.srv.getsockname()[1]
         self.lock = threading.Lock()
-        self.clients: list[socket.socket] = []
+        self.clients: dict[socket.socket, socket.socket] = {}  # connection -> the same one for writing, with its own timeout
         self.state: list[str] = state_lines({})
+        self.quit: list[str] = []  # what a game that connects after send_quit still has to hear
         self.closed = False
         threading.Thread(target=self._accept, daemon=True).start()
 
@@ -57,16 +61,22 @@ class ControlPort:
         while not self.closed:
             try:
                 conn, _ = self.srv.accept()
-            except OSError:
-                return
+            except OSError:  # closed, or a passing trouble (too many open files)
+                time.sleep(0.1)
+                continue
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
 
     def _serve(self, conn: socket.socket):
         buf, trusted = b"", False
-        conn.settimeout(None)
+        conn.settimeout(SECRET_WITHIN)
         try:
             while True:
-                chunk = conn.recv(4096)
+                try:
+                    chunk = conn.recv(4096)
+                except socket.timeout:
+                    if not trusted:
+                        break
+                    continue  # a game says something only when the player does
                 if not chunk:
                     break
                 buf += chunk
@@ -76,12 +86,14 @@ class ControlPort:
                     raw, buf = buf.split(b"\n", 1)
                     fields = split(raw.decode("utf-8", "replace").strip())
                     if not trusted:
-                        if fields[:1] != ["secret"] or len(fields) != 2 or not secrets.compare_digest(fields[1], self.secret):
+                        if fields[:1] != ["secret"] or len(fields) != 2 or not secrets.compare_digest(fields[1].encode(), self.secret.encode()):
                             return
                         trusted = True
+                        # (it keeps a timeout: the copy below shares its blocking mode, so without one recv() would fail at once)
                         with self.lock:
-                            self.clients.append(conn)
-                            self._send(conn, self.state)
+                            self.clients[conn] = conn.dup()
+                            self.clients[conn].settimeout(READ_WITHIN)
+                            self._send(conn, self.state + self.quit)
                         continue
                     if fields:
                         self.on_command(fields)
@@ -89,15 +101,19 @@ class ControlPort:
             pass
         finally:
             with self.lock:
-                if conn in self.clients:
-                    self.clients.remove(conn)
+                out = self.clients.pop(conn, None)
+            if out:
+                out.close()
             conn.close()
 
     def _send(self, conn: socket.socket, lines: list[str]):  # under lock
         try:
-            conn.sendall(("\n".join(lines) + "\n").encode())
-        except OSError:
-            pass
+            self.clients[conn].sendall(("\n".join(lines) + "\n").encode("utf-8", "replace"))
+        except OSError:  # gone, or it does not read; _serve closes it
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     def _broadcast(self, lines: list[str]):
         with self.lock:
@@ -111,7 +127,15 @@ class ControlPort:
         self._broadcast(lines)
 
     def send_quit(self, reason: str):
-        self._broadcast([f"quit {_clean(reason)}"])
+        """Asks the game to stop: the one that is connected, or one still starting as soon as it connects (until new_game())."""
+        with self.lock:
+            self.quit = [f"quit {_clean(reason)}"]
+            for c in list(self.clients):
+                self._send(c, self.quit)
+
+    def new_game(self):
+        with self.lock:
+            self.quit = []
 
     def close(self):
         self.closed = True

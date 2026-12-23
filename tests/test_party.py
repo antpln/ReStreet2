@@ -1,4 +1,5 @@
 """The lobby between launchers (tools/restreet_party.py) over 127.0.0.1, without the router."""
+import base64
 import json
 import socket
 import sys
@@ -6,7 +7,9 @@ import tempfile
 import threading
 import time
 import unittest
+import zlib
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import restreet_party as rp  # noqa: E402
@@ -35,11 +38,10 @@ class Computer:
         return [m["name"] for m in self.party.state()["members"]]
 
 
-class Lobby(unittest.TestCase):
+class LobbyCase(unittest.TestCase):
     port = 47900
 
     def setUp(self):
-        Lobby.port += 1
         self.computers = []
 
     def tearDown(self):
@@ -62,6 +64,8 @@ class Lobby(unittest.TestCase):
         m.party.join(f"127.0.0.1:{self.port}", players)
         return m
 
+
+class Lobby(LobbyCase):
     def test_two_join_and_start(self):
         with tempfile.TemporaryDirectory() as td:
             card = Path(td, "card.ps2"); card.write_bytes(b"CARD" * 100)
@@ -183,6 +187,261 @@ class Lobby(unittest.TestCase):
         h = self.hosted()
         self.assertFalse(h.party.state()["can_start"])
         self.assertIsNotNone(h.party.start())
+
+
+class HostilePeers(LobbyCase):
+    """The port is open to the internet: whatever one connection sends or leaves out, the host and the others go on."""
+
+    def raw(self, *messages, hello=True):
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        self.addCleanup(s.close)
+        if hello:
+            s.sendall(json.dumps(dict(protocol=ro.PROTOCOL, game="g", engine="e", players=1)).encode() + b"\n")
+        for m in messages:
+            s.sendall(m)
+        return s
+
+    def closed(self, s, timeout=5.0):
+        """The host closed this connection (whatever it sent before)."""
+        s.settimeout(timeout)
+        try:
+            while s.recv(65536):
+                pass
+            return True
+        except socket.timeout:
+            return False
+        except OSError:
+            return True
+
+    def test_unreadable_messages_remove_only_their_sender(self):
+        h = self.hosted()
+        a = self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        for bad in (b"[" * 200000 + b"\n", b'{"players": 1e999}\n', b'{"pong": -1e999}\n{"pong": -1e999}\n{"players": 1e999}\n',
+                    b'{"pong": 1' + b"0" * 400 + b"}\n{]\n", b"[1]\n", b"\xff\xfe\n", b'{"ended": 3}\n', b'{"players": null}\n'):
+            with self.subTest(bad=bad[:40]):
+                s = self.raw(bad)
+                self.assertTrue(self.closed(s))
+                self.assertTrue(wait(lambda: h.members() == ["Host", "Computer 2"]))
+                self.assertIn("unreadable", h.party.state()["status"])
+        self.assertTrue(wait(lambda: a.members() == ["Host", "Computer 2"]))
+        self.assertIsNone(h.party.start())
+
+    def test_unreadable_hello_is_closed(self):
+        h = self.hosted()
+        for bad in (b"[" * 200000 + b"\n", b"GET / HTTP/1.1\r\n\r\n", b'{"players": 1e999}\n', b"7\n"):
+            with self.subTest(bad=bad[:40]):
+                self.assertTrue(self.closed(self.raw(bad, hello=False)))
+        self.assertEqual(h.members(), ["Host"])
+
+    def test_forged_round_trip_is_ignored(self):
+        h = self.hosted()
+        self.raw(b'{"pong": -1e999}\n')
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        time.sleep(0.2)
+        self.assertEqual(h.party.state()["members"][1]["rtt"], -1)
+        self.assertIsNone(h.party.start())
+
+    def test_long_message_without_an_end_is_refused_early(self):
+        self.hosted()
+        s = self.raw(hello=False)
+        sent = 0
+        try:
+            while sent < 8 << 20:
+                sent += s.send(b"x" * 65536)
+        except OSError:
+            pass
+        self.assertLess(sent, 8 << 20)
+
+    def test_slow_drip_is_closed(self):
+        h = self.hosted()
+        h.party.hello_within = 0.6
+        s = self.raw(hello=False)
+        end, open_ = time.time() + 3, True
+        while open_ and time.time() < end:
+            try:
+                s.sendall(b" ")
+                time.sleep(0.1)
+            except OSError:
+                open_ = False
+        self.assertFalse(open_)
+
+    def test_silent_connections_do_not_keep_friends_out(self):
+        h = self.hosted()
+        silent = [self.raw(hello=False) for _ in range(rp.MAX_WAITING + 10)]
+        self.assertTrue(self.closed(silent[0]))  # the oldest makes room
+        self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+
+    def test_accept_survives_an_error(self):
+        real, failed = socket.create_server, []
+
+        class Flaky(socket.socket):
+            def accept(self):
+                if not failed:
+                    failed.append(1)
+                    raise OSError(24, "Too many open files")
+                return super().accept()
+
+        def server(*a, **kw):
+            s = real(*a, **kw)
+            return Flaky(s.family, s.type, s.proto, s.detach())
+        with mock.patch.object(rp.socket, "create_server", server):
+            h = self.hosted()
+        self.assertTrue(wait(lambda: failed))
+        self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+
+    def test_reasons_from_peers_are_short_plain_text(self):
+        h = self.hosted()
+        s = self.raw()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        h.party.start()
+        s.sendall(json.dumps({"ended": {"why": "a\0b\n\x1b[2J\ud800" + "x" * 5000}}).encode() + b"\n")
+        self.assertTrue(wait(lambda: h.ends))
+        self.assertLess(len(h.ends[0]), 300)
+        self.assertTrue(h.ends[0].isprintable(), ascii(h.ends[0]))
+
+    def test_flood_removes_the_sender(self):
+        h = self.hosted()
+        a = self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        s = self.raw()
+        self.assertTrue(wait(lambda: len(h.members()) == 3))
+        try:
+            s.sendall(b'{"players": 1}\n{"players": 2}\n' * 2000)
+        except OSError:
+            pass
+        self.assertTrue(wait(lambda: h.members() == ["Host", "Computer 2"]))
+        self.assertEqual(a.party.state()["role"], "member")
+
+    def test_member_that_stops_reading_does_not_hold_the_others(self):
+        with tempfile.TemporaryDirectory() as td:
+            import os
+            card = Path(td, "card.ps2"); card.write_bytes(os.urandom(8 << 20))  # does not compress: more than the socket buffers
+            h = self.hosted(card=card)
+            h.party.silent_after = 3.0
+            self.raw()  # never reads
+            self.assertTrue(wait(lambda: len(h.members()) == 2))
+            a = self.joined()
+            self.assertTrue(wait(lambda: len(h.members()) == 3))
+            store = zlib.compress
+            with mock.patch.object(rp.zlib, "compress", lambda data, level: store(data, 0)):  # quick: the waiting is what is measured
+                t = time.time()
+                self.assertIsNone(h.party.start())
+                h.party.state()
+                self.assertLess(time.time() - t, 2.8)
+            self.assertTrue(wait(lambda: a.starts))
+            self.assertTrue(wait(lambda: a.ends and len(h.members()) == 2, 12))
+
+    def test_someone_who_came_later_does_not_end_the_game(self):
+        h = self.hosted()
+        a = self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        h.party.start()
+        self.assertTrue(wait(lambda: a.starts))
+        s = self.raw(b'{"ended": {"why": "me"}}\n')
+        self.assertTrue(wait(lambda: len(h.members()) == 3))
+        s.sendall(b'{"bye": 1}\n')
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        time.sleep(0.2)
+        self.assertEqual((h.ends, a.ends, h.party.state()["role"]), ([], [], "online"))
+
+    def test_host_again_on_the_same_port(self):
+        h = self.hosted()
+        for _ in range(3):
+            h.party.leave()
+            h.party.host(self.port, 1, upnp=False)
+            self.assertEqual(h.party.state()["role"], "host", h.party.state()["status"])
+        self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+
+
+class HostileHost(unittest.TestCase):
+    """What a host (or something else that answers at the address) sends to a computer that joins."""
+
+    def setUp(self):
+        self.srv = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(self.srv.close)
+        self.c = Computer()
+        self.addCleanup(self.c.party.leave)
+
+    def answer(self, *messages):
+        self.c.party.join(f"127.0.0.1:{self.srv.getsockname()[1]}", 1)
+        conn, _ = self.srv.accept()
+        self.addCleanup(conn.close)
+        for m in messages:
+            conn.sendall((m if isinstance(m, bytes) else json.dumps(m).encode()) + b"\n")
+        return conn
+
+    WELCOME = {"welcome": {"index": 2}}
+    START = dict(token=1, delay=2, rtc=1, owners="0,1,-,-", computers=2, port=5000, peer=1)
+
+    def test_bad_starts_are_refused(self):
+        bomb = base64.b64encode(zlib.compress(bytes(200 << 20), 9)).decode()
+        for bad in (dict(token="1\0"), dict(rtc="x"), dict(rtc=1e999), dict(owners="0,1\0"), dict(owners=[0, 1]), dict(delay=99), dict(peer=2),
+                    dict(computers=9), dict(port=0), dict(owners="0,0,-,-"), dict(card="!"), dict(card=bomb), dict(card=[1])):
+            with self.subTest(bad=str(bad)[:60]):
+                card = bad.get("card")
+                self.answer(self.WELCOME, {"start": dict(self.START, **bad), "card": card})
+                self.assertTrue(wait(lambda: self.c.party.state()["role"] == "none"))
+                self.assertIn("unreadable", self.c.party.state()["status"])
+                self.assertEqual(self.c.starts, [])
+
+    def test_bad_rosters_are_refused(self):
+        for bad in (3, [3], [{}], [{"name": "a", "players": "x", "rtt": 1, "ports": [1]}], [{"name": "a", "players": 1, "rtt": 1e999, "ports": 5}]):
+            with self.subTest(bad=bad):
+                self.answer(self.WELCOME, {"roster": bad})
+                self.assertTrue(wait(lambda: self.c.party.state()["role"] == "none"))
+                self.assertIn("unreadable", self.c.party.state()["status"])
+
+    def test_deep_nesting_ends_the_join(self):
+        self.answer(b"[" * 200000)
+        self.assertTrue(wait(lambda: self.c.party.state()["role"] == "none"))
+
+    def test_host_that_never_answers(self):
+        self.answer()
+        self.assertTrue(wait(lambda: self.c.party.state()["role"] == "none"))
+        self.assertIn("did not answer", self.c.party.state()["status"])
+
+    def test_addresses_that_cannot_be(self):
+        for bad in ("127.0.0.1:70000", "127.0.0.1:", "127.0.0.1:x", "[::1", "[::1]7", "a..b:5", "1.2.3.4:-1", "."):
+            with self.subTest(bad=bad):
+                self.c.party.join(bad, 1)
+                self.assertTrue(wait(lambda: self.c.party.state()["role"] == "none"))
+                self.assertIn("not an address", self.c.party.state()["status"])
+
+    def test_leaving_while_joining(self):
+        real, go = socket.create_connection, threading.Event()
+
+        def slow(*a, **kw):
+            go.wait(5)
+            return real(*a, **kw)
+        with mock.patch.object(rp.socket, "create_connection", slow):
+            self.c.party.join(f"127.0.0.1:{self.srv.getsockname()[1]}", 1)
+            time.sleep(0.05)
+            self.c.party.leave()
+            go.set()
+            conn, _ = self.srv.accept()
+        self.addCleanup(conn.close)
+        conn.settimeout(2)
+        self.assertEqual(conn.recv(100), b"")  # closed without a word
+        self.assertEqual(self.c.party.state()["role"], "none")
+
+
+class RouterAnswers(unittest.TestCase):
+    """Whatever the router or --public-ip says, the host gets a code for the local network."""
+
+    def test_odd_internet_addresses(self):
+        for found in ("", "unknown", "0.0.0.0", "2001:4860:4860::8888", "192.168.0.2", None):
+            with self.subTest(found=found):
+                c = Computer()
+                self.addCleanup(c.party.leave)
+                with mock.patch.object(rp.restreet_lobby, "open_port", lambda *a, **k: (mock.Mock(), found)):
+                    c.party.host(0, 1)
+                    self.assertTrue(wait(lambda: c.party.state()["code_local"], 2))
+                self.assertEqual(c.party.state()["code_internet"], "")
+                self.assertIn("internet", c.party.state()["status"])
 
 
 if __name__ == "__main__":
