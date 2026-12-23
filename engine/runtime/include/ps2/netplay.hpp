@@ -16,6 +16,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -96,7 +97,20 @@ public:
 
     struct Impl;
 private:
+    friend struct PacketTest;
     Impl *impl_ = nullptr;
+};
+
+// Single-threaded session for tests/netplay_loop.cpp. No socket or network thread.
+struct PacketTest {
+    Session session;
+    explicit PacketTest(const Config &config);
+    ~PacketTest();
+    PacketTest(const PacketTest &) = delete;
+    PacketTest &operator=(const PacketTest &) = delete;
+    void receive(const std::vector<std::uint8_t> &packet);
+    bool heard() const;
+    std::size_t pending() const;
 };
 
 }  // namespace ps2::net
