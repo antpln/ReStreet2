@@ -8,7 +8,8 @@ This is protocol 1 (`version --json` reports it as `protocol`). Fields and event
 the launcher ignores what it does not know and accepts a missing new field. A change that cannot be made that way is a new protocol number.
 
 Commands: `doctor`, `setup ISO`, `build`, `mods`, `mod-add SOURCE`, `mod-releases list|install`, `mod-switch FOLDER on|off`, `mod-remove FOLDER`, `check-disc ISO`, `version`, `play [options]`,
-`status`, `repair`, `lock export [FILE]`, `lock import FILE` (the last four added in protocol 1 with Beta 1; an older `restreet` answers them with `usage`, and `mod-remove` too).
+`status`, `repair`, `lock export [FILE]`, `lock import FILE` (the last four added in protocol 1 with Beta 1; an older `restreet` answers them with `usage`, and `mod-remove` too),
+`report [FILE]` (added in protocol 1 later; an older `restreet` answers `usage`).
 
 ## Events
 
@@ -186,6 +187,26 @@ whether FILE was made with this runtime version. A file that is not a lockfile: 
 {"event": "result", "applied": [{"mod": "minecraft", "enabled": true}], "missing": [], "mismatched": [],
   "runtime": {"want": "0.1.0", "have": "0.1.0", "same": true}}
 ```
+
+`report [FILE]`: writes one zip for a bug report and sends nothing. FILE may be a folder; without it the zip is
+`restreet-report-<UTC time>.zip` in the current folder, and `.zip` is added to a name without it. A file that exists is never replaced
+(`failed`). It works without a data folder, a disc or a build, and may run while the game does.
+The only file it writes is the requested zip. It leaves the mod hash cache unchanged. `file` is the zip;
+`parts` lists what was asked for, in order: `state` is `written`, `missing` (this install has none, such as a log before the first game)
+or `failed`, and `why` says why not (null when written). A failed part does not fail the command: `ok` is false only when no zip was written.
+
+```json
+{"event": "result", "file": "/.../restreet-report-20261223-211500.zip", "parts": [{"name": "summary.txt", "state": "written", "why": null},
+  {"name": "status.json", "state": "failed", "why": "PermissionError: ..."}, {"name": "logs/last-play.log", "state": "missing", "why": "there is none"}]}
+```
+
+Parts: `summary.txt`; `version.json`, `doctor.json` and `status.json` (the results of these commands); `restreet.lock.json` (`lock export`);
+`mods.json` (enabled mods with their errors and the folder names of disabled mods); the ends of `logs/last-play.log` and the
+launcher's newest five logs; `failures.txt` when a part failed.
+
+The report checks only the mod packs (`checked_with_disc` is false). Status may hash the extracted game executable.
+Game files, the disc image, card, saves, `reports/` and pictures are never included. In every text the home folder, user and
+computer names, IP and MAC addresses, lobby codes, e-mail addresses, tokens and long runs of bytes are replaced.
 
 ## The data folder
 
