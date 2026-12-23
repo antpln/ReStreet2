@@ -2,7 +2,8 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "tools"), str(Path(__file__).resolve().parent)]
+import plain_functions  # noqa: E402
 import speed_hints  # noqa: E402
 
 
@@ -58,3 +59,6 @@ def test_report_lines(tmp_path):
     text = speed_hints.report(tmp_path)
     assert text.startswith("Speed:") and "quiet" in text
     assert speed_hints.report(tmp_path / "none") == ""
+
+
+load_tests = plain_functions.loader(globals())
