@@ -227,6 +227,10 @@ impl Host for Linux {
     fn kill_tree(&self, pid: u32) {
         super::unix::kill_tree(pid);
     }
+
+    fn kill_tree_and_wait(&self, pid: u32) {
+        super::unix::kill_tree_and_wait(pid);
+    }
 }
 
 #[cfg(test)]

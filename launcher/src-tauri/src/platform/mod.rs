@@ -74,6 +74,10 @@ pub trait Host: Send + Sync {
     fn prepare_child(&self, cmd: &mut std::process::Command);
     /// Stops a child started with [`Host::prepare_child`] and everything it started.
     fn kill_tree(&self, pid: u32);
+    /// [`Host::kill_tree`], back only once they are gone: for when the launcher itself is about to end.
+    fn kill_tree_and_wait(&self, pid: u32) {
+        self.kill_tree(pid);
+    }
 }
 
 /// The host for this computer. `resource_dir` is the app's resource folder (`Contents/Resources` in the macOS bundle,
