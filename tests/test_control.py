@@ -4,6 +4,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -101,6 +102,48 @@ class ControlPort(unittest.TestCase):
         c.block()
         self.port.send_quit("restart")
         self.assertEqual(c.line(), "quit restart")
+
+    def test_a_game_still_starting_hears_the_quit(self):
+        self.port.send_quit("restart")
+        c = self.connect()
+        c.block()
+        self.assertEqual(c.line(), "quit restart")
+        self.port.new_game()  # the one after it is not told to stop
+        late = self.connect()
+        late.block()
+        self.port.send_state(STATE)
+        self.assertEqual(late.line(), "state")
+
+    def test_a_quiet_game_stays_connected(self):
+        with mock.patch.object(rc, "SECRET_WITHIN", 0.2), mock.patch.object(rc, "READ_WITHIN", 0.2):
+            c = self.connect()
+            c.block()
+            time.sleep(0.8)
+            c.send("start")
+            deadline = time.time() + 5
+            while not self.got and time.time() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(self.got, [["start"]])
+            self.port.send_state(STATE)
+            self.assertIn("role host", c.block())
+
+    def test_a_connection_without_the_secret_is_closed(self):
+        with mock.patch.object(rc, "SECRET_WITHIN", 0.2), socket.create_connection(("127.0.0.1", self.port.port), timeout=5) as conn:
+            self.assertEqual(conn.recv(1), b"")
+
+    def test_a_frozen_game_does_not_hold_the_launcher(self):
+        with mock.patch.object(rc, "READ_WITHIN", 0.3):
+            frozen, good = self.connect(), self.connect()
+            good.block()
+            big = dict(STATE, status="x" * (4 << 20))  # more than the system keeps for a game that does not read
+            sent = threading.Thread(target=self.port.send_state, args=(big,), daemon=True)
+            sent.start()
+            reads = threading.Thread(target=good.block, daemon=True)
+            reads.start()
+            sent.join(5)
+            self.assertFalse(sent.is_alive())
+            reads.join(5)
+            self.assertFalse(reads.is_alive())
 
 
 if __name__ == "__main__":
