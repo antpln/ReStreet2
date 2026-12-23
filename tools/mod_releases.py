@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 import data_layout
@@ -270,6 +271,13 @@ def resolve_choices(data, gh, target, choices):
 
 
 def unpack(archive, directory):
+    try:
+        return unpack_checked(archive, directory)
+    except (zipfile.BadZipFile, RuntimeError, zlib.error, EOFError) as e:  # RuntimeError: encrypted, or a method Python lacks
+        raise ValueError(f"the mod ZIP cannot be unpacked ({e}); choose another version, or ask the mod's author for an ordinary ZIP") from e
+
+
+def unpack_checked(archive, directory):
     from restreet_mods import safe_rel
     directory.mkdir()
     with zipfile.ZipFile(archive) as z:
@@ -278,6 +286,8 @@ def unpack(archive, directory):
         names = set()
         for member in z.infolist():
             name = member.filename.rstrip("/")
+            if name.split("/")[0] == "__MACOSX":
+                continue  # the Finder's copy of file attributes, in every ZIP it makes
             if (not safe_rel(name) or ":" in name or name.casefold() in names
                     or any(p.casefold() in (RECEIPT, ".git") or p.endswith((" ", "."))
                            or data_layout.reserved_name(p) for p in name.split("/"))
@@ -293,7 +303,7 @@ def unpack(archive, directory):
                     shutil.copyfileobj(src, dst)
     if (directory / "mod.json").is_file():
         return directory
-    roots = list(directory.iterdir())
+    roots = [p for p in directory.iterdir() if not p.name.startswith(".")]  # .DS_Store
     if len(roots) == 1 and (roots[0] / "mod.json").is_file():
         return roots[0]
     raise ValueError("mod ZIP needs mod.json at its root or in its single top-level folder")
@@ -391,9 +401,16 @@ def finish_change(work, journal):
 
 
 def recover(data):
-    """Restore a pending filesystem change if the process ended before committing it."""
+    """Restore a pending filesystem change if the process ended before committing it. The caller holds data_layout.install_operation."""
     root = transaction_root(data)
-    pointer = root / "pending.json"
+    recover_pending(data, root, root / "pending.json")
+    # A process killed while downloading or unpacking leaves its folder, with nothing pending. Only committed changes are kept.
+    for work in root.glob("change-*"):
+        if not (work / "committed").is_file():
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def recover_pending(data, root, pointer):
     if not pointer.is_file():
         return
     current = data_layout.read_json(pointer)
@@ -476,10 +493,12 @@ def apply_plan(data, choices, gh, source, env, event, *, new=None, restore=(), b
         if new:
             name, release = new
             if (data / "mods" / name).exists() or (data / "mods" / (name + ".off")).exists():
-                raise ValueError(f"{name}: already exists")
+                raise ValueError(f"{name}: already exists, without a mod.json. Look in {data / 'mods'}, move or delete that folder, then install again.")
             replacements[name] = stage_release(gh, release, work, name, event)
             if release["manifest"].get("manual_setup"):
                 disabled.add(name)
+            else:
+                enable.add(name)  # mods.list may still say off, from a copy that was removed
         for key, choice in choices.items():
             name = mods[key]["folder"]
             if choice == "disable":
@@ -491,7 +510,7 @@ def apply_plan(data, choices, gh, source, env, event, *, new=None, restore=(), b
             if mods[key]["enabled"] and choice["manifest"].get("manual_setup"):
                 raise ValueError(f"{name}: this version needs manual setup. Disable the existing mod before installing it.")
             replacements[name] = stage_release(gh, choice, work, name, event)
-        current = selected_mods(data, replacements, disabled, enable=([new[0]] if new else enable))
+        current = selected_mods(data, replacements, disabled, enable=enable)
         report = validate(source, data, current, work, env, event)
         if mods != mod_states(data):
             raise ValueError("The installed mods changed during preparation. Review them again.")
