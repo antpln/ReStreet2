@@ -297,9 +297,17 @@ fn open_log(dir: &Path, cmd: &str) -> Option<(PathBuf, std::fs::File)> {
     std::fs::create_dir_all(dir).ok()?;
     prune_logs(dir);
     let safe: String = cmd.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    let path = dir.join(format!("launcher-{}-{safe}.log", stamp()));
-    let file = std::fs::File::create(&path).ok()?;
-    Some((path, file))
+    // a run that starts in the same millisecond as the one before takes the next free name, never the other's log
+    let first = stamp();
+    for at in first..first + 1000 {
+        let path = dir.join(format!("launcher-{at}-{safe}.log"));
+        match std::fs::File::create_new(&path) {
+            Ok(file) => return Some((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 fn prune_logs(dir: &Path) {
@@ -643,6 +651,14 @@ mod tests {
         assert_eq!(v, json!({"event":"stage","name":"extract","skipped":true}));
         let v = serde_json::to_value(Event::Done { ok: true }).unwrap();
         assert_eq!(v, json!({"event":"done","ok":true}));
+    }
+
+    #[test]
+    fn logs_of_the_same_millisecond_are_apart() {
+        let dir = std::env::temp_dir().join(format!("restreet-log-names-{}", std::process::id()));
+        let paths: std::collections::HashSet<_> = (0..KEEP_LOGS - 1).map(|_| open_log(&dir, "mod-switch").unwrap().0).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(paths.len(), KEEP_LOGS - 1);
     }
 
     #[test]
