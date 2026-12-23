@@ -212,6 +212,18 @@
   ]
  },
  {
+  "unit": "unit_000B.cpp",
+  "why": "The player stats table as the game saves it (0x12d460), whole: the save keeps 362 records, the save extension beside the card all of them (player_table_saved).",
+  "after": "L_0012D4B4:",
+  "before": "L_0012D4E8:",
+  "edits": [
+   [
+    "    ld128((c.r[29].w[0] + 48u) & ~15u, c.r[16]);",
+    "    player_table_saved(c.r[17].w[0]); ld128((c.r[29].w[0] + 48u) & ~15u, c.r[16]);"
+   ]
+  ]
+ },
+ {
   "unit": "unit_0054.cpp",
   "why": "Apply the chosen stadium view to the temporary eye and target vectors before the look-at calculation.",
   "after": "L_00251620:",

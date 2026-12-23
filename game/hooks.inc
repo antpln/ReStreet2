@@ -2,7 +2,22 @@
 // Memory the game never uses: 0x8f000 the pack venue that is chosen (0: none), 0x8f010 how many there are, then {its id, its base venue's id};
 // 0x8f200 the front-end screen the engine offers its pages on: 1 Pick Sides, 3 the Options list, 0 another one.
 static inline std::uint32_t code_imm(std::uint32_t at) { return static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(ld16(at)))); }
-extern "C" int dprintf(int, const char *, ...);  // PS2_VENUE_LOG: the venue stores, on stderr (no <cstdio> here: the game has functions of those names)
+// PS2_VENUE_LOG and the others write to stderr with dprintf (no <cstdio> here: the game has functions of those names). Windows' C library
+// has no dprintf, and the game would not link: there it is this one.
+#ifdef _WIN32
+extern "C" int _write(int, const void *, unsigned);
+static inline int dprintf(int fd, const char *format, ...) {
+    char text[512];
+    __builtin_va_list args;
+    __builtin_va_start(args, format);
+    int n = __builtin_vsnprintf(text, sizeof text, format, args);
+    __builtin_va_end(args);
+    if (n >= static_cast<int>(sizeof text)) n = sizeof text - 1;
+    return n > 0 ? _write(fd, text, static_cast<unsigned>(n)) : n;
+}
+#else
+extern "C" int dprintf(int, const char *, ...);
+#endif
 extern "C" char *getenv(const char *);  // no <cstdlib> either: llvm-mingw does not put getenv in the global namespace without it. This lands in namespace gen, so call it unqualified, never ::getenv
 #define venue_log(...) dprintf(2, __VA_ARGS__)
 static inline std::uint32_t venue_pick(std::uint32_t id, std::uint32_t at) {
@@ -68,6 +83,12 @@ static inline bool movie_skip(std::uint32_t name) {
 // bytes), so the players added since it was written (a mod installed later) are not in it: the load zeroes their rows and Starting
 // Four shows them at 0. The table as built goes aside, and after a load every player the save does not have goes back in, in id
 // order; the save's own records (a created player, Rule The Street upgrades) stay as they are.
+// The whole table, past the save's 362, goes into the save extension beside the card (engine/runtime/src/save_extension.cpp) at
+// every save (0x12d460, which also runs at boot and when nothing changed: what the next card write takes is the latest), and comes
+// back from it after a load of the save it was written with; only without it does the merge below put the built players back.
+extern "C" void ps2_saveext_players_saved(const std::uint32_t *rows, std::uint32_t n, std::uint32_t count);
+extern "C" std::uint32_t ps2_saveext_players_loaded(const std::uint32_t *loaded, std::uint32_t count, const std::uint32_t *built, std::uint32_t built_n,
+                                                    std::uint32_t *out, std::uint32_t *aside);
 struct PlayerRecord { std::uint32_t w[7]; };
 static PlayerRecord g_built_players[724];  // 0x4f30 bytes between the records and the count
 static std::uint32_t g_built_count = 0, g_built_table = 0;
@@ -78,10 +99,32 @@ static inline void player_table_built(std::uint32_t obj) {
     for (std::uint32_t i = 0; i < g_built_count; ++i)
         for (std::uint32_t k = 0; k < 7u; ++k) g_built_players[i].w[k] = ld32(obj + 4u + i * 0x1Cu + 4u * k);
 }
+static inline void player_table_saved(std::uint32_t obj) {
+    static PlayerRecord table[724];
+    const std::uint32_t count = ld32(obj + 0x4F34u), n = count < 724u ? count : 724u;
+    for (std::uint32_t i = 0; i < n; ++i)
+        for (std::uint32_t k = 0; k < 7u; ++k) table[i].w[k] = ld32(obj + 4u + i * 0x1Cu + 4u * k);
+    ps2_saveext_players_saved(&table[0].w[0], n, count);
+}
 static inline void player_table_loaded(std::uint32_t obj) {
-    if (obj != g_built_table || !g_built_count) return;  // a run that began from a quick save never saw the table built
     const std::uint32_t saved = ld32(obj + 0x4F34u), n = saved < 362u ? saved : 362u;
     static PlayerRecord merged[724];
+    {
+        static PlayerRecord loaded[362];
+        for (std::uint32_t i = 0; i < n; ++i)
+            for (std::uint32_t k = 0; k < 7u; ++k) loaded[i].w[k] = ld32(obj + 4u + i * 0x1Cu + 4u * k);
+        const std::uint32_t built = obj == g_built_table ? g_built_count : 0u;
+        std::uint32_t aside = 0;
+        const std::uint32_t out = ps2_saveext_players_loaded(&loaded[0].w[0], saved, &g_built_players[0].w[0], built, &merged[0].w[0], &aside);
+        if (out) {
+            for (std::uint32_t r = 0; r < out; ++r)
+                for (std::uint32_t k = 0; k < 7u; ++k) st32(obj + 4u + r * 0x1Cu + 4u * k, merged[r].w[k]);
+            st32(obj + 0x4F34u, out);
+            dprintf(2, "[players] the save extension has %u players (%u of mods that are not on are kept aside)\n", out, aside);
+            return;
+        }
+    }
+    if (obj != g_built_table || !g_built_count) return;  // a run that began from a quick save never saw the table built
     std::uint32_t out = 0, i = 0, j = 0, added = 0;
     while ((i < n || j < g_built_count) && out < 724u) {
         const std::uint32_t at = obj + 4u + i * 0x1Cu, id = i < n ? ld32(at) : 0xFFFFFFFFu;

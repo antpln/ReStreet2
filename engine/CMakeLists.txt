@@ -76,6 +76,7 @@ else()
         runtime/src/interp.cpp
         recomp/r5900.cpp
         runtime/src/system.cpp
+        runtime/src/save_extension.cpp
         runtime/src/netplay.cpp
         runtime/src/kernel.cpp
         runtime/src/hw.cpp
@@ -186,6 +187,9 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2savetest PRIVATE synchronization)
     endif()
+    # the save extension's format and player rules, no game needed: ninja ps2saveexttest
+    add_executable(ps2saveexttest EXCLUDE_FROM_ALL tests/save_extension.cpp)
+    target_link_libraries(ps2saveexttest PRIVATE ps2runtime)
     # what a save state was made with, and the loads it refuses (other mods, another game integration), no game needed: ninja ps2stateidtest
     add_executable(ps2stateidtest EXCLUDE_FROM_ALL tests/state_identity.cpp)
     target_include_directories(ps2stateidtest PRIVATE runtime/src)

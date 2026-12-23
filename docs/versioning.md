@@ -60,6 +60,14 @@ A refused load changes nothing: the game goes on, the quick menu shows the reaso
 without a multitap was written as 10, which older engines could still read; every state is written as 12 now, with the pads of
 players 3 and 4. `engine/tests/state_identity.cpp` (`ps2stateidtest`) checks all of this.
 
+### The save extension (`card.restreet`)
+
+The game's save on the card keeps 362 player stat records; with mods the table has more. `card.restreet` beside the card holds the
+whole table, a block for the game and one per mod (format: `tools/save_extension.py`). Its format version is in its own header,
+not in `versions.json` (a new entry there would make tools refuse older runtimes' files). The card's save stays what the game
+writes, so an older ReStreet reads it as before and ignores the extension; a newer one keeps blocks it does not know and writes them
+back. A ReStreet that finds a format version it does not know leaves the file unused and copies it aside before its next save.
+
 The constants stay where the code needs them (the engine's at compile time); `tests/test_versions.py` fails when one disagrees
 with `versions.json`, so change both in the same commit.
 

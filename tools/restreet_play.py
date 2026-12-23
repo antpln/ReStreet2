@@ -318,6 +318,10 @@ def main(argv=None) -> int:
             env["PS2_MODS_FILE"] = str(data / "mods.list")
             report = restreet_mods.build(play, mods, data / "layers" / "modded", off, packs_out=merged, record=data_layout.recorded_ids(data))
             ids, folders = report.pop("ids", {}), report.pop("id_folders", {})
+            if not a.dry_run:  # who owns each player id, so the save extension keeps a mod's players in its block
+                keys = data / "layers" / "save-keys.txt"
+                data_layout.save_keys(keys, ids, {p["key"]: p["version"] for p in merged})
+                env["PS2_SAVE_KEYS"] = str(keys)
             if not a.card and not a.dry_run:  # the card names mods' players, teams and stadiums by id: copied first when one changed
                 changes, backup = data_layout.guard_card(data, ids, card, folders)
                 if changes:
