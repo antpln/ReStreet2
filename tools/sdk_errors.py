@@ -26,3 +26,17 @@ def parse_json(raw: bytes, label):
         raise ValueError(f"{label}: not UTF-8 text (byte {e.start}), save it as UTF-8") from e
     except json.JSONDecodeError as e:
         raise ValueError(f"{label}: not valid JSON at line {e.lineno}, column {e.colno}: {e.msg}") from e
+
+
+def read_json(path, label=None):
+    return parse_json(path.read_bytes(), label or path)
+
+
+def explain(error: BaseException) -> str:
+    """One line for whatever stopped a command."""
+    if isinstance(error, OSError) and error.filename is not None and error.strerror:
+        return f"{error.filename}: {error.strerror}"
+    if isinstance(error, (ValueError, SystemExit)):
+        return str(error)
+    # A bare KeyError says only 'name': keep its type, so that a report of it means something.
+    return f"{type(error).__name__}: {error}"

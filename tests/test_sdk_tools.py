@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -132,6 +134,48 @@ class DevTools(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "exists already"):
                 sdk.main(args)
         self.assertTrue((self.root / "mods/again/mod.json").is_file())
+
+    def plain(self, *args, without=()):
+        """The SDK in a process of its own with an empty data folder, as if the packages in `without` were not installed."""
+        code = (f"import runpy, sys; sys.modules.update(dict.fromkeys({list(without)!r})); "
+                "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+        script = Path(sdk.__file__)
+        return subprocess.run([sys.executable, "-B", "-c", code, str(script), *map(str, args)], cwd=self.root, capture_output=True,
+                              text=True, env=dict(os.environ, RESTREET_DATA=str(self.root / "empty")), timeout=60)
+
+    def test_json_commands_always_print_a_report(self):
+        folder = self.root / "demo"
+        folder.mkdir()
+        (folder / "mod.json").write_text("{}")
+        # Port 9 refuses at once: the release list cannot be fetched.
+        offline = mock.patch.dict(os.environ, RESTREET_GITHUB_BASE="http://127.0.0.1:9")
+        offline.start()
+        self.addCleanup(offline.stop)
+        for args, words in [(("check", folder, "--target", "v9.9.9"), ""), (("check", folder), "setup"), (("check",), "setup"), (("check", folder, "--installed"), "setup"),
+                            (("check", folder / "none", "--target", "bundled"), "mod.json")]:
+            with self.subTest(args):
+                run = self.plain(*args, "--json")
+                report = json.loads(run.stdout)
+                self.assertEqual(run.returncode, 1)
+                self.assertEqual((report["packs"], report["warnings"], report["metrics"]), ([], [], {}))
+                self.assertIn(words, report["errors"][0])
+
+    def test_bad_json_names_its_file(self):
+        folder = self.root / "demo"
+        folder.mkdir()
+        good = {"mod.json": json.dumps({"name": "Demo", "version": "1", "priority": 0}), "distribution.json": '{"source": ["mod.json"]}'}
+        for name in good:
+            for raw, words in [(b'{"a": 1,\n oops}', "line 2, column 2"), (b"\xff", "UTF-8")]:
+                for other, text in good.items():
+                    (folder / other).write_text(text)
+                (folder / name).write_bytes(raw)
+                with self.subTest(name + words), self.assertRaisesRegex(ValueError, f"^{name}: .*{words}"):
+                    sdk_pack.pack(folder, mode="source", output=self.root / "demo.zip", dry_run=True)
+        config = self.root / "fit.json"
+        for text, words in [("{oops", "line 1, column 2"), ('{"rotate": 90}', "did you mean 'rotate_y'")]:
+            config.write_text(text)
+            with self.subTest(text), self.assertRaisesRegex(ValueError, f"fit.json: .*{words}"):
+                sdk.main(["import", "player", "in.glb", "out.glb", "--config", str(config)])
 
     def test_match_camera_tracks(self):
         import struct

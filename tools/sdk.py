@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
+import sdk_errors  # noqa: E402
 
 KINDS = ("team", "player", "model", "stadium", "shirt", "texture", "rules", "memory")
 MODS = paths.HOME / "mods"
@@ -311,7 +312,9 @@ def pack(mod, source=False, dry_run=False, output=None, **options):
 def author(a):
     if a.cmd == "import" and a.asset == "player":
         import sdk_player
-        config = json.loads(a.config.read_text(encoding="utf-8-sig")) if a.config else {}
+        config = sdk_errors.read_json(a.config) if a.config else {}
+        try: sdk_player.check_config(config)
+        except ValueError as e: raise ValueError(f"{a.config}: {e}") from e
         if a.bones:
             print(json.dumps({"bones": sdk_player.Character(a.input, config).report()}, indent=2))
             return 0
@@ -352,7 +355,7 @@ def route(added, team, scenario, *, venue_steps=None):
     if scenario:
         if team:
             raise ValueError("the scenario supplies team selection, omit --team")
-        plan = json.loads(Path(scenario).read_text(encoding="utf-8-sig"))
+        plan = sdk_errors.read_json(Path(scenario))
         if (not isinstance(plan, dict) or set(plan) - {"skip_intro"} != {"press", "start"}
                 or type(plan.get("skip_intro", False)) is not bool):
             raise ValueError("scenario expects press, start and optional boolean skip_intro")
@@ -558,6 +561,25 @@ def schema():
             "address": {"type": ["string", "integer"]}, "bytes": {"enum": [1, 2, 4]}, "value": {"type": "number"}, "why": {"type": "string"}}}}}}, indent=1))
 
 
+# What stops a command because of the modder's files, options or setup: said in one line.
+PROBLEMS = (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, struct.error, ArithmeticError, RecursionError,
+            subprocess.SubprocessError)
+
+
+def checked(a):
+    """The check command. With --json there is a report even when it stops before it has one: the reason is its error."""
+    try:
+        if a.target:
+            import runtimes, sdk_release
+            try: return sdk_release.check_target(mod_folder(a.mod), a.target, a.strict, a.json)
+            except runtimes.Refused as error: raise ValueError(str(error)) from error
+        return check(a.mod, a.json, a.strict, a.installed)
+    except (*PROBLEMS, SystemExit) as error:
+        if not a.json or isinstance(error, SystemExit) and not isinstance(error.code, str): raise
+        print(json.dumps({"packs": [], "errors": [sdk_errors.explain(error)], "warnings": [], "metrics": {}}))
+        return 1
+
+
 def main(argv=None):
     if not (argv or sys.argv[1:]): print(__doc__); return 0
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); sub = ap.add_subparsers(dest="cmd", required=True)
@@ -639,7 +661,7 @@ def main(argv=None):
             else:
                 if not a.mod:
                     ap.error("check --target requires a mod folder")
-                return sdk_release.check_target(mod_folder(a.mod), a.target, a.strict, a.json)
+                return checked(a)
         except runtimes.Refused as exc:
             raise ValueError(str(exc)) from exc
         return 0
@@ -653,7 +675,7 @@ def main(argv=None):
         import rig
         rig.template(a.out, rig.load()); print(a.out); return 0
     if a.cmd == "new": return new(a.kind, a.name, a.into)
-    if a.cmd == "check": return check(a.mod, a.json, a.strict, a.installed)
+    if a.cmd == "check": return checked(a)
     if a.cmd == "shot": return shot(a.mods, a.out, a.team, a.stadium, a.frames, a.every, a.keep_layer, a.renderer, a.env, a.scenario, a.picker)
     if a.cmd == "list": return list_(a.what, a.word)
     if a.cmd == "show": return show(a.table, a.id)
@@ -670,6 +692,6 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, struct.error, ArithmeticError, RecursionError, subprocess.SubprocessError) as error:
-        print(f"sdk: {error}", file=sys.stderr)
+    except PROBLEMS as error:
+        print(f"sdk: {sdk_errors.explain(error)}", file=sys.stderr)
         sys.exit(1)
