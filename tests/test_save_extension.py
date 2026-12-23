@@ -154,6 +154,7 @@ class SaveExtension(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for image in (b"host", None):
                 (Path(d) / "card.restreet").write_bytes(b"old")
+                (Path(d) / "card.restreet.next").write_bytes(b"left by a game that was killed")
                 card = restreet_play.online_card(Path(d), image)
                 self.assertEqual({p.name: p.read_bytes() for p in Path(d).iterdir()}, {card.name: image} if image else {})
 

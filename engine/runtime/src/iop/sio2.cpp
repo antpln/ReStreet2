@@ -484,10 +484,16 @@ void back_up(Card &c, bool must) {
     std::vector<std::uint8_t> current;
     std::string why;
     if (read_card_file(c.file, current, why) != CardFile::good) return;  // nothing there yet, or nothing worth keeping
+    std::vector<std::uint8_t> extension;  // the save extension goes with its card (runtime/src/save_extension.cpp)
+    const bool has_extension = read_whole(saveext::path_for(c.file), extension);
     const std::vector<fs::path> earlier = list_backups(c.file);
     if (!earlier.empty()) {
-        std::vector<std::uint8_t> newest;
-        if (read_card_file(os::utf8(earlier.front()), newest, why) == CardFile::good && newest == current) return;
+        // the same card with another extension is another backup: a player put the card of a backup back without its extension, and the
+        // one there now is about to be replaced
+        std::vector<std::uint8_t> newest, newest_extension;
+        if (read_card_file(os::utf8(earlier.front()), newest, why) == CardFile::good && newest == current &&
+            (!has_extension || (read_whole(saveext::path_for(os::utf8(earlier.front())), newest_extension) && newest_extension == extension)))
+            return;
     }
     const fs::path dir = backups_dir(c.file);
     std::error_code error;
@@ -502,9 +508,8 @@ void back_up(Card &c, bool must) {
         return;
     }
     std::fprintf(stderr, "[mc] backup of the card file before it is replaced: %s\n", os::utf8(target).c_str());
-    std::vector<std::uint8_t> extension;  // the save extension goes with its card (runtime/src/save_extension.cpp)
-    if (read_whole(saveext::path_for(c.file), extension))
-        os::replace_file(saveext::path_for(os::utf8(target)), extension.data(), extension.size());
+    if (has_extension && !os::replace_file(saveext::path_for(os::utf8(target)), extension.data(), extension.size(), &why))
+        std::fprintf(stderr, "[mc] warning: the backup has no copy of the save extension: %s\n", why.c_str());
     const std::vector<fs::path> all = list_backups(c.file);
     for (std::size_t i = kKeepBackups; i < all.size(); ++i) {
         fs::remove(all[i], error);
@@ -537,6 +542,9 @@ bool restore_backup(const std::string &named, bool empty, std::vector<std::uint8
                 return false;
             }
             std::fprintf(stderr, "[mc]          The damaged file is kept as %s.\n", aside.c_str());
+            // its save extension stays with it: the next save would write over it, and a tool may still get that card's saves back
+            if (const std::string extension = saveext::path_for(named); exists(extension) && !os::move_replacing(extension, saveext::path_for(aside), &why))
+                std::fprintf(stderr, "[mc] warning: its save extension %s cannot be kept with it: %s\n", extension.c_str(), why.c_str());
         }
         if (!os::replace_file(named, got.data(), got.size(), &why))
             std::fprintf(stderr, "[mc] warning: the backup cannot be copied to %s (%s); it is used from memory and written there on the next save\n",
@@ -589,9 +597,11 @@ void load_card() {
             got = CardFile::good;
         } else if (got == CardFile::damaged && data.size() == kCardBytes) {
             const std::string aside = beside(named, ("damaged-" + now_text()).c_str());
-            if (os::replace_file(aside, data.data(), data.size(), &why))
+            if (os::replace_file(aside, data.data(), data.size(), &why)) {
                 std::fprintf(stderr, "[mc]          There is no good backup, so it is used as it is; a copy of it is kept as %s.\n", aside.c_str());
-            else
+                std::vector<std::uint8_t> extension;
+                if (read_whole(saveext::path_for(named), extension)) os::replace_file(saveext::path_for(aside), extension.data(), extension.size());
+            } else
                 std::fprintf(stderr, "[mc]          There is no good backup, so it is used as it is (no copy of it could be made: %s).\n", why.c_str());
             got = CardFile::good;
         } else if (got == CardFile::empty) {
@@ -880,6 +890,7 @@ bool write_card_file(Card &c, bool hurry) {
     if (!problem.empty() && !said) std::fprintf(stderr, "[mc] warning: the card the game has now fails the check (%s); the card file is copied before it is replaced\n", problem.c_str());
     said = said || !problem.empty();
     if (!hurry || !problem.empty()) back_up(c, !problem.empty());
+    saveext::card_will_be_written(c.file);
     return os::replace_file(c.file, c.data.data(), c.data.size());
 }
 
@@ -1112,7 +1123,10 @@ void state(ps2::state::Stream &s) {
         }
     }
     s.pod(g_dma);
-    s.size(g_card.address);
+    std::uint64_t address = g_card.address;
+    s.field(&address, sizeof address);
+    if (!s.saving() && address > kCardBytes) throw std::runtime_error("damaged memory card position in the state file");  // an erase would write there
+    if (s.loading()) g_card.address = static_cast<std::size_t>(address);
     s.pod(g_card.term);
 }
 

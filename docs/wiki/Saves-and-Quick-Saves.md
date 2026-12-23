@@ -4,7 +4,9 @@
 
 The game saves to a virtual PS2 memory card, `card.ps2`, in the [data folder](Getting-Started.md#where-your-data-lives). Updates, repair and rollback leave it alone. The engine also keeps copies of the card in `card.backups` before replacing it.
 
-`card.restreet` beside it holds the stats of the players the game's own save has no room for. It belongs to the card: when you copy or restore `card.ps2`, do the same with the `.restreet` file next to it.
+`card.restreet` beside it holds the stats of the players the game's own save has no room for. It belongs to the card: when you copy or restore `card.ps2`, do the same with the `.restreet` file next to it. A `card.restreet.next` is there while the card is being written; if the game is killed at that moment, the next start uses it when it belongs to the save on the card.
+
+A damaged card is replaced by the newest good copy in `card.backups` and kept as `card.damaged-<date>.ps2`, with its `.restreet` file. A damaged `card.restreet` is not used and is kept as `card.restreet.bad-<date>`.
 
 The card refers to mod players, teams and stadiums by ID. When your mod set changes those IDs, ReStreet copies the card to `backups` first (newest 10 kept) and says so. To go back, turn the mods on in the same order and put the backup in place of `card.ps2` (and its `.restreet` file in place of `card.restreet`).
 
@@ -23,7 +25,8 @@ Since save-state format 12, a quick save records the engine version, game versio
 | format 12, different mod set | refused: lists the mods it was made with and the current ones |
 | format 12, same mods whose players, teams or stadiums have other IDs now | refused: the quick save holds the old IDs |
 | format 12, different engine version only | loads; noted in the log |
+| cut short, or its checksum does not match | refused as damaged |
 
-A refused load changes nothing: the game continues and the quick menu shows the reason. Texture-only changes do not change the mod fingerprint. To load such a state, enable the same mods and game version it was made with.
+A refused load changes nothing: the game continues and the quick menu shows the reason. Quick saves made before the checksum was added still load; if one of those turns out to be damaged half way through, the game is put back to where it was. Texture-only changes do not change the mod fingerprint. To load such a state, enable the same mods and game version it was made with.
 
 Format 12 is the current format, and every quick save is written in it, so older engines cannot read new quick saves. Details: [versioning.md](https://github.com/antpln/ReStreet2/blob/main/docs/versioning.md).

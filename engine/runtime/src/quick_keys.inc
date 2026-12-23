@@ -199,9 +199,10 @@ enum class Serialized { done, busy, failed };
 
 Serialized serialize(state::Writer &w, std::string &why) {
     w.out.clear();
-    w.out.reserve(g_size_hint);
     try {
+        w.out.reserve(g_size_hint);
         machine_state(w);
+        seal_state(w.out);
     } catch (const std::exception &e) {
         why = e.what();
         return why.find("interrupt handler") != std::string::npos ? Serialized::busy : Serialized::failed;
@@ -236,30 +237,8 @@ unsigned g_slices = kSlices;  // a replay uses the recording's own number
 constexpr int kFlushEvery = 60;        // frames; the file is written this often, so a crash loses at most a second
 constexpr std::size_t kKeepRuns = 10;  // run_*.inputs files kept
 
-constexpr std::uint64_t kMul = 0x9E3779B97F4A7C15ull;
-
-std::uint64_t mix(std::uint64_t h, std::uint64_t v) {
-    h = (h ^ v) * kMul;
-    return h ^ (h >> 29);
-}
-
-// four independent lanes (a multiply each) so that a slice of memory costs a fraction of a millisecond
-std::uint64_t hash_bytes(const void *data, std::size_t bytes) {
-    const std::uint8_t *p = static_cast<const std::uint8_t *>(data);
-    std::uint64_t h[4] = {1, 2, 3, 4};
-    std::size_t i = 0;
-    for (; i + 32 <= bytes; i += 32) {
-        std::uint64_t w[4];
-        std::memcpy(w, p + i, 32);
-        for (int k = 0; k < 4; ++k) {
-            h[k] = (h[k] ^ w[k]) * kMul;
-            h[k] ^= h[k] >> 31;
-        }
-    }
-    std::uint64_t r = bytes;
-    for (; i < bytes; ++i) r = mix(r, p[i]);
-    return mix(mix(mix(mix(r, h[0]), h[1]), h[2]), h[3]);
-}
+using ps2::hash_bytes;  // system.cpp, also a state file's checksum
+using ps2::mix;
 
 std::uint64_t frame_digest() {
     const std::size_t slice = kRamSize / g_slices;
@@ -560,17 +539,6 @@ std::string unique_name(const fs::path &dir, const std::string &name) {
     return candidate;
 }
 
-// A state file that machine_state can read: right magic and version at the start, the "end" tag at the end. Checked before a load
-// that replaces a running machine, since a file that fails half way would leave nothing to go on with.
-bool looks_like_state(const std::vector<std::uint8_t> &data) {
-    if (data.size() < 12 + 8 + kRamSize || std::memcmp(data.data(), kStateMagic, sizeof kStateMagic) != 0) return false;
-    std::uint32_t version = 0;
-    std::memcpy(&version, data.data() + sizeof kStateMagic, sizeof version);
-    static const char kEnd[8] = {'e', 'n', 'd', 0, 0, 0, 0, 0};
-    // 4: before the HLE replies; every version machine_state() can load is accepted, so quick saves made before an update still load
-    return version >= 4 && version <= kStateVersion && std::memcmp(data.data() + data.size() - 8, kEnd, 8) == 0;
-}
-
 // A state does not hold the memory card, so a quick save has a copy of the card and its save extension beside it (<state>.ps2, <state>.restreet). Loading a state never
 // changes the card: a player who goes back to an older state must keep the saves made since. This says so in the log when the
 // card in use differs from the copy, and returns a short text for the window (empty when they are the same or there is no copy).
@@ -642,35 +610,27 @@ void load() {
     }
     const fs::path file = all.back();
     std::vector<std::uint8_t> data;
-    if (!read_whole(file, data) || !looks_like_state(data)) {
-        notice(4, "The newest quick save cannot be used: " + os::utf8(file.filename()));
+    if (!read_state_file(file, data)) {
+        notice(4, "The newest quick save cannot be read: " + os::utf8(file.filename()));
         return;
     }
-    // What the machine is now, so a load that fails half way (a bug, not a damaged file: that was checked above) can be undone.
-    state::Writer before;
     std::string why;
-    if (serialize(before, why) != Serialized::done) before.out.clear();
-    try {
-        state::Reader r(data.data(), data.size());
-        machine_state(r);
-    } catch (const StateRefused &e) {  // made with another game integration or other mods: nothing was changed
-        std::fprintf(stderr, "[state] quick load of %s refused: %s\n", os::utf8(file.filename()).c_str(), e.what());
-        notice(4, std::string("Not loaded: ") + e.what());
+    switch (load_running(data.data(), data.size(), why)) {
+    case StateLoad::loaded: break;
+    case StateLoad::refused:  // made with another game integration or other mods
+        std::fprintf(stderr, "[state] quick load of %s refused: %s\n", os::utf8(file.filename()).c_str(), why.c_str());
+        notice(4, "Not loaded: " + why);
         return;
-    } catch (const std::exception &e) {
-        std::fprintf(stderr, "[state] quick load failed: %s\n", e.what());
-        try {
-            if (before.out.empty()) throw std::runtime_error("nothing to go back to");
-            state::Reader back(before.out.data(), before.out.size());
-            machine_state(back);
-            notice(4, "Could not load the quick save; the game goes on where it was");
-        } catch (const std::exception &) {
-            fail("a quick load failed and could not be undone");
-            notice(4, "The quick load failed and the game cannot go on");
-        }
+    case StateLoad::kept:
+        std::fprintf(stderr, "[state] quick load of %s failed: %s\n", os::utf8(file.filename()).c_str(), why.c_str());
+        notice(4, "Could not load the quick save (" + why + "); the game goes on where it was");
+        return;
+    case StateLoad::lost:
+        std::fprintf(stderr, "[state] quick load of %s failed: %s\n", os::utf8(file.filename()).c_str(), why.c_str());
+        fail("a quick load failed and could not be undone");
+        notice(4, "The quick load failed and the game cannot go on");
         return;
     }
-    g_resumed = true;
     record_for_state(file, CardAt::own);  // a new recording from this state; the card is the one in use now, not the copy beside the state
     std::fprintf(stderr, "[state] quick load %s (frame %llu)\n", os::utf8(file).c_str(), static_cast<unsigned long long>(g_frames));
     const std::string note = card_note(file);

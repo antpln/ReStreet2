@@ -663,8 +663,8 @@ struct StateRefused : std::runtime_error {
 void identity_field(state::Stream &s, std::string &text) {
     const std::uint32_t n = s.count(text.size());
     if (n > kIdentityMax) throw std::runtime_error("damaged identity in the state file");
-    if (s.loading()) text.resize(n);
-    s.bytes(text.data(), n);
+    if (!s.saving()) text.resize(n);
+    s.field(text.data(), n);
 }
 
 void identity_state(state::Stream &s) {
@@ -677,6 +677,7 @@ void identity_state(state::Stream &s) {
     if (s.saving()) return;
     const StateIdentity &running = state_identity();
     if (const std::string why = state_identity_refusal(id, running); !why.empty()) throw StateRefused(why);
+    if (s.checking()) return;
     if (!id.engine.empty() && !running.engine.empty() && id.engine != running.engine)
         std::fprintf(stderr, "[state] note: the state was made with engine %s, this is %s (the state version is the same)\n", id.engine.c_str(),
                      running.engine.c_str());
@@ -737,20 +738,45 @@ void path1_vblank_hand_on() {
     gif::deliver_path1_before(g_path1_fences[0]);
 }
 
+constexpr std::uint64_t kMul = 0x9E3779B97F4A7C15ull;
+
+std::uint64_t mix(std::uint64_t h, std::uint64_t v) {
+    h = (h ^ v) * kMul;
+    return h ^ (h >> 29);
+}
+
+// four independent lanes (a multiply each) so that a slice of memory costs a fraction of a millisecond
+std::uint64_t hash_bytes(const void *data, std::size_t bytes) {
+    const std::uint8_t *p = static_cast<const std::uint8_t *>(data);
+    std::uint64_t h[4] = {1, 2, 3, 4};
+    std::size_t i = 0;
+    for (; i + 32 <= bytes; i += 32) {
+        std::uint64_t w[4];
+        std::memcpy(w, p + i, 32);
+        for (int k = 0; k < 4; ++k) {
+            h[k] = (h[k] ^ w[k]) * kMul;
+            h[k] ^= h[k] >> 31;
+        }
+    }
+    std::uint64_t r = bytes;
+    for (; i < bytes; ++i) r = mix(r, p[i]);
+    return mix(mix(mix(mix(r, h[0]), h[1]), h[2]), h[3]);
+}
+
 std::uint32_t g_write_version = 0;  // write_states_as (tests)
 
 void machine_state(state::Stream &s) {
     char magic[8];
     std::memcpy(magic, kStateMagic, sizeof magic);
-    s.bytes(magic, sizeof magic);
+    s.field(magic, sizeof magic);
     // Up to 11 a state made without a multitap was written as 10, which engines that knew no 11 could read; every state is 12 now, since
     // 12 holds what it was made with (an older engine refuses it as from another version). The pads of players 3 and 4 are always in it.
     std::uint32_t version = !s.loading() && g_write_version ? g_write_version : kStateVersion;
-    s.pod(version);
+    s.field(&version, sizeof version);
     if (std::memcmp(magic, kStateMagic, sizeof magic) != 0) throw std::runtime_error("not a state file");
     // A state has no room for PATH1 SIGNAL, FINISH and LABEL writes not yet handed on (gif.hpp): a save hands them on first, before anything
     // is written, and a load forgets those of the run it leaves (after the vector thread below has finished its old work).
-    if (!s.loading()) gif::save_path1();
+    if (s.saving()) gif::save_path1();
     // Our version 4 differs from upstream's 4 (Cpu and thread layouts); 5 adds upstream's waiting HLE RPC replies; 6 adds the disc stream
     // of the IOP (sceCdSt*, where it is and whether it runs), so a state saved while a film or a music stream plays goes on streaming;
     // 7 adds the SIF RPC endpoints kept per server (guest servers, their order) and the IOP-to-EE request packet ring (SIF RPC rework, PR #27);
@@ -796,6 +822,158 @@ void machine_state(state::Stream &s) {
     s.tag("end");
 }
 
+// A format 12 reader stops at the original "end". Its quick key also checks the last eight bytes.
+// Between the two ends are "sum\0", four zero bytes, and a checksum covering everything up to it.
+constexpr char kEndTag[8] = {'e', 'n', 'd'};
+constexpr std::size_t kSealBytes = 24;
+
+void seal_state(std::vector<std::uint8_t> &out) {
+    if (g_write_version) return;
+    out.insert(out.end(), {'s', 'u', 'm', 0, 0, 0, 0, 0});
+    const std::uint64_t sum = hash_bytes(out.data(), out.size());
+    const auto *p = reinterpret_cast<const std::uint8_t *>(&sum);
+    out.insert(out.end(), p, p + sizeof sum);
+    out.insert(out.end(), kEndTag, kEndTag + 8);
+}
+
+// Two variable-length vectors are indexed as fixed-size RAM during load. Check them before the
+// corresponding device can use the bytes. Keep the device layout assumptions here, out of the generic stream.
+class MachineReader : public state::Reader {
+public:
+    using Reader::Reader;
+    void check_section(const char *name) override {
+        gs_ = !std::strcmp(name, "gs");
+        if (!std::strcmp(name, "spu2")) {
+            need(4);
+            std::uint32_t words;
+            std::memcpy(&words, current(), sizeof words);
+            if (words != (1u << 20)) throw std::runtime_error("invalid SPU2 RAM size in the state file");
+        }
+    }
+
+    void size(std::size_t &value) override {
+        if (!gs_) return Reader::size(value);
+        // gs::render_state writes the transfer carry length, base VRAM, scale, then the scaled VRAM vector.
+        std::uint64_t carried;
+        field(&carried, sizeof carried);
+        need(gs::kMemorySize + 8);
+        std::uint32_t scale, words;
+        std::memcpy(&scale, current() + gs::kMemorySize, 4);
+        std::memcpy(&words, current() + gs::kMemorySize + 4, 4);
+        if (carried > 3 || (words && (!scale || scale > 63 || words != (gs::kMemorySize / 4) * scale * scale)))
+            throw std::runtime_error("invalid graphics memory size in the state file");
+        if (loading()) value = static_cast<std::size_t>(carried);
+    }
+
+private:
+    bool gs_ = false;
+};
+
+// refused: made with another game integration or other mods. After refused and kept the machine is as it was before the load; after lost
+// it is part of each, and the game must not go on.
+enum class StateLoad { loaded, refused, kept, lost };
+
+// Validate before entering the loading paths. Those paths also reset host-side queues that a snapshot does not contain.
+// In particular an unrecognised or torn trailer must not silently downgrade a sealed file to an old one.
+// undo: the machine runs, so it is copied first and put back when the load fails half way all the same. A run that starts from a state has
+// nothing worth going back to, and ends when the load fails.
+StateLoad load_running(const std::uint8_t *data, std::size_t size, std::string &why, bool undo = true) {
+    state::Writer before;
+    why.clear();
+    try {
+        if (!data || size < 12 || std::memcmp(data, kStateMagic, 8)) throw std::runtime_error("not a state file");
+        std::uint32_t version;
+        std::memcpy(&version, data + 8, 4);
+        if (version < 4 || version > kStateVersion) throw std::runtime_error("state file from another version");
+        if (size < 12 + 8 + kRamSize || std::memcmp(data + size - 8, kEndTag, 8))
+            throw std::runtime_error("damaged state file: its end is missing");
+        if (version == 12 && !std::memcmp(data + size - kSealBytes, "sum", 4)) {
+            std::uint64_t sum;
+            std::memcpy(&sum, data + size - 16, 8);
+            if (hash_bytes(data, size - 16) != sum) throw std::runtime_error("damaged state file: its checksum does not match");
+            size -= kSealBytes;
+        }
+        // Earlier GS layouts reset the FINISH count even on a non-loading pass. Use rollback alone for those.
+        if (version >= 9) {
+            MachineReader check(data, size, true);
+            machine_state(check);
+            if (check.remaining()) throw std::runtime_error("damaged state file: unexpected data after the end");
+        }
+    } catch (const StateRefused &e) {
+        why = e.what();
+        return StateLoad::refused;
+    } catch (const std::exception &e) {
+        why = e.what();
+        return StateLoad::kept;
+    }
+#ifdef __EMSCRIPTEN__
+    undo = false;  // a page has no memory to spare for the copy
+#endif
+    if (undo) try {
+        before.out.reserve(48u << 20);
+        machine_state(before);
+    } catch (const std::exception &) {  // inside an interrupt handler of the game: there is nothing to go back to, the load still works
+        before.out.clear();
+    }
+    try {
+        MachineReader r(data, size);
+        machine_state(r);
+        if (r.remaining()) throw std::runtime_error("damaged state file: unexpected data after the end");
+        g_resumed = true;
+        return StateLoad::loaded;
+    } catch (const std::exception &e) {
+        why = e.what();
+    }
+    if (before.out.empty()) return StateLoad::lost;
+    try {
+        state::Reader back(before.out.data(), before.out.size());
+        machine_state(back);
+        return StateLoad::kept;
+    } catch (const std::exception &e) {
+        why += std::string("; cannot restore the previous machine: ") + e.what();
+        return StateLoad::lost;
+    }
+}
+
+bool read_state_file(const std::filesystem::path &path, std::vector<std::uint8_t> &data) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    const auto n = in.tellg();
+    if (n < 0 || static_cast<std::uint64_t>(n) > data.max_size()) return false;
+    try {
+        data.resize(static_cast<std::size_t>(n));
+    } catch (const std::bad_alloc &) {
+        return false;
+    }
+    in.seekg(0);
+    return !n || in.read(reinterpret_cast<char *>(data.data()), n);
+}
+
+StateLoad load_and_log(const std::uint8_t *data, std::size_t size, std::string &why, bool undo) {
+    const StateLoad result = load_running(data, size, why, undo);
+    if (result == StateLoad::loaded)
+        std::fprintf(stderr, "[state] loaded frame %llu\n", static_cast<unsigned long long>(g_frames));
+    else
+        std::fprintf(stderr, "[state] not loaded: %s\n", why.c_str());
+    return result;
+}
+
+bool load_file(const std::string &path, bool *refused, bool *lost, bool undo) {
+    if (refused) *refused = false;
+    if (lost) *lost = false;
+    std::vector<std::uint8_t> data;
+    if (!read_state_file(os::path(path), data)) {
+        std::fprintf(stderr, "[state] cannot read %s\n", path.c_str());
+        return false;
+    }
+    std::string why;
+    const StateLoad result = load_and_log(data.data(), data.size(), why, undo);
+    if (refused) *refused = result == StateLoad::refused;
+    if (lost) *lost = result == StateLoad::lost;
+    if (result != StateLoad::loaded) return false;
+    quick::card_note(os::path(path));
+    return true;
+}
+
 }
 
 void write_states_as(std::uint32_t version) { g_write_version = version >= 10 && version < kStateVersion ? version : 0; }
@@ -804,6 +982,7 @@ bool save_state(const std::string &path) {
     try {
         state::Writer w;
         machine_state(w);
+        seal_state(w.out);
         // temp file + rename: a crash, a kill or a full disk during the write keeps the state that was there before
         std::string why;
         if (!os::replace_file(path, w.out.data(), w.out.size(), &why)) throw std::runtime_error(why);
@@ -816,37 +995,16 @@ bool save_state(const std::string &path) {
 }
 
 bool load_state(const std::uint8_t *data, std::size_t size, std::string *why, bool *refused) {
-    if (refused) *refused = false;
-    try {
-        state::Reader r(data, size);
-        machine_state(r);
-        g_resumed = true;
-        std::fprintf(stderr, "[state] loaded frame %llu\n", static_cast<unsigned long long>(g_frames));
-        return true;
-    } catch (const StateRefused &e) {
-        std::fprintf(stderr, "[state] not loaded: %s\n", e.what());
-        if (why) *why = e.what();
-        if (refused) *refused = true;
-        return false;
-    } catch (const std::exception &e) {
-        std::fprintf(stderr, "[state] cannot load: %s\n", e.what());
-        if (why) *why = e.what();
-        return false;
-    }
+    std::string detail;
+    const StateLoad result = load_and_log(data, size, detail, false);
+    if (why) *why = detail;
+    if (refused) *refused = result == StateLoad::refused;
+    return result == StateLoad::loaded;
 }
 
-bool load_state(const std::string &path, bool *refused) {
-    if (refused) *refused = false;
-    std::ifstream in(os::path(path), std::ios::binary);
-    if (!in) {
-        std::fprintf(stderr, "[state] cannot open %s\n", path.c_str());
-        return false;
-    }
-    const std::vector<std::uint8_t> data{std::istreambuf_iterator<char>(in), {}};
-    if (!load_state(data.data(), data.size(), nullptr, refused)) return false;
-    quick::card_note(os::path(path));  // a state made by a quick key has a copy of its memory card beside it; says so if the card differs
-    return true;
-}
+bool load_state(const std::string &path, bool *refused) { return load_file(path, refused, nullptr, false); }
+
+bool swap_state(const std::string &path, bool *lost) { return load_file(path, nullptr, lost, true); }
 
 #ifndef __EMSCRIPTEN__
 #include "quick_keys.inc"
@@ -1127,12 +1285,13 @@ int run() {
             // Request fields stay immutable until completion; never serialize
             // from the browser thread while the emulated CPUs are running.
             const bool loading = operation == 2;
-            const bool success = loading ? load_state(g_state_path) : save_state(g_state_path);
+            bool lost = false;
+            const bool success = loading ? swap_state(g_state_path, &lost) : save_state(g_state_path);
             const auto complete = g_state_complete;
             g_state_operation.store(0, std::memory_order_release);
             if (complete) complete(loading, success);
-            // A malformed state may have partially replaced machine memory.
-            if (loading && !success) fail("Quick load failed. Reload the player to continue safely.");
+            // A malformed state may have partially replaced machine memory; one that was refused or undone has not.
+            if (lost) fail("Quick load failed. Reload the player to continue safely.");
             if (g_halted) break;
         }
         if (g_state_request) {

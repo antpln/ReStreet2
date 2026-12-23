@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,49 @@ void sample(const char *path) {
     std::vector<std::uint8_t> bad = file;
     bad.back() ^= 1;
     check(!parse(bad, chunks, why) && why.find("CRC") != std::string::npos, "a damaged file is refused: " + why);
+}
+
+// Files cut at every byte and with every kind of flipped bit are refused; blocks that end without their padding (another writer's), whose
+// checksum is right, are read to their end and no further.
+void damaged_files() {
+    const Keys k = keys("mod pack.a 1.0\nplayer 616 pack.a player:ADA\n");
+    std::vector<Chunk> chunks = build({row(1, 10), row(616, 90)}, 2, k, {}, true), got;
+    chunks.push_back(Chunk{"XTRA", 3, {1, 2, 3}});
+    const std::vector<std::uint8_t> file = serialize(chunks);
+    std::string why;
+    check(parse(file, got, why) && got == chunks, "damage: the whole file parses: " + why);
+    for (std::size_t n = 0; n < file.size(); ++n) {
+        const std::vector<std::uint8_t> cut(file.begin(), file.begin() + static_cast<std::ptrdiff_t>(n));
+        why.clear();
+        check(!parse(cut, got, why) && !why.empty() && got.empty(), "damage: cut after " + std::to_string(n) + " bytes: refused");
+    }
+    for (std::size_t bit = 0; bit < file.size() * 8; ++bit) {
+        std::vector<std::uint8_t> flipped = file;
+        flipped[bit / 8] ^= static_cast<std::uint8_t>(1u << bit % 8);
+        why.clear();
+        check(!parse(flipped, got, why) && !why.empty(), "damage: bit " + std::to_string(bit) + " flipped: refused");
+    }
+    // the same inside a file whose checksum is right: every block cut and flipped, then paired
+    std::mt19937 random(20261223u);
+    const Row loaded[] = {row(1, 10), row(616, 90)};
+    std::vector<Row> out;
+    for (std::size_t c = 0; c < chunks.size(); ++c)
+        for (std::size_t n = 0; n <= chunks[c].payload.size(); ++n) {
+            std::vector<Chunk> odd = chunks;
+            odd[c].payload.resize(n);
+            odd[c].payload.shrink_to_fit();
+            rebuild(odd, k, loaded, 2, {}, out);
+            build({row(1, 10)}, 1, k, odd, true);
+            check(parse(serialize(odd), got, why) && got == odd, "damage: a short block is kept as it is");
+            odd = chunks;
+            odd[c].payload[random() % odd[c].payload.size()] ^= static_cast<std::uint8_t>(1u << random() % 8);
+            rebuild(odd, k, loaded, 2, {}, out);
+            check(out.size() <= kTable, "damage: never more than the table");
+        }
+    // "a" and "b" without the padding after the second: 7 bytes, where the next item would begin at 8
+    std::vector<Chunk> unpadded = {chunks[0], Chunk{"MOD ", 1, {1, 0, 'a', 0, 1, 0, 'b'}}};
+    unpadded[1].payload.shrink_to_fit();
+    check(rebuild(unpadded, k, loaded, 2, {}, out) == Paired::yes, "damage: a block without its last padding");
 }
 
 void crc() {
@@ -252,6 +296,45 @@ void failed_write_is_tried_again() {
     fs::remove_all(dir);
 }
 
+// The card and its extension are two files. A run killed after it wrote the first leaves the second waiting beside it, and the next run
+// that loads that save uses it. One left by a run that was killed before it wrote the card belongs to no save there is, and is not used.
+void killed_between_the_card_and_its_extension() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "ps2saveexttest-killed";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const std::string card = (dir / "card.ps2").string(), file = path_for(card);
+    const std::uint32_t before[] = {1, 1, 10, 10, 10, 10, 10}, after[] = {1, 1, 20, 20, 20, 20, 20}, boot[] = {1, 1, 5, 5, 5, 5, 5};
+    std::vector<std::uint32_t> out(kTable * 7);
+    reset_run();
+    use_card(card);
+    ps2_saveext_players_saved(before, 1, 1);
+    card_will_be_written(card);
+    check(fs::exists(next_for(file)) && !fs::exists(file), "killed: the extension waits while the card is written");
+    card_written(card);
+    check(!fs::exists(next_for(file)) && fs::exists(file), "killed: it is in its place after the card, nothing is left");
+    ps2_saveext_players_saved(after, 1, 1);
+    card_will_be_written(card);
+    // killed here. The card write may have happened or not: the game loads one save or the other.
+    reset_run();
+    use_card(card);
+    check(ps2_saveext_players_loaded(before, 1, boot, 1, out.data(), nullptr) == 1 && out[2] == 10, "killed before the card: the old save has its extension");
+    check(fs::exists(next_for(file)), "killed before the card: the waiting one is not taken");
+    reset_run();
+    use_card(card);
+    check(ps2_saveext_players_loaded(after, 1, boot, 1, out.data(), nullptr) == 1 && out[2] == 20, "killed after the card: the new save finds the waiting one");
+    check(!fs::exists(next_for(file)), "killed after the card: it was put in its place");
+    reset_run();
+    use_card(card);
+    check(ps2_saveext_players_loaded(after, 1, boot, 1, out.data(), nullptr) == 1, "killed after the card: the run after that loads it as usual");
+    // the waiting one is damaged: as if there were none
+    std::ofstream(next_for(file), std::ios::binary) << "RSX1 cut";
+    check(ps2_saveext_players_loaded(before, 1, boot, 1, out.data(), nullptr) == 0, "killed: a damaged waiting one is not used");
+    use_card("");
+    reset_run();
+    fs::remove_all(dir);
+}
+
 // A run that began from a quick save never loads the card; its first save still keeps the blocks of mods that are off.
 void quick_save_run_keeps_mods_that_are_off() {
     namespace fs = std::filesystem;
@@ -330,6 +413,8 @@ int main(int argc, char **argv) {
     quick_save_run_keeps_mods_that_are_off();
     failed_write_is_tried_again();
     crash_copy();
+    damaged_files();
+    killed_between_the_card_and_its_extension();
     std::printf("save extension: %d of %d checks passed, %d failed\n", checks - failed, checks, failed);
     return failed ? 1 : 0;
 }

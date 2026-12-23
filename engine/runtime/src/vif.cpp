@@ -911,7 +911,7 @@ void flush(int unit) { flush_vu(unit); }
 namespace ps2::vif {
 
 void state(ps2::state::Stream &s) {
-    if (!s.loading()) flush_vu(1);
+    if (s.saving()) flush_vu(1);
     s.tag("vif");
     for (Unit *u : {&g_units[0], &g_units[1], &g_vu_side}) {
         s.pod(u->stat);
