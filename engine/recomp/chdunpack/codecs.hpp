@@ -24,8 +24,14 @@ size_t lzma_raw(const uint8_t *in, size_t n, uint8_t *out, size_t cap);
 size_t zstd_decode(const uint8_t *in, size_t n, uint8_t *out, size_t cap);
 
 // FLAC frames (RFC 9639) without the file header: 16-bit stereo; writes `samples` samples per channel as interleaved 16-bit values
-// in the byte order asked for. Returns the bytes written (samples * 4).
-size_t flac_decode(const uint8_t *in, size_t n, size_t samples, bool big_endian, uint8_t *out, size_t cap);
+// in the byte order asked for. Returns the bytes written (samples * 4); `used`, when given, gets the length of the frames read.
+size_t flac_decode(const uint8_t *in, size_t n, size_t samples, bool big_endian, uint8_t *out, size_t cap, size_t *used = nullptr);
+
+// The checksum CHD keeps of every hunk and of the hunk map: CRC-16 with polynomial 0x1021. Start with 0xFFFF.
+uint16_t crc16(uint16_t crc, const uint8_t *data, size_t n);
+
+// Writes the P and Q parity of a raw CD sector (2352 bytes, ECMA-130 annex A), which the CD codecs leave out.
+void cd_ecc(uint8_t *sector);
 
 // CHD's own Huffman code (map and the "huff" codec): canonical codes, most significant bit first.
 class BitsMsb {
