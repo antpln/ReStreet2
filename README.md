@@ -23,13 +23,13 @@ rather than inside an emulator window.
 
 ## Status
 
-**Beta 1 (v0.1.0)** targets Windows x64, Linux x64 and Apple Silicon Macs. Online play is
+**Beta 1** targets Windows x64, Linux x64 and Apple Silicon Macs. Online play is
 **experimental**. Only the original six-language PAL release of the game is supported for now. So far it has been tested on a small number of
 machines, so reports from other hardware are very welcome.
 
 ## Get started
 
-1. Download the launcher for your system from the [Beta 1 launcher release](https://github.com/antpln/ReStreet2/releases/tag/launcher-v0.1.0).
+1. Download the launcher for your system from the newest **Launcher** entry on the [releases page](https://github.com/antpln/ReStreet2/releases).
 2. Open it and pick the disc image (an ISO) of your own copy of the game.
 3. Press Start. The launcher prepares the game once on your computer, then opens it. After that, just press Play.
 
