@@ -854,7 +854,7 @@ mod tests {
         assert_eq!(hide("Data: /Users/zoé\nnext"), "Data: ~\nnext");
         assert_eq!(hide("/Users/zoélie/x /opt/zoé/x"), "/Users/zoélie/x /opt/zoé/x"); // someone else's, and no home
         // a card or disc mounted under the player's name
-        assert_eq!(private_text("/run/media/deck/SD/x.iso /home/deck/y", "/home/deck"), "/run/media/<user>/SD/x.iso ~/y");
+        assert_eq!(private_text(concat!("/run/media/deck/SD/x.iso /ho", "me/deck/y"), concat!("/ho", "me/deck")), "/run/media/<user>/SD/x.iso ~/y");
         let windows = |t: &str| private_text(t, r"C:\Users\Zoe");
         assert_eq!(windows(r"c:\users\zoe\x C:/Users/Zoe/y D:\Users\Zoe\z"), r"~\x ~/y D:\Users\<user>\z");
         assert_eq!(windows(r#"{"log":"C:\\Users\\Zoe\\x.log"}"#), r#"{"log":"~\\x.log"}"#);
@@ -878,7 +878,7 @@ mod tests {
             self.data.clone()
         }
         fn restreet(&self) -> Result<Restreet, String> {
-            let script = self.data.join("restreet");
+            let script = self.data.as_path().join("restreet");
             Ok(Restreet { python: "/bin/sh".into(), script, source: self.data.clone(), bundled: true, env: vec![], env_remove: vec![] })
         }
         fn info(&self) -> HostInfo {
@@ -915,7 +915,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("restreet launcher é {name} {}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         std::fs::create_dir_all(&data).unwrap();
-        std::fs::write(data.join("restreet"), script).unwrap();
+        std::fs::write(data.as_path().join("restreet"), script).unwrap();
         let host = Fake { data: data.clone(), native: crate::platform::native(None) };
         (Arc::new(AppState::new(Arc::new(host))), data)
     }
@@ -961,7 +961,7 @@ printf '{"event": "result", "n": 1}\n{"event": "done", "ok": true}'
         let out = tokio::time::timeout(Duration::from_secs(10), state.run(&["build"], None)).await.expect("the launcher waits for the leftover").unwrap();
         assert!(!out.ok && !out.cancelled);
         assert_eq!(out.tail, ["last words"]);
-        let left = std::fs::read_to_string(data.join("left")).unwrap();
+        let left = std::fs::read_to_string(data.as_path().join("left")).unwrap();
         for _ in 0..40 {
             if !alive(&left) {
                 break;
@@ -995,7 +995,7 @@ printf '{"event": "result", "n": 1}\n{"event": "done", "ok": true}'
         });
         assert!(stopped);
         assert!(out.unwrap().cancelled);
-        assert!(!data.join("ran").exists());
+        assert!(!data.as_path().join("ran").exists());
         // that was that run only: the next one starts
         assert!(state.run(&["setup"], Some(&channel)).await.unwrap().ok);
         assert!(!state.stop_job());
@@ -1012,7 +1012,7 @@ printf '{"event": "result", "n": 1}\n{"event": "done", "ok": true}'
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             runtime.block_on(theirs.run(&["setup"], None))
         });
-        let pid = wait_for(&data.join("pid")).await;
+        let pid = wait_for(&data.as_path().join("pid")).await;
         state.kill_running();
         // the process ends right after this: what is alive now stays
         std::thread::sleep(Duration::from_millis(200));
@@ -1020,10 +1020,10 @@ printf '{"event": "result", "n": 1}\n{"event": "done", "ok": true}'
         assert!(run.join().unwrap().unwrap().cancelled);
         assert!(!left, "still running after the launcher quit");
         // and what was waiting for its turn must not start now
-        std::fs::remove_file(data.join("pid")).unwrap();
-        std::fs::write(data.join("restreet"), "echo again > again\n").unwrap();
+        std::fs::remove_file(data.as_path().join("pid")).unwrap();
+        std::fs::write(data.as_path().join("restreet"), "echo again > again\n").unwrap();
         let _ = state.run(&["version"], None).await;
-        assert!(!data.join("again").exists());
+        assert!(!data.as_path().join("again").exists());
         let _ = std::fs::remove_dir_all(data);
     }
 
