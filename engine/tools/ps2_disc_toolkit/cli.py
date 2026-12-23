@@ -23,9 +23,9 @@ import time
 
 if __package__ in (None, ''):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from ps2_disc_toolkit.bundler import bundle_game_targets
+    from ps2_disc_toolkit.bundler import bundle_game_targets, read_manifest
     from ps2_disc_toolkit.containers import open_container, SECTOR_SIZE
-    from ps2_disc_toolkit.iso9660 import IsoFileSystem, FileEntry, is_inside_directory, parse_system_cnf
+    from ps2_disc_toolkit.iso9660 import IsoFileSystem, FileEntry, output_file, is_safe_iso_name, parse_system_cnf
     from ps2_disc_toolkit.profiles import (
         load_profile,
         match_profile,
@@ -33,9 +33,9 @@ if __package__ in (None, ''):
         scan_non_zero_runs,
     )
 else:
-    from .bundler import bundle_game_targets
+    from .bundler import bundle_game_targets, read_manifest
     from .containers import open_container, SECTOR_SIZE
-    from .iso9660 import IsoFileSystem, FileEntry, is_inside_directory, parse_system_cnf
+    from .iso9660 import IsoFileSystem, FileEntry, output_file, is_safe_iso_name, parse_system_cnf
     from .profiles import (
         load_profile,
         match_profile,
@@ -119,9 +119,18 @@ def extract_disc(image_path, out_dir, profile_arg='auto', raw_threshold_mb=None,
         )
 
         os.makedirs(out_dir, exist_ok=True)
-        meta_path = os.path.join(out_dir, 'disc_meta.bin')
-        manifest_path = os.path.join(out_dir, 'disc_manifest.tsv')
-        info_path = os.path.join(out_dir, 'disc_info.json')
+
+        def reusable(entry, dest):
+            if not skip_existing or not os.path.isfile(dest) or os.path.getsize(dest) != entry.size:
+                return False
+            with open(dest, 'rb') as current:
+                for pos in range(0, entry.size, 2048 * SECTOR_SIZE):
+                    n = min(entry.size - pos, 2048 * SECTOR_SIZE)
+                    count = (n + SECTOR_SIZE - 1) // SECTOR_SIZE
+                    raw = dev.read_sectors(entry.sector + pos // SECTOR_SIZE, count)
+                    if len(raw) != count * SECTOR_SIZE or current.read(n) != raw[:n]:
+                        return False
+            return True
 
         gaps = collect_non_file_gaps(total_sectors, files, prof.custom_regions, known_zero=known_zero)
         non_zero_runs = scan_non_zero_runs(dev, gaps)
@@ -132,26 +141,31 @@ def extract_disc(image_path, out_dir, profile_arg='auto', raw_threshold_mb=None,
         meta_offset = 0
 
         # Extract custom profile-defined hidden LBA regions first
+        region_names = set()
+
+        def region_path(name):
+            if not is_safe_iso_name(name) or name.casefold() in region_names:
+                raise ValueError(f'Unsafe or duplicate region name: {name!r}')
+            region_names.add(name.casefold())
+            rel = f'unindexed/{name}'
+            return rel, output_file(out_dir, rel, dev)
+
         for reg in prof.custom_regions:
-            rel_path = f"unindexed/{reg.name}"
-            if not is_inside_directory(out_dir, rel_path):
-                sys.exit(f"Refusing to write outside {out_dir}: {rel_path!r}")
-            dest_path = os.path.join(out_dir, rel_path)
+            rel_path, dest_path = region_path(reg.name)
             entry = FileEntry(path=rel_path, layer=0, sector=reg.start_sector, size=reg.size_bytes)
-            if not (skip_existing and os.path.isfile(dest_path) and os.path.getsize(dest_path) == reg.size_bytes):
+            if not reusable(entry, dest_path):
                 fs.copy_file_to_disk(entry, dest_path)
             unindexed_entries.append((0, reg.start_sector, reg.size_bytes, f"__RAW__{reg.name}", rel_path))
 
         # Partition non-zero non-file runs into small metadata spans vs large unindexed hidden-LBA regions
-        with open(meta_path, 'wb') as meta_out:
+        with open(output_file(out_dir, 'disc_meta.bin', dev), 'wb') as meta_out:
             for run_start, run_count in non_zero_runs:
                 if run_count >= thresh_sectors:
                     size_bytes = run_count * SECTOR_SIZE
                     reg_name = f"region_{run_start}_{run_count}.bin"
-                    rel_path = f"unindexed/{reg_name}"
-                    dest_path = os.path.join(out_dir, rel_path)
+                    rel_path, dest_path = region_path(reg_name)
                     entry = FileEntry(path=rel_path, layer=0, sector=run_start, size=size_bytes)
-                    if not (skip_existing and os.path.isfile(dest_path) and os.path.getsize(dest_path) == size_bytes):
+                    if not reusable(entry, dest_path):
                         fs.copy_file_to_disk(entry, dest_path)
                     unindexed_entries.append((0, run_start, size_bytes, f"__UNINDEXED_{run_start}__", rel_path))
                 else:
@@ -159,11 +173,36 @@ def extract_disc(image_path, out_dir, profile_arg='auto', raw_threshold_mb=None,
                     rem = run_count
                     while rem > 0:
                         c = min(rem, 2048)
-                        meta_out.write(dev.read_sectors(s, c))
+                        raw = dev.read_sectors(s, c)
+                        if len(raw) != c * SECTOR_SIZE:
+                            raise IOError(f'Truncated disc reading metadata at sector {s}')
+                        meta_out.write(raw)
                         s += c
                         rem -= c
                     meta_spans.append((run_start, run_count, meta_offset))
                     meta_offset += run_count * SECTOR_SIZE
+
+            # FILE rows stop at EOF. Preserve nonzero bytes in the last sector
+            # as metadata so the sector can be reconstructed without enlarging the file.
+            tails = {}
+            for entry in files:
+                blocks, used = divmod(entry.size, SECTOR_SIZE)
+                if used:
+                    sector = entry.sector + blocks
+                    tails[sector] = max(tails.get(sector, 0), used)
+            for reg in prof.custom_regions:
+                blocks, used = divmod(reg.size_bytes, SECTOR_SIZE)
+                if used:
+                    sector = reg.start_sector + blocks
+                    tails[sector] = max(tails.get(sector, 0), used)
+            for sector, used in sorted(tails.items()):
+                raw = dev.read_sectors(sector, 1)
+                if len(raw) != SECTOR_SIZE:
+                    raise IOError(f'Truncated disc reading padding at sector {sector}')
+                if any(raw[used:]):
+                    meta_out.write(raw)
+                    meta_spans.append((sector, 1, meta_offset))
+                    meta_offset += SECTOR_SIZE
 
         log(
             f"[ps2-disc-toolkit] wrote {meta_offset / 1024:.1f} KiB of system/directory metadata "
@@ -182,7 +221,7 @@ def extract_disc(image_path, out_dir, profile_arg='auto', raw_threshold_mb=None,
             if progress:
                 progress(copied, total)
 
-        with open(manifest_path, 'w', encoding='utf-8', newline='\n') as mf:
+        with open(output_file(out_dir, 'disc_manifest.tsv', dev), 'w', encoding='utf-8', newline='\n') as mf:
             mf.write('# ps2-disc-manifest v1\n')
             mf.write(f'# container={dev.format_name} disc_id={syscnf.disc_id} boot_elf={syscnf.boot_elf} profile={prof.name}\n')
             mf.write(f'TOTAL_SECTORS\t{total_sectors}\tLAYER1_START\t{layer1_start}\n')
@@ -193,10 +232,8 @@ def extract_disc(image_path, out_dir, profile_arg='auto', raw_threshold_mb=None,
 
             for idx, entry in enumerate(files, 1):
                 local_rel = f"layer{entry.layer}/{entry.path}"
-                if not is_inside_directory(out_dir, local_rel):
-                    sys.exit(f"Refusing to write outside {out_dir}: {local_rel!r}")
-                dest_path = os.path.join(out_dir, local_rel)
-                if skip_existing and os.path.isfile(dest_path) and os.path.getsize(dest_path) == entry.size:
+                dest_path = output_file(out_dir, local_rel, dev)
+                if reusable(entry, dest_path):
                     reused_count += 1
                     advance(entry.size)
                 else:
@@ -222,7 +259,7 @@ def extract_disc(image_path, out_dir, profile_arg='auto', raw_threshold_mb=None,
             'iso_files': len(files),
             'unindexed_regions': len(unindexed_entries),
         }
-        with open(info_path, 'w', encoding='utf-8', newline='\n') as jf:
+        with open(output_file(out_dir, 'disc_info.json', dev), 'w', encoding='utf-8', newline='\n') as jf:
             json.dump(disc_info, jf, indent=2)
             jf.write('\n')
 
@@ -231,75 +268,50 @@ def extract_disc(image_path, out_dir, profile_arg='auto', raw_threshold_mb=None,
 
 def verify_disc(image_path, out_dir):
     with open_container(image_path) as dev:
-        manifest_path = os.path.join(out_dir, 'disc_manifest.tsv')
+        total, _, meta, files = read_manifest(out_dir)
+        if total != dev.total_sectors:
+            sys.exit(f"[verify] total_sectors mismatch: manifest={total} vs container={dev.total_sectors}")
         meta_path = os.path.join(out_dir, 'disc_meta.bin')
+        spans = [(sec, count * SECTOR_SIZE, meta_path, off) for sec, count, off in meta]
+        for _, sec, size, _, local in files:
+            path = os.path.join(out_dir, local)
+            if not os.path.isfile(path) or os.path.getsize(path) != size:
+                raise ValueError(f"[verify] missing or wrong size: {path}")
+            if size:
+                spans.append((sec, size, path, 0))
 
-        spans = []
-        total_sectors = 0
-        layer1_start = 0
-        file_sectors = []
+        # Check each span and all implicit zero gaps in bounded chunks.
+        def compare(sec, length, fp=None):
+            while length:
+                n = min(length, 2048 * SECTOR_SIZE)
+                count = (n + SECTOR_SIZE - 1) // SECTOR_SIZE
+                raw = dev.read_sectors(sec, count)
+                expected = fp.read(n) if fp else bytes(n)
+                if len(raw) != count * SECTOR_SIZE or len(expected) != n or raw[:n] != expected:
+                    sys.exit(f"[verify] MISMATCH in {count} sector(s) starting at {sec}")
+                length -= n
+                sec += count
 
-        with open(manifest_path, 'r', encoding='utf-8') as mf:
-            for line in mf:
-                line = line.strip()
-                if not line or line.startswith('#'):
-                    continue
-                parts = line.split('\t')
-                if parts[0] == 'TOTAL_SECTORS':
-                    total_sectors = int(parts[1])
-                    if len(parts) >= 4:
-                        layer1_start = int(parts[3])
-                elif parts[0] == 'META':
-                    sec, cnt, off = int(parts[1]), int(parts[2]), int(parts[3])
-                    spans.append((sec * SECTOR_SIZE, cnt * SECTOR_SIZE, meta_path, off))
-                elif parts[0] == 'FILE':
-                    sec, size, local_rel = int(parts[2]), int(parts[3]), parts[5]
-                    if size > 0:
-                        spans.append((sec * SECTOR_SIZE, size, os.path.join(out_dir, local_rel), 0))
-                        file_sectors.append(sec)
-                        last_s = sec + (size - 1) // SECTOR_SIZE
-                        if last_s != sec:
-                            file_sectors.append(last_s)
-        spans.sort(key=lambda x: x[0])
+        cursor = 0
+        for sec, size, path, offset in sorted(spans):
+            if cursor < sec * SECTOR_SIZE:
+                if cursor % SECTOR_SIZE:
+                    block, tail = divmod(cursor, SECTOR_SIZE)
+                    if any(dev.read_sectors(block, 1)[tail:]):
+                        sys.exit(f"[verify] MISMATCH in padding at sector {block}")
+                    cursor += SECTOR_SIZE - tail
+                compare(cursor // SECTOR_SIZE, sec * SECTOR_SIZE - cursor)
+            with open(path, 'rb') as fp:
+                fp.seek(offset)
+                compare(sec, size, fp)
+            cursor = max(cursor, sec * SECTOR_SIZE + size)
+        if cursor < total * SECTOR_SIZE:
+            block, tail = divmod(cursor, SECTOR_SIZE)
+            if tail and any(dev.read_sectors(block, 1)[tail:]):
+                sys.exit(f"[verify] MISMATCH in padding at sector {block}")
+            compare(block + bool(tail), (total - block - bool(tail)) * SECTOR_SIZE)
 
-        if total_sectors != dev.total_sectors:
-            sys.exit(f"[verify] total_sectors mismatch: manifest={total_sectors} vs container={dev.total_sectors}")
-
-        def read_virtual(sector, count):
-            req_start = sector * SECTOR_SIZE
-            req_end = req_start + count * SECTOR_SIZE
-            buf = bytearray(count * SECTOR_SIZE)
-            for d_off, length, fpath, f_off in spans:
-                if d_off + length <= req_start:
-                    continue
-                if d_off >= req_end:
-                    break
-                ov_s = max(req_start, d_off)
-                ov_e = min(req_end, d_off + length)
-                if ov_e > ov_s:
-                    with open(fpath, 'rb') as fp:
-                        fp.seek(f_off + (ov_s - d_off))
-                        buf[ov_s - req_start:ov_e - req_start] = fp.read(ov_e - ov_s)
-            return bytes(buf)
-
-        test_sectors = {0, 16, total_sectors - 1}
-        if layer1_start > 0:
-            test_sectors.update({layer1_start, layer1_start + 16})
-        if total_sectors > (1 << 21):
-            test_sectors.update({(1 << 21) - 1, 1 << 21, (1 << 21) + 1})
-        # Sample up to 16 file boundary sectors across the disc
-        if file_sectors:
-            step = max(1, len(file_sectors) // 16)
-            test_sectors.update(file_sectors[::step][:16])
-
-        sorted_test = sorted(s for s in test_sectors if 0 <= s < total_sectors)
-        for s in sorted_test:
-            orig_bytes = dev.read_sectors(s, 1)
-            virt_bytes = read_virtual(s, 1)
-            if orig_bytes != virt_bytes:
-                sys.exit(f"[verify] MISMATCH at sector {s}!")
-
-        print(f"[verify] SUCCESS: all {len(sorted_test)} sampled sectors match {dev.format_name} container 100% bit-for-bit.")
+        print(f"[verify] SUCCESS: all {total} sectors match {dev.format_name} container 100% bit-for-bit.")
 
 
 def detect_extracted_boot_elf(data_dir):
@@ -334,7 +346,7 @@ def detect_extracted_boot_elf(data_dir):
     return None
 
 
-def main(argv=None):
+def _main(argv=None):
     parser = argparse.ArgumentParser(
         prog='ps2-disc-toolkit',
         description='Independent, multi-format PS2 Disc Extraction & Virtual Disc Packaging Toolkit.',
@@ -351,7 +363,7 @@ def main(argv=None):
     p_ext.add_argument('out_dir', help='Destination virtual disc folder')
     p_ext.add_argument('--profile', default='auto', help='Profile name or JSON path (default: auto)')
     p_ext.add_argument('--raw-threshold-mb', type=float, default=None, help='Override threshold (MiB) for unindexed LBA region extraction')
-    p_ext.add_argument('--skip-existing', action='store_true', help='Skip files already extracted with matching size')
+    p_ext.add_argument('--skip-existing', action='store_true', help='Skip files already extracted with matching content')
 
     p_ver = sub.add_parser('verify', help='Verify extracted Virtual Disc folder against original disc image')
     p_ver.add_argument('iso', help='Path to original disc image (.iso, .bin, .cue, .cso, .chd)')
@@ -397,6 +409,13 @@ def main(argv=None):
             vu1_live_dir=args.vu1_live,
             game_id=args.game_id,
         )
+
+
+def main(argv=None):
+    try:
+        _main(argv)
+    except (ValueError, OSError, RuntimeError) as exc:
+        sys.exit(f'[ps2-disc-toolkit] {exc}')
 
 
 if __name__ == '__main__':
