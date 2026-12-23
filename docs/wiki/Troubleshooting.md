@@ -38,6 +38,8 @@ Open an issue at https://github.com/antpln/ReStreet2/issues with:
 - If you only have the launcher: **Copy diagnostics**, pasted into the issue.
 - What you did, what you saw, which hardware.
 
-The report has no game files, saves, save card or pictures. Your home folder, user and computer names, internet addresses, lobby codes, e-mail addresses and tokens are replaced. Nothing is sent: look through the zip, then attach it yourself. The names of your mods and of files you opened can still be in it.
+Status may hash the extracted game executable. Game files, saves, the save card and pictures are never included in the zip. The report checks mods without using the play layer and leaves the data folder unchanged unless you save the zip there.
+
+Your home folder, user and computer names, internet addresses, lobby codes, e-mail addresses and tokens are replaced. The names of your mods and files you opened can still appear. Nothing is sent automatically. Look through the zip before attaching it to your issue.
 
 Do not attach disc images, extracted textures, save states, or screenshots of extracted art ([LEGAL.md](https://github.com/antpln/ReStreet2/blob/main/LEGAL.md)). Ordinary screenshots of play are fine.

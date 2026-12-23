@@ -1,8 +1,8 @@
 """./restreet report: one zip a player can attach to a GitHub issue.
 
 What goes in is a list of names in this file, never a folder: a few facts restreet computes (version, doctor, status, lock export,
-mods) and the ends of two kinds of log. Nothing of the game, the card, the saves, F9's problem reports or pictures is ever opened.
-Every text passes through Redactor before it is written. Nothing is sent anywhere.
+mods) and the ends of two kinds of log. Status may hash the extracted executable. Game files, the card, saves, F9's problem
+reports and pictures are never included. Every text passes through Redactor before it is written. Nothing is sent anywhere.
 
 A report is wanted most when something is broken, so each part is made alone: one that fails is written down as failed, with why,
 and the others still go in.
@@ -41,15 +41,27 @@ MOD_FIELDS = ("folder", "name", "version", "ok", "errors", "warnings", "compatib
 NOT_INSIDE = "game files, the save card, quick saves, F9 problem reports, pictures, settings files"
 
 
+def use_unmigrated_data():
+    """Before importing paths on macOS, point at the old install if paths.data_home would move it."""
+    home = Path.home()
+    old, new = home / ".local/share/restreet", home / "Library/Application Support/ReStreet"
+    key = "RESTREET_DATA" if os.environ.get("RESTREET_DATA") else "RESTREET_HOME"
+    chosen = os.environ.get(key)
+    if chosen and Path(chosen).expanduser() != new: return
+    if old.is_dir() and not old.is_symlink() and (not new.exists() or {p.name for p in new.iterdir()} <= {"logs", "launcher.json", "launcher.json.new"}):
+        os.environ[key] = str(old)
+
+
 # --- what must not leave this computer ---
 
 IMPERSONAL = {"localhost", "root", "user", "restreet", "linux", "ubuntu", "debian", "fedora", "windows", "darwin", "macos", "mac"}
 HEX = "0-9A-Fa-f"
 SECRET_KEY = r"(?:token|secret|passwo?r?d|passwd|api[_-]?key|access[_-]?key|private[_-]?key|RESTREET_LOBBY|PS2_NET_ADDRESS)"
-VALUE = r"""(?:\\*"[^"]*"|\\*'[^']*'|\\*["']?[^\s"',;&}]+)"""
+VALUE = r"""(?:\[lobby code\]|\\*"[^"]*"|\\*'[^']*'|\\*["']?[^\s"',;&}]+)"""
 CODE = "0-9A-TV-Za-tv-z"  # a lobby code's letters as decode reads them (no U)
 
-SPACED_CODE = re.compile(rf"(?<![\w-])(?=([{CODE}]{{4}} ?[{CODE}]{{4}} ?[{CODE}]{{4}})(?![\w-]))")
+# decode ignores spaces and dashes anywhere. Look ahead so a preceding word cannot consume the start of a code.
+LOBBY_CODE = re.compile(rf"(?<!\w)(?=([{CODE}](?:[ -]*[{CODE}]){{11}})(?!\w))")
 
 
 def _spelled(text: str) -> str:
@@ -168,10 +180,14 @@ class Redactor:
         return text
 
     def text(self, text: str) -> str:
+        # Launcher logs join arguments with spaces. Check whole codes before --join or a name can consume one group.
+        pieces, end = [], 0
+        for m in LOBBY_CODE.finditer(text):
+            if restreet_lobby.decode(m[1]):
+                if m.start() >= end: pieces.extend((text[end:m.start()], "[lobby code]"))
+                end = m.end(1)
+        if pieces: text = "".join(pieces) + text[end:]
         for pattern, by in self.rules: text = pattern.sub(by, text)
-        # a code typed without dashes looks like words, so its check byte decides; from each word on ("code 7Q4M K2XA 9B0C")
-        for m in SPACED_CODE.finditer(text):
-            if restreet_lobby.decode(m[1]): text = text.replace(m[1], "[lobby code]")
         return text
 
     def value(self, value):
@@ -250,7 +266,7 @@ class Report:
         lines += ["", "In this report:"]
         lines += [f"  {p['name']}: {p['state']}" + (f" ({p['why']})" if p["why"] else "") for p in self.parts]
         if self.traces: lines.append("  failures.txt: written (where the failed parts stopped)")
-        return lines + ["", f"Not in it: {NOT_INSIDE}.",
+        return lines + ["", "Status may hash the extracted executable.", f"Never included: {NOT_INSIDE}.",
                         "Your home folder, user and computer names, addresses, lobby codes, e-mail addresses and tokens were replaced.",
                         "Look through the files before you share them, and say in the issue what you did, what you saw and on which hardware."]
 
@@ -277,10 +293,16 @@ def write_zip(at: Path, files: dict[str, str], now: datetime.datetime):
     fd, tmp = tempfile.mkstemp(prefix=".restreet-report-", dir=at.parent)
     try:
         with os.fdopen(fd, "wb") as f: f.write(data.getvalue())
-        os.replace(tmp, at)
-    except BaseException:
-        with contextlib.suppress(OSError): os.unlink(tmp)
-        raise
+        try: os.link(tmp, at)  # atomically fails if another writer claimed the name during collection
+        except FileExistsError: raise
+        except OSError:  # a disk without hard links (exFAT, some network folders): "x" refuses an existing file too
+            with open(at, "xb") as f:
+                try: f.write(data.getvalue())
+                except BaseException:
+                    f.close(); at.unlink(missing_ok=True)
+                    raise
+    finally:
+        os.unlink(tmp)
 
 
 def make(name: str | None, ask: dict, logs: Path, redact: Redactor, now=None) -> dict:

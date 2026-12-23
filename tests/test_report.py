@@ -58,6 +58,16 @@ class Redaction(unittest.TestCase):
             self.gone(text, "pal.example")
         self.assertEqual(redactor().text("make-play-test 2026-12-23"), "make-play-test 2026-12-23")
 
+    def test_whole_lobby_code_before_argument_redaction(self):
+        plain = CODE.replace("-", "")
+        for code in (CODE, plain, CODE.replace("-", " "), CODE.lower().replace("0", "o").replace("1", "l"),
+                     CODE.replace("-", "  ").replace("1", "I"), plain[:2] + " -" + plain[2:7] + " " + plain[7:]):
+            with self.subTest(code=code):
+                self.assertEqual(restreet_lobby.decode(code), ("203.0.113.77", 7000))
+                self.assertEqual(redactor().text(f"code {code} next"), "code [lobby code] next")
+                for flag in ("--join ", "--join="):
+                    self.assertEqual(redactor().text(f"play {flag}{code} --other"), f"play {flag}[address] --other")
+
     def test_mail_and_tokens(self):
         self.gone("ann.s+x@mail.example.com wrote", "ann.s", "example", by="[e-mail]")
         for text in ("https://bob:pw12345@git.example/x", "https://pw12345@git.example/x", "RESTREET_LOBBY=5123:pw12345", 'token="pw12345 x"', "token='pw12345",
@@ -125,12 +135,31 @@ class Zip(unittest.TestCase):
         (self.logs / "last-play.log").write_text("x " * 1995 + "/Users/annsmith/secret-place\n")
         self.assertNotIn("anns", self.make()[1]["logs/last-play.log"])
 
+    def test_destination_claimed_during_collection(self):
+        at = self.tmp / "r.zip"
+        def competing_writer():
+            at.write_bytes(b"other writer")
+            return {}
+        with self.assertRaises(FileExistsError): self.make(status=competing_writer)
+        self.assertEqual(at.read_bytes(), b"other writer")
+        self.assertEqual(set(self.tmp.iterdir()), {at, self.logs})
+
+    def test_a_disk_without_hard_links(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(report.os, "link", side_effect=PermissionError("not supported")):
+            at = Path(tmp) / "r.zip"
+            report.write_zip(at, {"summary.txt": "x"}, NOW)
+            with zipfile.ZipFile(at) as z: self.assertEqual(len(z.namelist()), 1)
+            before = at.read_bytes()
+            with self.assertRaises(FileExistsError): report.write_zip(at, {"summary.txt": "y"}, NOW)
+            self.assertEqual(at.read_bytes(), before)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["r.zip"])
+
     def test_never_replaces_a_file_and_is_whole_or_absent(self):
         card = self.tmp / "card.zip"; card.write_bytes(b"card")
         with self.assertRaisesRegex(ValueError, "exists already"): self.make("card.zip")
         self.assertEqual(card.read_bytes(), b"card")
         with self.assertRaisesRegex(ValueError, "no such folder"): self.make("none/r.zip")
-        with mock.patch.object(report.os, "replace", side_effect=OSError("disk full")), self.assertRaises(OSError): self.make()
+        with mock.patch.object(report.os, "link", side_effect=OSError("disk full")), self.assertRaises(OSError): self.make()
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["card.zip", "logs"])
         self.assertEqual(Path(self.make("mine")[0]["file"]).name, "mine.zip")
         r, _ = self.make(".")
@@ -161,6 +190,53 @@ class Command(unittest.TestCase):
         self.assertIn("Ready to play: no", files["summary.txt"])
         self.assertFalse(self.data.exists(), "a report makes no data folder")
 
+    def snapshot(self):
+        return {p: (p.read_bytes(), p.stat().st_mtime_ns) if p.is_file() else None for p in self.data.rglob("*")}
+
+    def test_stale_cache_and_existing_layer(self):
+        for rel, text in (("mods/example/mod.json", '{"name":"example"}'), ("cache/pack-hashes.json", '{"removed": {}}'),
+                          ("layers/play/disc_manifest.tsv", "PLANTED invalid layer"),
+                          ("third_party/zig/zig", ""), ("third_party/sdl2/include/SDL2/SDL_config.h", "old header")):
+            path = self.data / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        self.env["RESTREET_TOOLCHAIN"] = "own"
+        before = self.snapshot()
+        out = self.data / "report.zip"
+        _, files = self.result(out)
+        after = self.snapshot()
+        del after[out]
+        self.assertEqual(after, before)
+        self.assertIn("status.json", files)
+        self.assertEqual(len(json.loads(files["restreet.lock.json"])["mods"]["example"]["sha256"]), 64)
+        self.assertIs(json.loads(files["mods.json"])["checked_with_disc"], False)
+        self.assertNotIn("PLANTED", "".join(files.values()))
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS data migration")
+    def test_report_does_not_move_legacy_data(self):
+        old = self.home / ".local/share/restreet"
+        old.mkdir(parents=True)
+        (old / "card.ps2").write_bytes(b"old card")
+        new = self.home / "Library/Application Support/ReStreet"
+        self.env["RESTREET_DATA"] = str(new)
+        self.result("r.zip")
+        self.assertFalse(new.exists())
+        self.assertEqual((old / "card.ps2").read_bytes(), b"old card")
+
+    def test_status_hashes_executable_without_including_it(self):
+        elf = next(iter(json.loads((ROOT / "game/discs.json").read_text()).values()))["elf"]
+        translator = "eerecomp.exe" if sys.platform == "win32" else "eerecomp"
+        for rel in ("disc/disc_manifest.tsv", f"disc/layer0/{elf}", f"build/tools/{translator}"):
+            path = self.data / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"PLANTED game content")
+        before = self.snapshot()
+        _, files = self.result("r.zip")
+        self.assertEqual(self.snapshot(), before)
+        self.assertRegex(json.loads(files["status.json"])["fingerprints"]["translation"], r"^[0-9a-f]{64}$")
+        self.assertNotIn("PLANTED", "".join(files.values()))
+        self.assertIn("Never included: game files", files["summary.txt"])
+
     def test_planted_secrets(self):
         mods = self.data / "mods"
         for name, meta in (("good", '{"name": "Good", "version": "1.0"}'), ("bad", "{broken"), ("resting.off", '{"name": "R"}')):
@@ -172,8 +248,9 @@ class Command(unittest.TestCase):
             at = self.data / rel; at.parent.mkdir(parents=True, exist_ok=True); at.write_text("PLANTED")
         said = (f"{self.home}/Desktop {json.dumps(str(self.home))} zelda-quux@example.org {socket.gethostname()} 203.0.113.77 {CODE} planted-env-token\n"
                 "RESTREET_LOBBY=5000:planted-secret event=fifo bytes=504c414e544544\n[gpu] Apple M2 on Metal\n")
-        for name in ("last-play.log", "launcher-1700000000-play.log"): (self.data / "logs" / name).write_text(said)
-        before = {p: p.read_bytes() for p in self.data.rglob("*") if p.is_file()}
+        (self.data / "logs/last-play.log").write_text(said)
+        (self.data / "logs/launcher-1700000000-play.log").write_text(said + "play --join " + CODE.replace("-", " ") + "\n")
+        before = self.snapshot()
         r, files = self.result(self.tmp / "r.zip")
         everything = "\n".join([*files, *files.values()]).casefold()
         for secret in ("planted", "zelda", "example.org", "203.0.113", CODE, "504c41", socket.gethostname()):
@@ -182,7 +259,8 @@ class Command(unittest.TestCase):
         got = json.loads(files["mods.json"])
         self.assertEqual(([m["folder"] for m in got["enabled"]], got["off"]), (["bad", "good"], ["resting.off"]))
         self.assertIn("bad", files["summary.txt"].split("Mod errors:")[1].splitlines()[0])
-        self.assertEqual({p: p.read_bytes() for p in before}, before)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(files["logs/launcher-1700000000-play.log"].splitlines()[-1], "play --join [address]")
 
     def test_broken_data_folder(self):
         self.data.write_text("a file, not a folder")

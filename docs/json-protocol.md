@@ -189,7 +189,8 @@ whether FILE was made with this runtime version. A file that is not a lockfile: 
 
 `report [FILE]`: writes one zip for a bug report and sends nothing. FILE may be a folder; without it the zip is
 `restreet-report-<UTC time>.zip` in the current folder, and `.zip` is added to a name without it. A file that exists is never replaced
-(`failed`). It works without a data folder, a disc or a build, changes nothing the player has, and may run while the game does. `file` is the zip;
+(`failed`). It works without a data folder, a disc or a build, and may run while the game does.
+The only file it writes is the requested zip. It leaves the mod hash cache unchanged. `file` is the zip;
 `parts` lists what was asked for, in order: `state` is `written`, `missing` (this install has none, such as a log before the first game)
 or `failed`, and `why` says why not (null when written). A failed part does not fail the command: `ok` is false only when no zip was written.
 
@@ -199,10 +200,12 @@ or `failed`, and `why` says why not (null when written). A failed part does not 
 ```
 
 Parts: `summary.txt`; `version.json`, `doctor.json` and `status.json` (the results of these commands); `restreet.lock.json` (`lock export`);
-`mods.json` (the mods that are on with their errors, the folder names of the others); the ends of `logs/last-play.log` and of the
-launcher's newest five logs; `failures.txt` when a part failed. The list is in tools/report.py: no folder is copied, and the disc, card, saves,
-`reports/` and pictures are never read. In every text the home folder, user and computer names, IP and MAC addresses, lobby codes,
-e-mail addresses, tokens and long runs of bytes are replaced.
+`mods.json` (enabled mods with their errors and the folder names of disabled mods); the ends of `logs/last-play.log` and the
+launcher's newest five logs; `failures.txt` when a part failed.
+
+The report checks only the mod packs (`checked_with_disc` is false). Status may hash the extracted game executable.
+Game files, the disc image, card, saves, `reports/` and pictures are never included. In every text the home folder, user and
+computer names, IP and MAC addresses, lobby codes, e-mail addresses, tokens and long runs of bytes are replaced.
 
 ## The data folder
 

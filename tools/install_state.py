@@ -282,9 +282,9 @@ class Install:
                 add("rebuild_mod", f"mods/{key}", f"{key} {mod['version']}: its files changed")
         return ops
 
-    def status(self, toolchain: str | None = None) -> dict:
+    def status(self, toolchain: str | None = None, *, persist_hashes=True) -> dict:
         fp = self.fingerprints(toolchain)
-        mods = mod_states(self.data)
+        mods = mod_states(self.data, persist_hashes=persist_hashes)
         ops = self.operations(fp, mods)
         m = self.manifest()
         return {"installed": {"components": m.get("components"), "commit": m.get("commit"), "prepared_at": m.get("prepared_at")} if m else None,
@@ -381,7 +381,7 @@ class PackHashes:
             except OSError: pass
 
 
-def mod_states(data: Path) -> dict:
+def mod_states(data: Path, *, persist_hashes=True) -> dict:
     """Every mod of DATA/mods: {key: {folder, version, sha256, enabled}}; key is the folder's name without .off. Hashes are kept in
     DATA/cache/pack-hashes.json while no file's size or time changed (PackHashes)."""
     mods = data / "mods"
@@ -401,7 +401,7 @@ def mod_states(data: Path) -> dict:
         key = d.name[:-4] if off_folder else d.name
         from mod_releases import receipt
         out[key] = {"release": receipt(d), "folder": d.name, "version": meta.get("version"), "sha256": sha, "enabled": not off_folder and d.name not in off}
-    hashes.save(keep_others=False)  # every folder was asked about: the entries of removed mods go
+    if persist_hashes: hashes.save(keep_others=False)  # every folder was asked about: the entries of removed mods go
     return out
 
 
@@ -410,12 +410,12 @@ def read_lock(data: Path) -> dict | None:
     return lock if isinstance(lock, dict) and isinstance(lock.get("mods", {}), dict) else None
 
 
-def make_lock(root: Path, data: Path, sources: dict | None = None) -> dict:
+def make_lock(root: Path, data: Path, sources: dict | None = None, *, persist_hashes=True) -> dict:
     """The lockfile: this runtime and every mod with its version, source, content hash and state. sources: {key: where it came
     from} for mods just added; the others keep the source the last lockfile recorded, else "local"."""
     comps, old = versions.components(root), (read_lock(data) or {}).get("mods", {})
     mods = {}
-    for key, m in mod_states(data).items():
+    for key, m in mod_states(data, persist_hashes=persist_hashes).items():
         source = (sources or {}).get(key) or (old.get(key) or {}).get("source") or "local"
         mods[key] = {"version": m["version"], "source": source, "sha256": m["sha256"], "enabled": m["enabled"]}
         if release := m["release"]:

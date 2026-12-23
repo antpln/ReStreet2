@@ -21,7 +21,8 @@
   ./restreet repair              make again what status finds broken (build/, menu layers); never your card, saves or mods
   ./restreet lock export [FILE]  the exact runtime and mods of this install, to share (DATA/restreet.lock.json)
   ./restreet lock import FILE    turn mods on and off as FILE says; says which ones are missing or another version
-  ./restreet report [FILE]       one zip about this install to attach to a bug report; no game files or saves, nothing is sent
+  ./restreet report [FILE]       write a bug report zip locally. Status may hash the extracted executable.
+                                 Game files and saves are never included. Nothing is sent.
   ./restreet test                the tests that need no game
 
 --json (doctor, setup, build, mods, mod-add, mod-releases, mod-switch, check-disc, version, play, status, repair, lock, report): one JSON object per line on stdout, for the
@@ -41,6 +42,9 @@ if JSON or os.environ.get("RESTREET_DATA"):  # the source may be a read-only app
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "tools"))
+if sys.argv[1:2] == ["report"] and sys.platform == "darwin":
+    import report
+    report.use_unmigrated_data()
 import paths  # noqa: E402
 
 
@@ -443,7 +447,7 @@ def bench(args):
 def mods_json(prepare=True):
     """Every mod folder with its on/off state and what is wrong with it. Off: a folder ending in .off, or turned off in the game's
     Mods page (DATA/mods.list, which play writes). The check uses the game's files when setup is done, otherwise only the packs.
-    prepare=False: the menu layer it reads is used as it is, not made again."""
+    prepare=False: check only the packs, even if a play layer exists."""
     import restreet_mods
     folder = paths.HOME / "mods"
     off, listing = set(), paths.HOME / "mods.list"
@@ -457,7 +461,8 @@ def mods_json(prepare=True):
         with contextlib.redirect_stdout(sys.stderr):  # its progress lines are not ours
             base = restreet_play.ensure_layer("play", paths.DISC, paths.HOME)
     import data_layout
-    r = restreet_mods.check(folder, base if (base / "disc_manifest.tsv").is_file() else None, skip=off, record=data_layout.recorded_ids(paths.HOME)) \
+    checked = prepare and (base / "disc_manifest.tsv").is_file()
+    r = restreet_mods.check(folder, base if checked else None, skip=off, record=data_layout.recorded_ids(paths.HOME)) \
         if active else {"packs": [], "errors": [], "warnings": [], "overlaps": []}
     mods, by_folder, rest = [], {}, {"errors": [], "warnings": []}
     for d in dirs:
@@ -474,7 +479,6 @@ def mods_json(prepare=True):
     from mod_releases import compatibility, receipt, target_info
     import install_state
     target = target_info(ROOT)
-    checked = (base / "disc_manifest.tsv").is_file()
     for m in mods:
         m["ok"] = not m["errors"]
         path = Path(m["path"])
@@ -488,7 +492,7 @@ def mods_json(prepare=True):
         m["compatibility_reason"] = reason
 
     return {"mods": mods, "errors": rest["errors"], "warnings": rest["warnings"], "overlaps": r.get("overlaps", []),
-            "checked_with_disc": (base / "disc_manifest.tsv").is_file()}
+            "checked_with_disc": checked}
 
 
 def mods_command():
@@ -688,9 +692,9 @@ def prepare_runtime():
     return build()
 
 
-def status_json():
+def status_json(*, persist_hashes=True):
     import install_state
-    return {**install_state.Install.here(ROOT).status(), "runtime": os.environ.get("RESTREET_RUNTIME_ID")}
+    return {**install_state.Install.here(ROOT).status(persist_hashes=persist_hashes), "runtime": os.environ.get("RESTREET_RUNTIME_ID")}
 
 
 def status_command():
@@ -784,8 +788,19 @@ def report_command(name=None):
 
     def lock():
         import install_state
-        return install_state.make_lock(ROOT, paths.HOME)
-    ask = {"version": version_json, "doctor": doctor_json, "status": status_json, "lock": lock,
+        return install_state.make_lock(ROOT, paths.HOME, persist_hashes=False)
+
+    def status():
+        # On Linux cmake_args normally updates an older SDL header while computing the toolchain fingerprint.
+        import toolchain
+        sync = toolchain.sync_sdl_config
+        try:
+            toolchain.sync_sdl_config = lambda: None
+            return status_json(persist_hashes=False)
+        finally:
+            toolchain.sync_sdl_config = sync
+
+    ask = {"version": version_json, "doctor": doctor_json, "status": status, "lock": lock,
            "mods": lambda: mods_json(prepare=False)}  # a report changes nothing, and may be made while the game runs
     try: r = report.make(name, ask, paths.LOGS, report.Redactor(folders=folders))
     except (OSError, ValueError) as e: raise Failure("failed", f"No report was written: {e}")
@@ -793,7 +808,7 @@ def report_command(name=None):
     if not JSON:
         print(f"Written: {r['file']}\nInside:")
         for p in r["parts"]: print(f"  {p['name']}" + ("" if p["state"] == "written" else f": {p['state']} ({p['why']})"))
-        print(f"Not inside: {report.NOT_INSIDE}.\nNothing was sent. Look through it, then attach it to an issue: https://github.com/antpln/ReStreet2/issues")
+        print(f"Never included: {report.NOT_INSIDE}.\nNothing was sent. Look through it, then attach it to an issue: https://github.com/antpln/ReStreet2/issues")
     return 0
 
 
