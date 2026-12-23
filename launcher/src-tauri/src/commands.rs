@@ -955,8 +955,10 @@ printf '{"event": "result", "n": 1}\n{"event": "done", "ok": true}'
         let out = tokio::time::timeout(Duration::from_secs(30), state.run(&["build"], None)).await.expect("stuck").unwrap();
         assert!(out.ok);
         assert_eq!(out.result, Some(json!({"n": 1})));
-        assert!(out.tail.iter().any(|l| l.starts_with("caf")));
-        assert_eq!(std::fs::read_to_string(out.log_path.unwrap()).unwrap().lines().filter(|l| l.contains("on std")).count(), 6000);
+        // the log and not the tail: lines still waiting on the other pipe may push it out of the tail
+        let log = std::fs::read_to_string(out.log_path.unwrap()).unwrap();
+        assert!(log.lines().any(|l| l.contains("caf\u{fffd}")));
+        assert_eq!(log.lines().filter(|l| l.contains("on std")).count(), 6000);
         let _ = std::fs::remove_dir_all(data);
     }
 
