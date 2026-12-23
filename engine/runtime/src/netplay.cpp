@@ -51,6 +51,8 @@ constexpr std::uint32_t kMagic = 0x4F325352;  // "RS2O" (protocol 3: delay chang
 constexpr int kMaxFrames = 30;                // per packet: 30 frames of 4 ports = 1080 bytes, under any path's MTU
 constexpr int kSendEveryMs = 4;    // at most this often
 constexpr int kKeepAliveMs = 16;  // at least this often
+constexpr int kMaxDelay = 30;     // frames: the longest delay from_env accepts, so also how far ahead a packet's frames can be
+constexpr std::size_t kMaxEarly = 64;  // inputs kept per client before the host's game asks for its first frame
 #if defined(MSG_DONTWAIT)
 constexpr int kDontWait = MSG_DONTWAIT;
 #else
@@ -156,7 +158,7 @@ bool Config::from_env(Config &c, std::string &why) {
     c.port = env_int("PS2_NET_PORT", 47652);
     c.delay = env_int("PS2_NET_DELAY", 3);
     c.adaptive = env_int("PS2_NET_ADAPTIVE", 1) != 0;
-    c.max_delay = std::clamp(env_int("PS2_NET_MAX_DELAY", c.max_delay), 1, 30);
+    c.max_delay = std::clamp(env_int("PS2_NET_MAX_DELAY", c.max_delay), 1, kMaxDelay);
     c.token = static_cast<std::uint32_t>(std::strtoul(std::getenv("PS2_NET_TOKEN") ? std::getenv("PS2_NET_TOKEN") : "0", nullptr, 10));
     if (const char *a = std::getenv("PS2_NET_ADDRESS")) c.address = a;
     c.timeout_ms = env_int("PS2_NET_TIMEOUT_MS", c.timeout_ms);
@@ -176,7 +178,7 @@ bool Config::from_env(Config &c, std::string &why) {
     std::string item;
     for (int port = 0; port < kPorts && std::getline(in, item, ','); ++port) c.owner[port] = item == "-" || item.empty() ? -1 : std::atoi(item.c_str());
     if (c.peers < 2 || c.peers > kMaxPeers || c.peer < 0 || c.peer >= c.peers || (c.host != (c.peer == 0))) { why = "PS2_NET_PEER / PS2_NET_PEERS do not fit"; return false; }
-    if (c.delay < 1 || c.delay > 30) { why = "PS2_NET_DELAY must be 1 to 30 frames"; return false; }
+    if (c.delay < 1 || c.delay > kMaxDelay) { why = "PS2_NET_DELAY must be 1 to 30 frames"; return false; }
     if (!c.host && c.address.empty()) { why = "PS2_NET_ADDRESS (the host) is missing"; return false; }
     for (int p = 0; p < c.peers; ++p)
         if (std::find(c.owner.begin(), c.owner.end(), p) == c.owner.end()) { why = "PS2_NET_OWNERS gives no port to player computer " + std::to_string(p + 1); return false; }
@@ -222,6 +224,7 @@ struct Session::Impl {
     struct Change { std::uint64_t from; int delay; };
     std::vector<Change> schedule;
     int base_delay = 0;
+    std::uint64_t base_from = 0;    // the newest change no longer kept: a late packet must not bring it, or an older one, back
     std::uint64_t last_target = 0;  // the last frame this computer gave its players' input for
     int delay_for(std::uint64_t t) const {
         int d = base_delay;
@@ -239,12 +242,14 @@ struct Session::Impl {
         return false;
     }
     void add_change(std::uint64_t from, int delay) {
+        if (from <= base_from) return;
         for (const Change &c : schedule)
             if (c.from == from) return;
         schedule.push_back({from, delay});
         std::sort(schedule.begin(), schedule.end(), [](const Change &a, const Change &b) { return a.from < b.from; });
         while (schedule.size() > 8) {
             base_delay = schedule.front().delay;
+            base_from = schedule.front().from;
             schedule.erase(schedule.begin());
         }
         ++st.delay_changes;
@@ -265,8 +270,7 @@ struct Session::Impl {
         int rtt = -1;
         // host: the client's pad states by frame, and what was confirmed
         std::map<std::uint64_t, std::vector<Pad>> inputs;
-        std::uint64_t input_base = 0;    // first frame the client ever sent
-        std::uint64_t input_ack = 0;     // all of [input_base, input_ack] are here
+        std::uint64_t input_ack = 0;     // every input up to this is here (0 until the host's game has started)
         std::uint64_t frames_ack = 0;    // the client has every frame up to this
         std::uint64_t digest_frame = 0, digest_value = 0;
         std::map<std::uint64_t, std::uint32_t> frames_sent_at;  // host: when each unconfirmed frame last went to this client
@@ -493,7 +497,46 @@ struct Session::Impl {
         fresh = bye_left > 0;  // goodbyes go out quickly
     }
 
-    // under m
+    std::uint64_t newest_frame() const { return frames.empty() ? 0 : frames.rbegin()->first; }
+
+    // host, under m: what the client may forget
+    void advance_input_ack(Peer &p) const {
+        while (p.inputs.count(p.input_ack + 1) || p.input_ack + 1 <= newest_frame()) ++p.input_ack;
+    }
+
+    // host, under m, once the first frame is known. Only then can it say which input is the first one: the first packet to arrive may
+    // start later (those before it were lost), and confirming from there would make the client forget inputs the host never got.
+    void start_inputs() {
+        for (int i = 1; i < cfg.peers; ++i) {
+            Peer &p = peers[i];
+            p.inputs.erase(p.inputs.begin(), p.inputs.lower_bound(first_frame + static_cast<std::uint64_t>(cfg.delay)));
+            p.inputs.erase(p.inputs.upper_bound(newest_frame() + kMaxDelay), p.inputs.end());
+            p.input_ack = newest_frame();
+            advance_input_ack(p);
+        }
+    }
+
+    // under m: a whole and possible packet of peer `p` came. Its time, round trip and address count only when it was sent after every
+    // packet before it: a late or repeated one would give a round trip of seconds, keep a dead session alive, or send the host's
+    // frames to an old address. Its clock cannot be ahead by more than the time without packets that ends a session.
+    void heard_from(int who, const sockaddr_storage &from, socklen_t from_len, std::uint32_t their_send, std::uint32_t echo, std::uint32_t hold) {
+        Peer &p = peers[who];
+        const std::uint32_t t = now_ms();
+        const std::uint32_t ahead = their_send - p.their_send;
+        if (!p.heard) std::fprintf(stderr, "[net] player computer %d is here\n", who + 1);
+        else if (static_cast<std::int32_t>(ahead) <= 0 || ahead > t - p.their_send_at + static_cast<std::uint32_t>(cfg.timeout_ms)) return;
+        if (cfg.host) {  // the client's address may change (NAT); the host's is given
+            std::memcpy(&p.addr, &from, from_len);
+            p.addr_len = from_len;
+            p.known = true;
+        }
+        p.heard = t;
+        p.their_send = their_send;
+        p.their_send_at = t;
+        if (echo && t - echo >= hold && t - echo - hold <= static_cast<std::uint32_t>(cfg.timeout_ms)) p.rtt = static_cast<int>(t - echo - hold);
+    }
+
+    // under m. A packet is read to its end and checked before anything of it is used: a broken one changes nothing.
     void receive(const std::uint8_t *data, std::size_t size, const sockaddr_storage &from, socklen_t from_len) {
         Reader r{data, data + size};
         if (r.u32() != kMagic || r.u32() != cfg.token) return;
@@ -503,67 +546,61 @@ struct Session::Impl {
         if (!r.ok || who >= cfg.peers || who == cfg.peer) return;
         if (cfg.host ? (type != kInput || who == 0) : (type != kFrames || who != 0)) return;
         Peer &p = peers[who];
-        if (cfg.host) {  // the client's address may change (NAT); the host's is given
-            std::memcpy(&p.addr, &from, from_len);
-            p.addr_len = from_len;
-            p.known = true;
-        }
-        const std::uint32_t t = now_ms();
-        if (!p.heard) std::fprintf(stderr, "[net] player computer %d is here\n", who + 1);
-        p.heard = t;
-        p.their_send = their_send;
-        p.their_send_at = t;
-        if (echo && t - echo >= hold) p.rtt = static_cast<int>(t - echo - hold);
         if (cfg.host) {
             const std::uint64_t ack = r.u32();
             const std::uint64_t first = r.u32();
-            const int count = r.u8(), seats = r.u8();
+            const std::size_t count = r.u8(), seats = r.u8();
             const std::uint64_t dframe = r.u32(), dvalue = r.u64();
-            if (!r.ok) return;
-            p.frames_ack = std::max(p.frames_ack, ack);
-            std::vector<Pad> previous(static_cast<std::size_t>(seats));
-            for (int i = 0; i < count; ++i) {
-                std::vector<Pad> v(static_cast<std::size_t>(seats));
-                for (std::size_t seat = 0; seat < v.size(); ++seat) v[seat] = r.pad_after(previous[seat]);
-                if (!r.ok) return;
-                const std::uint64_t f = first + static_cast<std::uint64_t>(i);
-                if (!p.input_base) {
-                    p.input_base = first;
-                    p.input_ack = first - 1;
+            if (!r.ok || (count && !first) || seats != static_cast<std::size_t>(std::count(cfg.owner.begin(), cfg.owner.end(), static_cast<int>(who)))) return;
+            std::vector<Pad> previous(seats);
+            std::vector<std::vector<Pad>> list(count, std::vector<Pad>(seats));
+            for (std::vector<Pad> &v : list)
+                for (std::size_t seat = 0; seat < seats; ++seat) v[seat] = r.pad_after(previous[seat]);
+            if (!r.ok || r.p != r.end) return;
+            // a client has no frame the host did not make, and gives input at most a delay after the frames it has
+            if (started && (ack > newest_frame() || dframe > newest_frame() || dframe % kDigestEvery || (count && first + count - 1 > newest_frame() + kMaxDelay))) return;
+            heard_from(who, from, from_len, their_send, echo, hold);
+            for (std::size_t i = 0; i < count; ++i)
+                if (first + i > newest_frame() && (started || p.inputs.size() < kMaxEarly)) p.inputs.emplace(first + i, std::move(list[i]));
+            if (started) {  // before, the numbers cannot be checked; the client repeats them in every packet
+                p.frames_ack = std::max(p.frames_ack, ack);
+                advance_input_ack(p);
+                if (dframe > p.digest_frame) {
+                    p.digest_frame = dframe;
+                    p.digest_value = dvalue;
                 }
-                if (f > p.input_ack && (frames.empty() || f > frames.rbegin()->first)) p.inputs.emplace(f, std::move(v));
+                check_digests();
+                merge();
             }
-            while (p.input_base && (p.inputs.count(p.input_ack + 1) || (!frames.empty() && p.input_ack + 1 <= frames.rbegin()->first))) ++p.input_ack;
-            if (dframe && dframe > p.digest_frame) {
-                p.digest_frame = dframe;
-                p.digest_value = dvalue;
-            }
-            check_digests();
-            merge();
             if (flags & kBye) end("player computer " + std::to_string(who + 1) + " left");
         } else {
             const std::uint64_t input_ack = r.u32();
             const std::uint64_t first = r.u32();
-            const int count = r.u8();
+            const std::size_t count = r.u8();
             const std::uint64_t desync = r.u32();
-            const int nchanges = r.u8();
-            std::vector<Change> changes;
-            for (int k = 0; k < nchanges; ++k) {
-                const std::uint64_t from = r.u32();
-                const int delay = r.u8();
-                changes.push_back({from, delay});
+            std::vector<Change> changes(r.u8());
+            for (Change &c : changes) {
+                c.from = r.u32();
+                c.delay = r.u8();
             }
-            if (!r.ok) return;
-            for (const Change &c : changes) add_change(c.from, c.delay);
-            sent.erase(sent.begin(), sent.upper_bound(input_ack));
             Frame previous{};
-            for (int i = 0; i < count; ++i) {
-                Frame f;
+            std::vector<Frame> list(count);
+            for (Frame &f : list)
                 for (int port = 0; port < kPorts; ++port) f[port] = r.pad_after(previous[port]);
-                if (!r.ok) return;
-                if (first + static_cast<std::uint64_t>(i) > frames_have) frames.emplace(first + static_cast<std::uint64_t>(i), f);
+            if (!r.ok || r.p != r.end || (count && !first)) return;
+            // the host makes frames up to this computer's last input, and those a longer delay leaves without input
+            const std::uint64_t limit = std::max(last_target, frames_have) + kMaxDelay;
+            if (started && (input_ack > limit || (count && first + count - 1 > limit))) return;
+            for (const Change &c : changes)
+                if (c.delay < 1 || c.delay > kMaxDelay || (started && c.from > limit)) return;
+            heard_from(who, from, from_len, their_send, echo, hold);
+            if (started) {  // before, the host can only have the neutral frames, which this computer makes itself
+                for (const Change &c : changes) add_change(c.from, c.delay);
+                sent.erase(sent.begin(), sent.upper_bound(input_ack));
+                for (std::size_t i = 0; i < count; ++i)
+                    if (first + i > frames_have) frames.emplace(first + i, list[i]);
+                while (frames.count(frames_have + 1)) ++frames_have;
             }
-            while (frames.count(frames_have + 1)) ++frames_have;
             if (flags & kDesync) end("the computers no longer play the same match (from frame " + std::to_string(desync) + ")");
             if (flags & kBye) end("the host left");
             cv.notify_all();
@@ -602,8 +639,8 @@ struct Session::Impl {
                     u_long pending = 0;
                     if (ioctlsocket(sock, FIONREAD, &pending) != 0 || !pending) { if (n) break; }
 #endif
-                    const auto got = recvfrom(sock, reinterpret_cast<char *>(buffer.data()), static_cast<int>(buffer.size()), n ? kDontWait : 0, reinterpret_cast<sockaddr *>(&from), &len);
-                    if (got <= 0) break;
+                    const auto got = recvfrom(sock, reinterpret_cast<char *>(buffer.data()), static_cast<int>(buffer.size()), kDontWait, reinterpret_cast<sockaddr *>(&from), &len);
+                    if (got < 0) break;  // also when select() announced a packet the system then dropped (a wrong checksum)
                     receive(buffer.data(), static_cast<std::size_t>(got), from, len);
                 }
             }
@@ -741,7 +778,9 @@ Wait Session::exchange(std::uint64_t frame, const std::vector<Pad> &local, Frame
         if (!s.cfg.host) {  // the neutral frames need no host
             for (std::uint64_t f = frame; f < frame + static_cast<std::uint64_t>(s.cfg.delay); ++f) s.frames[f] = s.neutral_frame();
             s.frames_have = frame + static_cast<std::uint64_t>(s.cfg.delay) - 1;
-            while (s.frames.count(s.frames_have + 1)) ++s.frames_have;
+        } else {
+            s.merge();  // the first frames need no input
+            s.start_inputs();
         }
     }
     std::vector<Pad> mine(s.mine.size());
@@ -749,7 +788,7 @@ Wait Session::exchange(std::uint64_t frame, const std::vector<Pad> &local, Frame
         if (i < local.size()) mine[i] = local[i];
         mine[i].connected = true;
     }
-    if (s.cfg.host) s.merge();  // the first frames need no input
+    if (s.cfg.host) s.merge();
     s.wait_frame = frame;
     ++s.st.frames;
     for (;;) {

@@ -81,6 +81,10 @@ every run (`docs/how-it-works.md`; recordings replay with all checkpoints equal)
    A packet goes out when a frame's pads are new (about 60 a second), carries them and the few frames still on their way, so the next
    packet covers a lost one; a frame unconfirmed for a round trip is sent again. A pad that did not change is one byte, so two players
    send about 50 to 130 kbit/s each way.
+   Packets carry the session's number, which changes at every start; the host sends to the address a player's newest packet came from,
+   so a router that changes it does not end the match. A packet is read to its end and checked before any of it is used: a cut or
+   impossible one (frames nobody can have made yet, another number of players) changes nothing, and an old one that comes again only
+   repeats frames already known. The number is sent in clear: it keeps strangers out, not someone who can read the players' traffic.
 3. **Checks**. Each computer chains a digest of a slice of memory, the CPU registers and the emulated time every frame (the same as
    recordings); every 60 frames clients send theirs and the host compares.
 
@@ -90,6 +94,8 @@ Rewinding and replaying frames (rollback) would hide the delay but costs 8-11 ms
 
 - `ninja ps2netplaytest && ./ps2netplaytest` (in the build folder): host and clients in one process on 127.0.0.1, 600 frames with 2, 3 and 4
   computers, one with two players, late, reordered and lost packets (up to 20 %); a different digest stops both; a computer that leaves ends it.
+  `--packets` (6 s, also part of the whole test): a relay puts broken and repeated packets, also from another address, between the real
+  ones, and the match must hold the same presses; the first packets of a client are lost; a client is gone but its old packets still come.
 - `python3 -m unittest tests.test_online_meeting`: the meeting with two and three computers, refusals, card and clock.
 - In the game (2026-12-04): a host and a client on one machine, headless, played 9400 frames from boot to a paused match, with the
   host's player starting the match and the client's player pausing it. Every one of 12 pictures was the same on both computers and the
