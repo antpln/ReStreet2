@@ -52,7 +52,7 @@ impl AppState {
     }
 
     fn runner(&self) -> Runner<'_> {
-        Runner { host: self.host.as_ref(), ring: &self.ring, jobs: &self.jobs, last_log: &self.last_log }
+        Runner { host: &self.host, ring: &self.ring, jobs: &self.jobs, last_log: &self.last_log }
     }
 
     /// The `restreet` to run: the active runtime (runtime.rs), else the bundled copy.
@@ -211,11 +211,12 @@ const DIAGNOSTIC_LINE: usize = 2000;
 
 /// A line of output as the issue shows it: `log` events as the text they carry, other events as JSON without the \u escapes that
 /// Python writes (they would hide an accented name from `private_text`), and only the start of a huge one.
-fn diagnostic_line(line: String) -> String {
+fn diagnostic_line(line: String, home: &str) -> String {
     let line = match protocol::parse_line(&line) {
         Some(protocol::Event::Log { text, .. }) => text,
         _ => serde_json::from_str::<Value>(&line).map(|v| v.to_string()).unwrap_or(line),
     };
+    let line = private_text(&line, home); // before the cut, which could leave half a name
     match line.char_indices().nth(DIAGNOSTIC_LINE) {
         Some((end, _)) => format!("{}... ({} bytes)", &line[..end], line.len()),
         None => line,
@@ -684,11 +685,12 @@ pub async fn copy_diagnostics(app: AppHandle, state: State<'_, AppState>) -> Res
         None => t += "  (not listed yet)\n",
     }
     t += "Last log lines:\n";
+    let home = home();
     for line in state.ring.lock().unwrap().tail(200) {
-        t += &diagnostic_line(line);
+        t += &diagnostic_line(line, &home);
         t.push('\n');
     }
-    let t = private_text(&t, &home());
+    let t = private_text(&t, &home);
     app.clipboard().write_text(t.clone()).map_err(|e| e.to_string())?;
     Ok(t)
 }
@@ -860,9 +862,14 @@ mod tests {
         assert_eq!(windows(r#"{"log":"C:\\Users\\Zoe\\x.log"}"#), r#"{"log":"~\\x.log"}"#);
         assert_eq!(private_text("/x", "/"), "/x"); // no home folder of its own: nothing to hide
         // Python's --json writes é as an escape; results are shown as the JSON they came as
-        let line = diagnostic_line(r#"{"event":"result","log":"/Users/zo\u00e9/x.log"}"#.into());
+        let line = diagnostic_line(r#"{"event":"result","log":"/Users/zo\u00e9/x.log"}"#.into(), "/Users/zoé");
         assert!(hide(&line).contains(r#""log":"~/x.log""#), "{line}");
-        assert!(diagnostic_line("é".repeat(100_000)).len() < 10_000);
+        assert!(diagnostic_line("é".repeat(100_000), "/Users/zoé").len() < 10_000);
+        // wherever a long line is cut, no part of the name is left
+        for before in DIAGNOSTIC_LINE - 12..DIAGNOSTIC_LINE {
+            let line = diagnostic_line(format!("{}/Users/alice/x {}", " ".repeat(before), "y".repeat(100)), "/Users/alice");
+            assert!(!private_text(&line, "/Users/alice").contains("Users"), "cut after {before}");
+        }
     }
 
     /// `restreet` played by a shell script, in a data folder with a space and an accent in its name.
@@ -970,6 +977,30 @@ printf '{"event": "result", "n": 1}\n{"event": "done", "ok": true}'
         }
         assert!(!alive(&left), "still running");
         let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_next_run_starts_after_the_last_leftover_ended() {
+        // it ignores SIGTERM, and holds the pipes or writes somewhere else
+        for (name, output) in [("stubborn", ""), ("stubborn elsewhere", "> /dev/null 2>&1")] {
+            let script = format!("(trap '' TERM; while :; do sleep 0.1; done) {output} &\necho $! > left\nkill -9 $$\n");
+            let (state, data) = fake(name, &script);
+            let out = tokio::time::timeout(Duration::from_secs(15), state.run(&["build"], None)).await.expect("stuck").unwrap();
+            assert!(!out.ok);
+            let left = std::fs::read_to_string(data.as_path().join("left")).unwrap();
+            assert!(!alive(&left), "{name}: still running when the next run may start");
+            let _ = std::fs::remove_dir_all(data);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn endless_output_does_not_hide_the_end() {
+        let (state, data) = fake("flood", "yes &\nkill -9 $$\n");
+        let out = tokio::time::timeout(Duration::from_secs(12), state.run(&["build"], None)).await;
+        let _ = std::fs::remove_dir_all(data);
+        assert!(!out.expect("the end of the command was never seen").unwrap().ok);
     }
 
     #[cfg(unix)]

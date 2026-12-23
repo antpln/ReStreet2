@@ -318,7 +318,7 @@ fn prune_logs(dir: &Path) {
     }
 }
 
-async fn pump<R: AsyncRead + Unpin>(reader: R, is_err: bool, tx: mpsc::UnboundedSender<(bool, String)>) {
+async fn pump<R: AsyncRead + Unpin>(reader: R, is_err: bool, tx: mpsc::Sender<(bool, String)>) {
     let mut reader = BufReader::new(reader);
     let mut buf = Vec::new();
     loop {
@@ -327,7 +327,7 @@ async fn pump<R: AsyncRead + Unpin>(reader: R, is_err: bool, tx: mpsc::Unbounded
             Ok(0) | Err(_) => break,
             Ok(_) => {
                 let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
-                if tx.send((is_err, line)).is_err() {
+                if tx.send((is_err, line)).await.is_err() {
                     break;
                 }
             }
@@ -337,7 +337,7 @@ async fn pump<R: AsyncRead + Unpin>(reader: R, is_err: bool, tx: mpsc::Unbounded
 
 /// Shared pieces a run needs from the app state.
 pub struct Runner<'a> {
-    pub host: &'a dyn Host,
+    pub host: &'a Arc<dyn Host>,
     pub ring: &'a Mutex<LogRing>,
     pub jobs: &'a Mutex<Jobs>,
     pub last_log: &'a Mutex<Option<PathBuf>>,
@@ -402,7 +402,8 @@ impl Runner<'_> {
             (child, pid)
         };
 
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        // bounded: a child that writes faster than its lines are handled waits, instead of filling the memory
+        let (tx, mut rx) = mpsc::channel(256);
         if let Some(out) = child.stdout.take() {
             tokio::spawn(pump(out, false, tx.clone()));
         }
@@ -414,29 +415,28 @@ impl Runner<'_> {
         let mut done: Option<bool> = None;
         let mut tail: VecDeque<String> = VecDeque::with_capacity(TAIL);
         let mut ended = None;
+        let mut leftover = false;
         let mut deadline = tokio::time::Instant::now();
         loop {
             // The output normally ends with the command. When the command dies alone (killed, out of memory), what it started
             // may live on and hold the pipes: waiting for that would block every later run. A game on screen is waited for.
             let game_on = cmd_name == "play" && game_open.load(Ordering::SeqCst);
             let (is_err, line) = tokio::select! {
-                biased;
-                line = rx.recv() => match line {
-                    Some(line) => line,
-                    None => break,
-                },
+                biased; // the end first: a leftover that never stops writing must not hide it
                 status = child.wait(), if ended.is_none() => {
                     ended = Some(status);
                     deadline = tokio::time::Instant::now() + DRAIN;
                     continue;
                 }
-                _ = tokio::time::sleep_until(deadline), if ended.is_some() && !game_on => {
-                    // left running, it would write the same files as the next run
-                    if let Some(pid) = pid {
-                        self.host.kill_tree(pid);
-                    }
-                    break;
+                _ = tokio::time::sleep_until(deadline), if ended.is_some() && !game_on && !leftover => {
+                    leftover = true;
+                    rx.close(); // what was read until now still comes out, then None
+                    continue;
                 }
+                line = rx.recv() => match line {
+                    Some(line) => line,
+                    None => break,
+                },
             };
             if let Some(f) = log_file.as_mut() {
                 let _ = writeln!(f, "{}{line}", if is_err { "! " } else { "" });
@@ -487,6 +487,14 @@ impl Runner<'_> {
             Some(status) => status,
             None => child.wait().await,
         };
+        // What a command that was stopped or died leaves behind would write the same files as the next run, which starts when this
+        // returns: wait until it is gone. (Not on Windows: without its parent taskkill cannot find it, and the id may be reused.)
+        let died = !status.as_ref().is_ok_and(|s| s.success());
+        let game_on = cmd_name == "play" && game_open.load(Ordering::SeqCst);
+        if let Some(pid) = pid.filter(|_| cfg!(unix) && (leftover || cancelled.load(Ordering::SeqCst) || (died && !game_on))) {
+            let host = self.host.clone();
+            let _ = tokio::task::spawn_blocking(move || host.kill_tree_and_wait(pid)).await;
+        }
         self.jobs.lock().unwrap().current = None;
         let status = status.map_err(|e| e.to_string())?;
         if let Some(f) = log_file.as_mut() {

@@ -19,17 +19,18 @@ pub fn kill_tree(pid: u32) {
     });
 }
 
-/// The same without leaving a thread behind: back as soon as the group is gone, after three seconds at most.
+/// The same without leaving a thread behind: back as soon as the group is gone, after some four seconds at most.
 pub fn kill_tree_and_wait(pid: u32) {
     let group = format!("-{pid}");
-    let _ = run_quiet("kill", &["-TERM", "--", &group]);
-    for _ in 0..60 {
-        if run_quiet("kill", &["-0", "--", &group]).is_err() {
-            return;
+    for (signal, checks) in [("-TERM", 60), ("-KILL", 20)] {
+        let _ = run_quiet("kill", &[signal, "--", &group]);
+        for _ in 0..checks {
+            if run_quiet("kill", &["-0", "--", &group]).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
-        std::thread::sleep(Duration::from_millis(50));
     }
-    let _ = run_quiet("kill", &["-KILL", "--", &group]);
 }
 
 /// A program's trimmed stdout when it succeeds.
