@@ -270,14 +270,16 @@ def resolve_choices(data, gh, target, choices):
     return resolved
 
 
-def unpack(archive, directory):
+def unpack(archive, directory, *, local=False):
+    """The pack's folder in directory (made here). local: a ZIP of the player's own; it may hold the pack's repository, which is left
+    out, and a release's receipt."""
     try:
-        return unpack_checked(archive, directory)
+        return unpack_checked(archive, directory, local)
     except (zipfile.BadZipFile, RuntimeError, zlib.error, EOFError) as e:  # RuntimeError: encrypted, or a method Python lacks
         raise ValueError(f"the mod ZIP cannot be unpacked ({e}); choose another version, or ask the mod's author for an ordinary ZIP") from e
 
 
-def unpack_checked(archive, directory):
+def unpack_checked(archive, directory, local):
     from restreet_mods import safe_rel
     directory.mkdir()
     with zipfile.ZipFile(archive) as z:
@@ -288,8 +290,10 @@ def unpack_checked(archive, directory):
             name = member.filename.rstrip("/")
             if name.split("/")[0] == "__MACOSX":
                 continue  # the Finder's copy of file attributes, in every ZIP it makes
+            if local and ".git" in name.split("/"):
+                continue
             if (not safe_rel(name) or ":" in name or name.casefold() in names
-                    or any(p.casefold() in (RECEIPT, ".git") or p.endswith((" ", "."))
+                    or any(p.casefold() in ((".git",) if local else (RECEIPT, ".git")) or p.endswith((" ", "."))
                            or data_layout.reserved_name(p) for p in name.split("/"))
                     or stat.S_ISLNK(member.external_attr >> 16)):
                 raise ValueError(f"unsafe or duplicate mod archive entry {name!r}")
