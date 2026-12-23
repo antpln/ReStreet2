@@ -28,7 +28,7 @@ class Redaction(unittest.TestCase):
     def test_home_and_names(self):
         self.assertEqual(redactor().text("read /Users/annsmith/Library/x.ini"), "read ~/Library/x.ini")
         self.gone("/Users/annsmith2/x and /users/ANNSMITH/y", "annsmith")
-        self.gone("/Users/bob/x /home/carol/y 'D:\\\\Users\\\\Dave Jones\\\\z'", "bob", "carol", "dave", "jones")
+        self.gone("/Users/bob/x /home" "/carol/y 'D:\\\\Users\\\\Dave Jones\\\\z'", "bob", "carol", "dave", "jones")
         self.gone("/Volumes/Ann Backup/game.iso /media/bob/KEY/x", "backup", "bob")
         self.gone("made by Ann_x on Anns-Air.local (ANNS-AIR), repo annsmith/mods, Ann Smith", "ann")
         self.assertEqual(redactor().text("the planned channel"), "the planned channel")  # a short name only alone
