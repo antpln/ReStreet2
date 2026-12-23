@@ -5,7 +5,8 @@ Windows (x86-64): always
   llvm-mingw   the clang++ that builds the game (and compiles game code while playing), UCRT
   sdl2         SDL2 built for mingw (window, sound, controllers)
   wgpu-native  the GPU renderer, the windows-x86_64-gnu release (the same one engine/scripts/fetch_wgpu.sh pins)
-Linux (x86-64, ARM64): when the launcher asks for it (RESTREET_TOOLCHAIN=own), or when the computer has no clang++ / no SDL2
+Linux (x86-64, ARM64): when the launcher asks for it (RESTREET_TOOLCHAIN=own), or when the computer has no clang++ that can
+  build the game / no SDL2
   zig          Zig's clang++ (clang 22 with LLD, libc++ and the C library headers it needs: no package of the distribution);
                zig-cc/bin holds clang++, clang, llvm-ar and llvm-ranlib that call it
   sdl2         libSDL2-2.0.so.0 from the pysdl2-dll wheel (it loads X11, Wayland, PulseAudio, PipeWire itself when it runs) and
@@ -16,7 +17,7 @@ Each archive is checked against the SHA-256 below before it is unpacked. A file 
 or DATA/downloads) under its own name is used instead of downloading, as engine/scripts/fetch_lib.sh does. Python only (no sh, curl,
 unzip). cmake and ninja are not here: the launcher brings them, and from a terminal `pip install cmake ninja`.
 """
-import hashlib, os, platform, shutil, ssl, stat, sys, tarfile, time, urllib.request, zipfile
+import errno, functools, hashlib, http.client, os, platform, shutil, ssl, stat, subprocess, sys, tarfile, time, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 import paths
@@ -76,7 +77,31 @@ def target(name):
 
 
 def present(name):
-    return name in PINS and (target(name) / PINS[name][3]).exists()
+    if name not in PINS or not (target(name) / PINS[name][3]).exists(): return False
+    return name != "zig" or all((THIRD / "zig-cc" / "bin" / tool).is_file() for tool in ZIG_TOOLS)
+
+
+# What the engine and the game code compiled while playing ask of a compiler: C++20 headers, and the clang builtins of ps2/vu_ops.hpp.
+PROBE = """#include <bit>
+#include <filesystem>
+#include <string>
+typedef int v4 __attribute__((vector_size(16)));
+int f(v4 a, v4 b) { return __builtin_reduce_or(__builtin_elementwise_min(a, __builtin_elementwise_abs(b))); }
+"""
+
+
+@functools.lru_cache(maxsize=None)
+def compiler_problem():
+    """Why the clang++ on PATH cannot build the game, or "": it is there but too old, or (Debian, Ubuntu) without the C++ headers,
+    or (macOS) waiting for Xcode's license. Found here, not after ten minutes of setup."""
+    if not shutil.which("clang++"): return "not found"
+    try:
+        r = subprocess.run(["clang++", "-std=c++20", "-fsyntax-only", "-x", "c++", "-"], input=PROBE.encode(), capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"does not run ({e})"
+    if r.returncode == 0: return ""
+    lines = r.stderr.decode("utf-8", "replace").strip().splitlines()
+    return next((l for l in lines if "error:" in l), lines[0] if lines else f"stopped with code {r.returncode}")
 
 
 def wanted():
@@ -85,8 +110,8 @@ def wanted():
     if not PINS: return False
     choice = os.environ.get("RESTREET_TOOLCHAIN", "")
     if choice in ("own", "system"): return choice == "own"
-    has = lambda *cmd: shutil.which(cmd[0]) and __import__("subprocess").run(cmd, capture_output=True).returncode == 0
-    return not shutil.which("clang++") or not (shutil.which("sdl2-config") or has("pkg-config", "--exists", "sdl2"))
+    has = lambda *cmd: shutil.which(cmd[0]) and subprocess.run(cmd, capture_output=True).returncode == 0
+    return bool(compiler_problem()) or not (shutil.which("sdl2-config") or has("pkg-config", "--exists", "sdl2"))
 
 
 def tls():
@@ -101,37 +126,75 @@ def tls():
     return context
 
 
-def copy_archive(source, to, total, progress):
-    """Hash while copying. Even the compiler archive only needs one block in memory."""
-    h, done = hashlib.sha256(), 0
-    with open(to, "wb") as f:
+def copy_archive(source, to, total, progress, h=None, done=0):
+    """Hash while copying. Even the compiler archive only needs one block in memory. h, done: of the part that is there already."""
+    h = h or hashlib.sha256()
+    with open(to, "ab" if done else "wb") as f:
         while block := source.read(1 << 20):
             f.write(block)
             h.update(block)
             done += len(block)
             if progress: progress(done, total)
-    return h.hexdigest()
+    return h.hexdigest(), done
+
+
+def disk_error(e):
+    """The computer's own disk failed, not the connection (urllib wraps those in URLError): trying again or another way does not help."""
+    return not isinstance(e, urllib.error.URLError) and e.errno in (errno.ENOSPC, errno.EDQUOT, errno.EACCES, errno.EPERM, errno.EROFS)
 
 
 def download(url, sha256, to, log=print, progress=None):
+    """to: may hold the start of the file from an interrupted run; only the rest is downloaded then."""
+    to = Path(to)
     by_hand = paths.DOWNLOADS / url.rsplit("/", 1)[1]
+    help_by_hand = f"\n  Save that file by hand into {paths.DOWNLOADS} and run this again."
     if by_hand.is_file():
         log(f"Checking {by_hand.name}")
         with by_hand.open("rb") as f:
-            if copy_archive(f, to, by_hand.stat().st_size, progress) == sha256: return
+            if copy_archive(f, to, by_hand.stat().st_size, progress)[0] == sha256: return
+        to.unlink()
         log(f"Checksum mismatch for {by_hand.name}. Downloading a fresh copy.")
     for attempt in range(5):
+        h, done = hashlib.sha256(), 0
+        if to.is_file():
+            with to.open("rb") as f:
+                while block := f.read(1 << 20): h.update(block); done += len(block)
+            if h.hexdigest() == sha256: return
         try:
-            log(f"Downloading {by_hand.name}")
-            with urllib.request.urlopen(url, timeout=60, context=tls()) as r:
-                got = copy_archive(r, to, int(r.headers.get("Content-Length") or 0), progress)
-            break
-        except OSError as e:
-            if attempt == 4:
-                sys.exit(f"download failed: {url} ({e})\n  Save that file by hand into {paths.DOWNLOADS} and run this again.")
+            log(f"Downloading {by_hand.name}" + (f" (continuing after {done >> 20} MiB)" if done else ""))
+            request = urllib.request.Request(url, headers={"Range": f"bytes={done}-"} if done else {})
+            with urllib.request.urlopen(request, timeout=60, context=tls()) as r:
+                resumed = done > 0 and getattr(r, "status", 200) == 206
+                if not resumed: h, done = hashlib.sha256(), 0
+                length = int(r.headers.get("Content-Length") or 0)
+                total = done + length if length else 0
+                got, done = copy_archive(r, to, total, progress, h, done)
+            # a connection that closes early ends the stream without an error
+            if done < total: raise ConnectionError(f"the connection closed after {done} of {total} bytes")
+        except (OSError, http.client.HTTPException) as e:
+            if isinstance(e, OSError) and disk_error(e): raise
+            if getattr(e, "code", None) == 416: to.unlink(missing_ok=True)  # what is there is no start of this file
+            if attempt == 4: sys.exit(f"download failed: {url} ({e}){help_by_hand}")
             log(f"Download interrupted ({e}). Retrying in 5 seconds.")
             time.sleep(5)
-    if got != sha256: Path(to).unlink(); sys.exit(f"{url}: wrong SHA-256 {got} (expected {sha256})")
+            continue
+        if got == sha256: return
+        to.unlink()
+        if not resumed or attempt == 4:  # (a resumed one may have continued another version's file: once more from the start)
+            sys.exit(f"{url}: wrong SHA-256 {got} (expected {sha256}).\n  Something between this computer and the site (a proxy, a login page of the "
+                     f"network) may have changed the file: try another network.{help_by_hand}")
+
+
+def move_folder(source, dest, wait=time.sleep):
+    """Rename a folder just written. On Windows a virus scanner holds new files open for a moment, and the rename is refused until it is done."""
+    for attempt in range(20):
+        try: os.replace(source, dest); return
+        except PermissionError:
+            if sys.platform != "win32" or attempt == 19: raise
+            wait(0.5)
+        except OSError as e:
+            if e.errno != errno.EXDEV: raise
+            shutil.move(str(source), str(dest)); return  # RESTREET_WGPU on another disk
 
 
 def unpack(archive, into):
@@ -257,7 +320,7 @@ endif()
 """
 
 
-def finish_zig(result):
+def finish_zig():
     """zig/ is the release; zig-cc/bin the names CMake and the game look for."""
     bin_dir = THIRD / "zig-cc" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
@@ -292,20 +355,30 @@ def finish_sdl2(work, result, log, progress):
 
 def fetch(name, log=print, progress=None):
     if present(name): return
+    try: install(name, log, progress)
+    except OSError as e:
+        free = "Free some disk space (setup needs about 5 GB)" if e.errno in (errno.ENOSPC, errno.EDQUOT) else "Check that this folder can be written"
+        sys.exit(f"{name}: could not write into {THIRD} ({e}).\n  {free} and run this again; what is downloaded is kept.")
+
+
+def install(name, log, progress):
+    if name == "zig" and (target(name) / PINS[name][3]).exists(): return finish_zig()  # stopped between the two folders
     url, sha256, inner, _ = PINS[name]
     THIRD.mkdir(parents=True, exist_ok=True)
-    work = THIRD / f".{name}.new"; shutil.rmtree(work, ignore_errors=True); work.mkdir()
+    work = THIRD / f".{name}.new"; work.mkdir(exist_ok=True)
+    for p in work.iterdir():  # an interrupted run: its archives are continued, half-unpacked folders are not
+        if p.is_dir(): shutil.rmtree(p)
     archive = work / url.rsplit("/", 1)[1]
     download(url, sha256, archive, log, progress)
     log(f"Unpacking {name}")
     unpack(archive, work / "x")
     result = work / "result"
-    shutil.move(str(work / "x" / inner) if inner else str(work / "x"), str(result))
+    move_folder(work / "x" / inner if inner else work / "x", result)
     if sys.platform != "win32" and name == "sdl2": finish_sdl2(work, result, log, progress)
     dest = target(name); shutil.rmtree(dest, ignore_errors=True); dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(result), str(dest))
-    if name == "zig": finish_zig(dest)
-    shutil.rmtree(work)
+    move_folder(result, dest)
+    if name == "zig": finish_zig()
+    shutil.rmtree(work, ignore_errors=True)
     log(f"{name} installed")
 
 

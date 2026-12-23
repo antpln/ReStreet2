@@ -29,7 +29,7 @@ launcher (docs/json-protocol.md).
 Your files live in the data folder: RESTREET_DATA, else RESTREET_HOME, else ~/Library/Application Support/ReStreet on macOS,
 %LOCALAPPDATA%\\ReStreetData on Windows and ~/.local/share/restreet elsewhere: disc, save card, mods, logs. Nothing of the game is ever part of this repository.
 """
-import hashlib, json, os, platform, re, shutil, signal, subprocess, sys, threading, time, zipfile
+import errno, hashlib, json, os, platform, re, shutil, signal, subprocess, sys, threading, time, zipfile
 from collections import deque
 from pathlib import Path
 
@@ -62,6 +62,8 @@ def windows_path():
 
 
 if sys.platform == "win32": windows_path()
+for stream in (sys.stdout, sys.stderr):  # a Windows pipe or an old terminal cannot show every letter of a path: show \\u017a, do not stop
+    if hasattr(stream, "reconfigure"): stream.reconfigure(errors="backslashreplace")
 NINJA = re.compile(r"^\[(\d+)/(\d+)\] ")
 
 
@@ -142,6 +144,22 @@ def disc_kind():
 
 # --- doctor ---
 
+def tool_item(tool, label, fix, minimum=()):
+    """A tool counts when it runs (pip's cmake stays on PATH after its Python is gone) and is new enough (engine/CMakeLists.txt)."""
+    at = shutil.which(tool)
+    if not at: return tool, False, label, fix
+    try: r = subprocess.run([at, "--version"], capture_output=True, text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.SubprocessError) as e: return tool, False, f"{label} ({at} does not run: {e})", fix
+    if r.returncode: return tool, False, f"{label} ({at} does not run)", fix
+    found = re.search(r"(\d+)\.(\d+)[.\d]*", r.stdout)
+    if minimum and found and (int(found[1]), int(found[2])) < minimum:
+        return tool, False, f"{label} ({'.'.join(map(str, minimum))} or newer; {at} is {found[0]})", fix
+    return tool, True, label, fix
+
+
+CMAKE_MINIMUM = (3, 20)
+
+
 def requirements():
     """Each thing the build needs: id, ok, label, fix (xcode-select: the Command Line Tools; bundled: the launcher ships it; download:
     setup downloads it, tools/toolchain.py)."""
@@ -149,11 +167,14 @@ def requirements():
     mac = sys.platform == "darwin"
     if toolchain.wanted(): return downloaded_requirements()
     has = lambda *cmd: subprocess.run(cmd, capture_output=True).returncode == 0
+    # without the Command Line Tools macOS has a clang++ that only opens their installer
+    problem = "not found" if mac and not has("xcode-select", "-p") else toolchain.compiler_problem()
     items = [("python", sys.version_info >= (3, 11), "Python 3.11 or newer", "bundled" if mac else None),
-             ("compiler", bool(shutil.which("clang++")) and (not mac or has("xcode-select", "-p")), "clang++: compiler (also used while playing)",
+             ("compiler", not problem, "clang++: compiler (also used while playing)" + (f" ({problem})" if problem not in ("", "not found") else ""),
               "xcode-select" if mac else None)]
-    for tool, why in (("cmake", "build"), ("ninja", "build"), ("curl", "fetches wgpu-native"), ("unzip", "unpacks it")):
-        items.append((tool, bool(shutil.which(tool)), f"{tool}: {why}", "bundled" if mac and tool in ("cmake", "ninja") else None))
+    items += [tool_item("cmake", "cmake: build", "bundled" if mac else None, CMAKE_MINIMUM), tool_item("ninja", "ninja: build", "bundled" if mac else None)]
+    for tool, why in (("curl", "fetches wgpu-native"), ("unzip", "unpacks it")):
+        items.append((tool, bool(shutil.which(tool)), f"{tool}: {why}", None))
     for module, name in (("numpy", "numpy"), ("PIL", "Pillow")):
         try: __import__(module); ok = True
         except ImportError: ok = False
@@ -172,7 +193,7 @@ def downloaded_requirements():
     compiler = ("llvm-mingw", "clang++ (llvm-mingw): compiler, also used while playing") if sys.platform == "win32" else \
         ("zig", "clang++ (Zig): compiler, also used while playing")
     items = [("python", sys.version_info >= (3, 11), "Python 3.11 or newer", "bundled")]
-    for tool in ("cmake", "ninja"): items.append((tool, bool(shutil.which(tool)), f"{tool}: build", "bundled"))
+    items += [tool_item("cmake", "cmake: build", "bundled", CMAKE_MINIMUM), tool_item("ninja", "ninja: build", "bundled")]
     for module, name in (("numpy", "numpy"), ("PIL", "Pillow")):
         try: __import__(module); ok = True
         except ImportError: ok = False
@@ -195,6 +216,9 @@ def doctor():
         problems.append("on Windows: py -m pip install --user cmake ninja numpy pillow; ./restreet setup downloads llvm-mingw, SDL2 and wgpu-native")
     if sys.platform == "darwin" and problems:
         problems.append("on macOS: xcode-select --install, then brew install cmake ninja sdl2 pkg-config python, then python3 -m venv .venv && . .venv/bin/activate && pip install numpy pillow")
+    if sys.platform.startswith("linux") and problems:
+        problems.append("on Linux: python3 -m venv .venv && . .venv/bin/activate && pip install cmake ninja numpy pillow, with Python 3.11 or newer; "
+                        "clang, SDL2 (libsdl2-dev), curl and unzip are packages of the distribution")
     print("\n".join(["Missing:"] + [f"  - {p}" for p in problems]) if problems else "Everything needed is here.")
     if hints := speed_hints.report(): print(hints)
     return 1 if problems else 0
@@ -254,6 +278,7 @@ SETUP_STAGES_DOWNLOADED = ("check_disc", "extract", "fetch_tools", *BUILD_STAGES
 
 def setup(iso):
     """Each stage is skipped when already done, and an interrupted one starts again cleanly (folders are made aside, then renamed)."""
+    import toolchain
     iso = Path(iso).expanduser()
     taken = (paths.DISC / "disc_manifest.tsv").is_file()
     if not taken and not iso.is_file(): raise Failure("no_file", f"{iso}: no such file")
@@ -268,10 +293,13 @@ def setup(iso):
         tmp = paths.DISC.with_name("disc.new"); shutil.rmtree(tmp, ignore_errors=True); tmp.parent.mkdir(parents=True, exist_ok=True)
         sys.path.insert(0, str(ROOT / "engine/tools"))
         from ps2_disc_toolkit.cli import extract_disc
-        extract_disc(str(iso.resolve()), str(tmp), progress=byte_progress(), log=say, known_zero=zero_ranges)
+        try: extract_disc(str(iso.resolve()), str(tmp), progress=byte_progress(), log=say, known_zero=zero_ranges)
+        except OSError as e:
+            if e.errno not in (errno.ENOSPC, errno.EDQUOT): raise
+            shutil.rmtree(tmp, ignore_errors=True)  # give the space back: the copy starts again anyway
+            raise Failure("failed", f"The disk of {paths.HOME} is full. Free some space (setup needs about 5 GB) and run setup again.") from e
         shutil.rmtree(paths.DISC, ignore_errors=True)  # a folder without manifest is not a finished one
-        os.replace(tmp, paths.DISC)
-    import toolchain
+        toolchain.move_folder(tmp, paths.DISC)
     if toolchain.wanted():  # Python only: the compiler, SDL2 and wgpu-native (tools/toolchain.py)
         fetched = all(toolchain.present(n) for n in toolchain.PINS)
         stage("fetch_tools", SETUP_STAGES_DOWNLOADED, fetched)
@@ -287,7 +315,7 @@ def setup(iso):
         tmp = paths.WGPU.with_name(paths.WGPU.name + ".new"); shutil.rmtree(tmp, ignore_errors=True); tmp.parent.mkdir(parents=True, exist_ok=True)
         downloads = {"FETCH_DOWNLOADS": str(paths.DOWNLOADS)} if os.environ.get("RESTREET_DATA") else {}
         run("sh", ROOT / "engine/scripts/fetch_wgpu.sh", env={**os.environ, "WGPU_DIR": str(tmp), **downloads})
-        shutil.rmtree(paths.WGPU, ignore_errors=True); os.replace(tmp, paths.WGPU)
+        shutil.rmtree(paths.WGPU, ignore_errors=True); toolchain.move_folder(tmp, paths.WGPU)
     build(SETUP_STAGES)
     say("Ready." if JSON else "Ready. Play with:  ./restreet play")  # the launcher has its own Play button
     return 0
@@ -302,6 +330,8 @@ def elf():
 
 def cmake_configure(out, *extra):
     import install_state  # the options, listed once: install_state's toolchain fingerprint hashes them
+    if not shutil.which("cmake"):  # build, tune and repair do not go through doctor
+        raise Failure("missing_requirements", "cmake is not on this computer (or not on PATH)." + ("" if JSON else " ./restreet doctor says how to get it."))
     # An AppImage mounts at a different path each time. CMake rejects a
     # cached source directory from the previous mount even on Resume.
     cache = out / "CMakeCache.txt"
