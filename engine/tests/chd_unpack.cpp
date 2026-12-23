@@ -12,6 +12,8 @@
 #include <iterator>
 #include <random>
 
+#include <sys/resource.h>
+
 namespace {
 
 using Bytes = std::vector<uint8_t>;
@@ -90,6 +92,29 @@ int main(int argc, char **argv) {
     for (const auto &e : fs::directory_iterator(dir))
         if (e.path().extension() == ".chd") files.push_back(e.path());
     std::sort(files.begin(), files.end());
+    if (!files.empty()) {   // in a file as large as a DVD (sparse, so it takes no room) a map of 1.25 GiB would fit: it is refused before it is read
+        Bytes b = load(files[0]);
+        const uint64_t map_offset = be(b.data() + 40, 8);
+        b[map_offset] = 0x50;
+        save(bad, b);
+        fs::resize_file(bad, 4ull << 30);
+        const auto peak = [] {
+            rusage use{};
+            getrusage(RUSAGE_SELF, &use);
+#ifdef __APPLE__
+            return (uint64_t)use.ru_maxrss;
+#else
+            return (uint64_t)use.ru_maxrss * 1024;
+#endif
+        };
+        const uint64_t before = peak();
+        try {
+            convert(bad, out, 1);
+            fail("map of 1.25 GiB in a large file: accepted");
+        } catch (const std::exception &) {
+        }
+        if (peak() - before > (256u << 20)) fail("map of 1.25 GiB in a large file: it was read into memory");
+    }
     int refused = 0, same = 0;
     double slowest = 0;
     for (const fs::path &p : files) {

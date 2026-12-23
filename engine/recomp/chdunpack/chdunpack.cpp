@@ -266,7 +266,9 @@ struct Chd {
         const uint64_t mapbytes = be(mh, 4), first = be(mh + 4, 6);
         const int length_bits = mh[12], self_bits = mh[13], parent_bits = mh[14];
         if (length_bits > 32 || self_bits > 32 || parent_bits > 32) throw ChdError("the hunk map is damaged");
-        if (mapbytes > file_size) throw ChdError("the hunk map is cut off");
+        if (mapbytes > file_size - map_offset - 16) throw ChdError("the hunk map is cut off");  // the 16 bytes were just read
+        // A hunk takes at most a type of 8 bits, a length of 32 and a checksum of 16; the Huffman tree and the last run fit in 64 bytes.
+        if (mapbytes > 8 * (uint64_t)n + 64) throw ChdError("the hunk map is damaged");
         crcs.assign(n, 0);
         std::vector<uint8_t> blob(mapbytes);
         if (mapbytes && file.read_at(map_offset + 16, blob.data(), mapbytes) < mapbytes) throw ChdError("the hunk map is cut off");
