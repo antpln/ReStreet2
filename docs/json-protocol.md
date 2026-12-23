@@ -54,7 +54,7 @@ launcher protocol, `formats.launcher_protocol`). Added in protocol 1: a `restree
 ```json
 {"event": "result", "version": "v1.0.0", "commit": "b08b9bd6155efe9c5d7757090172f61b0428b20e", "python": "3.12.8", "platform": "darwin", "machine": "arm64",
   "components": {"runtime": "0.1.0", "launcher": "0.1.0", "engine": "0.1.0", "game": "0.1.0", "sdk": "0.1.0"},
-  "formats": {"mod": 2, "launcher_protocol": 1, "online_protocol": 3, "save_state": 12}, "protocol": 1}
+  "formats": {"mod": 2, "launcher_protocol": 1, "online_protocol": 4, "save_state": 12}, "protocol": 1}
 ```
 
 `check-disc ISO`: `progress` lines (bytes hashed, every 2 %), then the result, or `wrong_disc` / `no_file`.
