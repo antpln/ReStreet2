@@ -2,12 +2,14 @@
 """Synthetic tests for the ReStreet loose mod layer builder."""
 import json
 import struct
+import sys
 import zlib
 import tempfile
 import unittest
 from pathlib import Path
 
-import restreet_mods
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import restreet_mods  # noqa: E402
 
 
 def png(w=8, h=8, depth=8, colour=6, interlace=0):
