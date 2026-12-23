@@ -1,12 +1,18 @@
 import sys
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import plain_tests  # noqa: E402
 import ssh_decode  # noqa: E402
 import stadium_model  # noqa: E402
 from PIL import Image  # noqa: E402
+
+
+refused = lambda why: unittest.TestCase().assertRaisesRegex(ValueError, why)
 
 
 def sizes(images):
@@ -29,11 +35,10 @@ def test_pixel_art_still_enlarged_and_unused_shapes_tiny():
 
 
 def _frame(name):
-    import pytest
     import disc_layer, refpack
     disc = Path.home() / f".local/share/restreet/disc/layer0/DATA/STADIUM/{name}.BIG"
     if not disc.is_file():
-        pytest.skip("needs the extracted disc")
+        raise unittest.SkipTest("needs the extracted disc")
     b = disc.read_bytes(); (_, at, size), = disc_layer.big_index(b)
     inner = b[at:at + size]
     return inner if inner[:4] in (b"BIGF", b"BIG4") else refpack.decode(inner)
@@ -63,16 +68,15 @@ def test_set_path_keeps_the_rest_byte_for_byte():
 
 def test_movers_go_in_the_frames_moving_zones(tmp_path):
     """A GLB node mover:NAME is drawn in a moving zone of the frame, with its path written to moving_geo.dat."""
-    import pytest
     import disc_layer, glb, eagl_model
     s = glb.Scene().material("floor", Image.new("RGBA", (64, 64), (90, 90, 90, 255))).material("box", Image.new("RGBA", (16, 16), (200, 0, 0, 255)))
     s.quad("floor", (-20, 0, 9), (20, 0, 9), (20, 0, -9), (-20, 0, -9), repeat=(4, 2))
     s.mover("van").box("box", (20, 0, -1), (22, 2, 1))
     s.save(tmp_path / "s.glb")
     frame = _frame("WESTWAY")
-    with pytest.raises(ValueError, match="without a path"):
+    with refused("without a path"):
         stadium_model.package(frame, tmp_path / "s.glb", {})
-    with pytest.raises(ValueError, match="does not have"):
+    with refused("does not have"):
         stadium_model.package(frame, tmp_path / "s.glb", {}, {"van": {"path": [[21, 0, 0], [21, 0, 5]], "speed": 1}, "bus": {"path": [[0, 0, 0], [1, 0, 0]], "speed": 1}})
     out = stadium_model.package(frame, tmp_path / "s.glb", {}, {"van": {"path": [[21, 0, 0], [21, 0, 5]], "speed": 1, "wait": [2, 3]}})
     files = {n: out[o:o + k] for n, o, k in disc_layer.big_index(out)}
@@ -118,7 +122,6 @@ def test_the_frames_crowd_goes_with_its_pictures(tmp_path):
 
 
 def test_a_packs_own_crowd_keeps_the_frames_pictures(tmp_path):
-    import pytest
     import disc_layer, ssh_pack
     frame = _frame("WESTWAY")
     crowds = {n: frame[o:o + k] for n, o, k in disc_layer.big_index(frame)}["crowds.dat"]
@@ -127,14 +130,13 @@ def test_a_packs_own_crowd_keeps_the_frames_pictures(tmp_path):
     files = {n: out[o:o + k] for n, o, k in disc_layer.big_index(out)}
     assert files["crowds.dat"] == mine and "Crowd_Biker.ord" in files
     assert "bk2d" in ssh_pack.names(files["pitch.ssh"])
-    with pytest.raises(ValueError, match="nope"):
+    with refused("nope"):
         stadium_model.package(frame, _floor(tmp_path), {"crowds.dat": mine.replace(b",bk2d,", b",nope,")})
 
 
 def test_collision_mesh_replaces_only_the_ball_walls(tmp_path):
     import disc_layer
     import numpy as np
-    import pytest
     import sdk_stadium
 
     frame = _frame("WESTWAY")
@@ -157,5 +159,8 @@ def test_collision_mesh_replaces_only_the_ball_walls(tmp_path):
     ]
     inherited.pop("wall.dat")
     assert custom == inherited
-    with pytest.raises(ValueError, match="wall.dat"):
+    with refused("wall.dat"):
         stadium_model.package(frame, path, {"wall.dat": b"0"})
+
+
+Functions = plain_tests.case(globals())

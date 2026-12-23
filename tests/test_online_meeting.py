@@ -1,4 +1,6 @@
 """The meeting before an online game (tools/restreet_online.py): two and three computers on 127.0.0.1, refusals."""
+import queue
+import socket
 import sys
 import tempfile
 import threading
@@ -9,30 +11,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import restreet_online as ro  # noqa: E402
 
 
-def run_host(port, computers, players, game, card, out, **kw):
+def free_port():
+    with socket.create_server(("", 0)) as s:
+        return s.getsockname()[1]
+
+
+def run_host(port, computers, players, game, card, out, say, **kw):
     try:
-        out["host"] = ro.host_meeting(port, computers, players, game, "e1", card, say=lambda t: None, accept_timeout=20, **kw)
+        out["host"] = ro.host_meeting(port, computers, players, game, "e1", card, say=say, accept_timeout=20, **kw)
     except Exception as e:  # noqa: BLE001
         out["host"] = e
 
 
 class Meeting(unittest.TestCase):
-    port = 47811
-
     def meet(self, computers, players, joiners, game="g", card=None, delay=None):
-        Meeting.port += 1
+        port = free_port()  # not a fixed one: another run of these tests may be going on
+        said = queue.Queue()  # the host says when it listens and when it has answered each computer
         out, threads = {}, []
-        h = threading.Thread(target=run_host, args=(self.port, computers, players, "g", card, out), kwargs={"delay": delay})
+        h = threading.Thread(target=run_host, args=(port, computers, players, "g", card, out, said.put), kwargs={"delay": delay})
         h.start()
-        import time
-        time.sleep(0.3)
+        said.get(timeout=20)
         for i, (jp, jg) in enumerate(joiners):
             def j(i=i, jp=jp, jg=jg):
                 try:
-                    out[i] = ro.join_meeting(f"127.0.0.1:{self.port}", jp, jg, "e2", say=lambda t: None, timeout=20)
+                    out[i] = ro.join_meeting(f"127.0.0.1:{port}", jp, jg, "e2", say=lambda t: None, timeout=20)
                 except Exception as e:  # noqa: BLE001
                     out[i] = e
-            t = threading.Thread(target=j); t.start(); threads.append(t); time.sleep(0.3)  # in this order
+            t = threading.Thread(target=j); t.start(); threads.append(t); said.get(timeout=20)  # in this order
         for t in threads: t.join(25)
         h.join(25)
         return out
