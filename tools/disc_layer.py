@@ -15,6 +15,7 @@ from pathlib import Path
 
 SECTOR = 2048
 TABLE = Path(__file__).resolve().with_name("disc_table.json")
+SPARE = (0x90000, 0xA0000)  # where a longer file table goes (disc_table.json, "spare") and must end: the radio stations' table follows
 
 
 def table_hash(name: str) -> int:
@@ -38,6 +39,7 @@ class Layer:
         self.changed: dict[str, bytes] = {}
         self.moved: dict[str, int] = {}
         self.added: list[str] = []
+        self.extended: dict[str, tuple[int, bytes]] = {}  # name -> (its new sector, the bytes that follow its own)
     def path(self, name: str) -> Path:
         p = Path(self.rows[name.upper()][1][5])
         return p if p.is_absolute() else self.base / p
@@ -67,19 +69,39 @@ class Layer:
         self.added.append(name)
         self.changed[name] = data
 
+    def extend(self, name: str, data: bytes) -> int:
+        """More bytes after a file's own, which stays where it is on the player's disc: the file moves past the end of the disc, where
+        the runtime reads its own bytes and then these (two spans of the manifest), from the sector after its own (the bytes in
+        between read as zeros). Returns where they start in the file."""
+        name = name.upper()
+        size = int(self.rows[name][1][3])
+        if name in self.changed or name in self.extended:
+            raise ValueError(f"{name} cannot be extended")
+        self.extended[name] = (self.past_end(), data)
+        return (size + SECTOR - 1) // SECTOR * SECTOR
+
+    def total_sectors(self) -> int:
+        return next((int(l.split("\t")[1]) for l in self.lines if l.startswith("TOTAL_SECTORS")), 0)
+
     def patches(self) -> list[str]:
         """Memory edits (the runtime's --patches lines, every frame) to the game's file table for new, moved or resized files."""
         table = json.loads(TABLE.read_text())
-        place = lambda n: (self.moved.get(n, int(self.rows[n][1][2])), len(self.changed[n]) if n in self.changed else int(self.rows[n][1][3]))
+
+        def place(n):
+            if n in self.extended:
+                return self.extended[n][0], (int(self.rows[n][1][3]) + SECTOR - 1) // SECTOR * SECTOR + len(self.extended[n][1])
+            return self.moved.get(n, int(self.rows[n][1][2])), len(self.changed[n]) if n in self.changed else int(self.rows[n][1][3])
         if self.added:  # a table of its own, sorted by hash as the game searches it
             names = [n for n in table["files"]] + self.added
             blob = b"".join(struct.pack("<III", table_hash(f"/{n}"), *place(n)) + f"/{n}".encode("ascii").ljust(64, b"\0")
                             for n in sorted(names, key=lambda n: table_hash(f"/{n}")))
+            if table["spare"] + len(blob) > SPARE[1]:
+                raise ValueError(f"mods add {len(self.added)} files; the game's file table has room for {(SPARE[1] - SPARE[0]) // table['entry'] - len(table['files'])}")
             out = [f"1 {table['spare'] + i:x} 4 {struct.unpack_from('<I', blob, i)[0]:x}" for i in range(0, len(blob), 4)]
             return out + [f"1 {table['count_at']:x} 4 {len(names):x}", f"1 {table['pointer_at']:x} 4 {table['spare']:x}"]
         out = []
-        for name in self.changed:
-            if name in table["files"] and (name in self.moved or len(self.changed[name]) != int(self.rows[name][1][3])):
+        for name in [*self.changed, *self.extended]:
+            if name in table["files"] and (name in self.moved or name in self.extended or len(self.changed[name]) != int(self.rows[name][1][3])):
                 at = table["address"] + table["entry"] * table["files"][name]
                 start, size = place(name)
                 out += [f"1 {at + 4:x} 4 {start:x}", f"1 {at + 8:x} 4 {size:x}"]
@@ -92,8 +114,15 @@ class Layer:
                       + [(at, (len(self.changed[n]) + SECTOR - 1) // SECTOR) for n, at in self.moved.items()])
         gap, start = max((b[0] - a[0] - a[1], a[0] + a[1]) for a, b in zip(used, used[1:])) if len(used) > 1 else (0, 0)
         if gap < need:
-            raise ValueError(f"no unused stretch of {size} bytes on the disc")
+            return self.past_end()  # the runtime reads a folder disc of any size
         return (start + 15) // 16 * 16
+
+    def past_end(self) -> int:
+        """A sector after every file and the end of the disc (write() makes the disc that much longer)."""
+        ends = [self.total_sectors()] + [int(f[2]) + (int(f[3]) + SECTOR - 1) // SECTOR for _, f in self.rows.values()]
+        ends += [at + (len(self.changed[n]) + SECTOR - 1) // SECTOR for n, at in self.moved.items()]
+        ends += [at + (int(self.rows[n][1][3]) + SECTOR - 1) // SECTOR + (len(d) + SECTOR - 1) // SECTOR for n, (at, d) in self.extended.items()]
+        return (max(ends) + 15) // 16 * 16
 
     def replace(self, name: str, data: bytes, may_move: bool = False) -> None:
         name = name.upper()
@@ -120,6 +149,18 @@ class Layer:
             lines[i] = "\t".join(f[:2] + [str(self.moved.get(name, f[2])), str(len(data)), f[4], str(final / "files" / name)])
             if name not in self.added and (len(data) != int(f[3]) or name in self.moved):
                 set_directory_record(meta, name.rsplit("/", 1)[-1], int(f[2]), int(f[3]), self.moved.get(name, int(f[2])), len(data))
+        for name, (start, data) in self.extended.items():
+            i, f = self.rows[name]
+            size = (int(f[3]) + SECTOR - 1) // SECTOR * SECTOR
+            dest = out / "files" / f"{name}+"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            lines[i] = "\t".join(f[:2] + [str(start)] + f[3:5] + [str(Path(f[5]) if Path(f[5]).is_absolute() else self.base / f[5])])
+            lines.append("\t".join(["FILE", "0", str(start + size // SECTOR), str(len(data)), f"{name}+", str(final / "files" / f"{name}+")]))
+            set_directory_record(meta, name.rsplit("/", 1)[-1], int(f[2]), int(f[3]), start, size + len(data))
+        last = self.past_end()
+        lines = [f"TOTAL_SECTORS\t{max(last, int(l.split(chr(9))[1]))}\t" + "\t".join(l.split("\t")[2:]) if l.startswith("TOTAL_SECTORS") else l
+                 for l in lines]
         (out / "disc_meta.bin").write_bytes(meta)
         (out / "disc_manifest.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
 

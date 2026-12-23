@@ -80,7 +80,7 @@ def rebuild_screen(packed: bytes, stem: str, script: str | None, art=None) -> by
         movie = Movie(members[f"{stem}.apt"], members[f"{stem}.const"])
         module.edit(movie, stem)
         members[f"{stem}.apt"] = movie.save()
-    return refpack.encode(pack_big(inner, list(members.items())))
+    return refpack.encode(pack_big(inner, list(members.items())), 128, 1028)  # deeper than the default: FE.VIV has little room to grow
 
 
 def sha(p: Path) -> str:

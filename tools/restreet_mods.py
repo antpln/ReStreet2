@@ -425,10 +425,11 @@ def load_packs(mods: Path, rows: dict | None, base: Path | None, skip=frozenset(
     return good, errors, warnings
 
 
-def apply_content(base: Path, packs: list[dict], *, only_stadium=None, warnings=None, metrics=None, ids=None, record=None) -> tuple[disc_layer.Layer | None, list[str], list[str]]:
+def apply_content(base: Path, packs: list[dict], *, only_stadium=None, warnings=None, metrics=None, ids=None, record=None,
+                  radios=None) -> tuple[disc_layer.Layer | None, list[str], list[str]]:
     """The layer with every pack's teams, players and table edits; its executable edits; what is wrong. ids gets the ids given to
     each mod's players, teams and stadiums (mod_content.Content.ids, by mod id or else folder); record is DATA/mod-ids.json's
-    "mods", the ids they keep."""
+    "mods", the ids they keep. radios gets the radio stations added, for the Radio Stations screen (radio_content.Radios.names)."""
     if not any(p["content"] for p in packs):
         return None, [], []
     layer, errors = disc_layer.Layer(base), []
@@ -449,6 +450,8 @@ def apply_content(base: Path, packs: list[dict], *, only_stadium=None, warnings=
             warnings.extend(content.warnings)
         if ids is not None:
             ids.update(content.ids)
+        if radios is not None:
+            radios.extend(content.radios.names())
     except ValueError as e:
         return None, [], [f"content.json: {e}"]
     for p in packs:
@@ -501,9 +504,9 @@ def build(base: Path, mods: Path, output: Path, skip=frozenset(), *, only_stadiu
         raise ValueError("output must not be the base layer")
     lines, rows = base_rows(base)
     packs, errors, warnings = load_packs(mods, rows, base, skip, selected=selected)
-    ids = {}
+    ids, radios = {}, []
     if not errors:
-        layer, patches, errors = apply_content(base, packs, only_stadium=only_stadium if selected is not None else only_stadium or os.environ.get("RESTREET_ONLY_STADIUM"), warnings=warnings, metrics=metrics, ids=ids, record=record)
+        layer, patches, errors = apply_content(base, packs, only_stadium=only_stadium if selected is not None else only_stadium or os.environ.get("RESTREET_ONLY_STADIUM"), warnings=warnings, metrics=metrics, ids=ids, record=record, radios=radios)
     if errors:
         raise PackErrors(errors)
     if packs_out is not None:
@@ -551,7 +554,7 @@ def build(base: Path, mods: Path, output: Path, skip=frozenset(), *, only_stadiu
             (stage / "textures" / INDEX).write_text("\n".join(index) + "\n", encoding="utf-8")
         (stage / "disc_manifest.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
         report = {"packs": [{"name": p["name"], "version": p["version"], "priority": p["priority"]} for p in packs],
-                  "game_overrides": len(winners), "texture_overrides": len(texture_winners), "warnings": warnings, "ids": ids,
+                  "game_overrides": len(winners), "texture_overrides": len(texture_winners), "warnings": warnings, "ids": ids, "radios": radios,
                   "id_folders": {p["key"]: p["folder"] for p in packs if p["key"] in ids}}
         (stage / "mod-layer.json").write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         if output.exists():

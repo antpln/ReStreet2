@@ -39,6 +39,7 @@ import restreet_online  # noqa: E402
 import restreet_games  # noqa: E402
 import restreet_warm_up  # noqa: E402
 import data_layout  # noqa: E402
+import disc_layer  # noqa: E402
 import snapshot_identity  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parent
@@ -49,6 +50,7 @@ LAYERS = {
              ("f_MAIN_i_0300.big", EDITS / "options_list.py"),
              ("f_GAME_i_0100.big", EDITS / "menu_prompts.py")],
 }
+RADIO_SCREEN = ("f_OPTIONS_i_1000.big", EDITS / "radio_stations.py")
 # Settings the current runtime candidate needs (tools/agent/presets.json "reverse").
 RUNTIME_ENV = {"PS2_THREADS": "1", "PS2_IOP_BLOCKS": "1", "PS2_NO_VU_THREAD": "1",
                "PS2_VIF1_SCHEDULED_CONTINUATION": "1", "PS2_TRANSLATED_FBRST_RETURN": "1"}
@@ -132,9 +134,9 @@ def log(**kw):
     print(json.dumps(kw), flush=True)
 
 
-def stamp(disc: Path, screens, tools: Path = TOOLS) -> str:
+def stamp(disc: Path, screens, tools: Path = TOOLS, extra: bytes = b"") -> str:
     """A layer's inputs (tools/install_state.py compares them too): the disc, its screens' edit scripts and the code that runs them."""
-    h = hashlib.sha256((disc / "disc_manifest.tsv").read_bytes())
+    h = hashlib.sha256((disc / "disc_manifest.tsv").read_bytes() + extra)
     edits = tools / "apt" / "edits"
     for name, script in screens:
         h.update(name.encode()); h.update((edits / script.name).read_bytes())
@@ -143,10 +145,12 @@ def stamp(disc: Path, screens, tools: Path = TOOLS) -> str:
     return h.hexdigest()
 
 
-def ensure_layer(kind: str, disc: Path, data: Path) -> Path:
-    screens = LAYERS[kind]
+def ensure_layer(kind: str, disc: Path, data: Path, stations: list | None = None) -> Path:
+    """kind "radio": the play layer's screens and the Radio Stations screen with the stations mods add (radio_screen)."""
+    screens = LAYERS["play" if kind == "radio" else kind] + ([RADIO_SCREEN] if kind == "radio" else [])
     out = data / "layers" / kind
-    want = stamp(disc, screens)
+    listing = json.dumps(stations or [], sort_keys=True).encode()
+    want = stamp(disc, screens, extra=listing if kind == "radio" else b"")
     if (out / "stamp").exists() and (out / "stamp").read_text() == want:
         return out
     tmp = data / "layers" / f".{kind}.new"
@@ -155,9 +159,15 @@ def ensure_layer(kind: str, disc: Path, data: Path) -> Path:
     cmd = [sys.executable, str(TOOLS / "apt" / "make_fe_override_layer.py"), str(disc), str(tmp)]
     for name, script in screens:
         cmd += ["--screen", f"{name}={script}"]
-    if kind == "play":
+    if kind in ("play", "radio"):
         cmd.append("--title-art")
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
+    env = dict(os.environ)
+    if kind == "radio":
+        (data / "layers").mkdir(parents=True, exist_ok=True)
+        listing_file = data / "layers" / ".radio-stations.json"
+        listing_file.write_bytes(listing)
+        env["RESTREET_RADIO_STATIONS"] = str(listing_file)
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, env=env)
     (tmp / "stamp").write_text(want)
     # The layer's manifest names its own files by absolute path; rewrite them for the final location.
     m = (tmp / "disc_manifest.tsv").read_text(encoding="utf-8").replace(str(tmp), str(out))
@@ -166,6 +176,25 @@ def ensure_layer(kind: str, disc: Path, data: Path) -> Path:
     os.replace(tmp, out)
     log(step="layer", kind=kind, built=True)
     return out
+
+
+def radio_screen(disc: Path, data: Path, layer: Path, stations: list) -> Path:
+    """The mods' layer with the Radio Stations screen that lists their stations (FE.VIV and FE.BH of ensure_layer("radio")); returns
+    the patches file the game's FE.VIV size then comes from, in place of the play layer's."""
+    screens = ensure_layer("radio", disc, data, stations)
+    lines = (layer / "disc_manifest.tsv").read_text(encoding="utf-8").splitlines()
+    theirs = {l.split("\t")[4]: l for l in (screens / "disc_manifest.tsv").read_text(encoding="utf-8").splitlines() if l.startswith("FILE")}
+    meta = bytearray((layer / "disc_meta.bin").read_bytes())
+    for i, line in enumerate(lines):
+        f = line.split("\t")
+        if f[0] == "FILE" and f[4] in ("DATA/APTANIMS/FE.VIV", "DATA/APTANIMS/FE.BH"):
+            g = theirs[f[4]].split("\t")
+            if f[4].endswith(".VIV"):
+                disc_layer.set_directory_record(meta, "FE.VIV", int(f[2]), int(f[3]), int(g[2]), int(g[3]))
+            lines[i] = "\t".join(f[:2] + g[2:4] + f[4:5] + g[5:])
+    (layer / "disc_meta.bin").write_bytes(meta)
+    (layer / "disc_manifest.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return screens / "fe-table.patches"
 
 
 def default_scale_in_keys(keys: Path) -> bool:
@@ -320,6 +349,7 @@ def main(argv=None) -> int:
     elif not a.dry_run and default_scale_in_keys(keys):
         log(step="keys", scale=DEFAULT_SCALE)
     game_layer, mods = play, data / "mods"
+    screens_patches = play / "fe-table.patches"  # the game's FE.VIV size: the play layer's, or the Radio Stations screen's (radio_screen)
     ids = {}  # the ids of the mods' players, teams and stadiums in this build
     merged = []  # the packs in play: a quick save records them (tools/snapshot_identity.py)
     if not a.no_mods and mods.is_dir() and any(mods.iterdir()):
@@ -338,6 +368,8 @@ def main(argv=None) -> int:
                 if changes:
                     log(step="mods", id_changes=changes, card_backup=backup and str(backup), text=data_layout.describe(changes, backup))
             game_layer = data / "layers" / "modded"
+            if report.get("radios"):
+                screens_patches = radio_screen(disc, data, game_layer, report["radios"])
             if report["texture_overrides"] and not a.dump_textures:
                 env["PS2_TEX_OVERRIDE_DIR"] = str(game_layer / "textures")
             log(step="mods", **report)
@@ -366,7 +398,7 @@ def main(argv=None) -> int:
             e.update(online["env"])
             e["PS2_FAST_BOOT"] = str(FAST_BOOT_FRAMES)  # every computer boots together: as fast as the slowest can
             e.update({k: v for k, v in os.environ.items() if k.startswith("PS2_NET_TEST_")})
-        cmd = [a.exe, a.elf, "--disc", str(game_layer), "--patches", str(play / "fe-table.patches"),
+        cmd = [a.exe, a.elf, "--disc", str(game_layer), "--patches", str(screens_patches),
                "--memcard", str(c), "--game-dir", str(data / "game"), "--window"]
         if online:
             cmd += ["--rtc", str(online["rtc"])]
