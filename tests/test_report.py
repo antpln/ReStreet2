@@ -1,6 +1,6 @@
 """./restreet report (tools/report.py): the zip has what a bug report needs, whatever is broken, and nothing that is the player's or the
 game's. Secrets are planted in a temporary data folder and looked for in every file of the zip."""
-import datetime, json, os, socket, subprocess, sys, tempfile, unittest, zipfile
+import datetime, errno, json, os, socket, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -145,7 +145,7 @@ class Zip(unittest.TestCase):
         self.assertEqual(set(self.tmp.iterdir()), {at, self.logs})
 
     def test_a_disk_without_hard_links(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(report.os, "link", side_effect=PermissionError("not supported")):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(report.os, "link", side_effect=PermissionError(errno.EPERM, "not supported")):
             at = Path(tmp) / "r.zip"
             report.write_zip(at, {"summary.txt": "x"}, NOW)
             with zipfile.ZipFile(at) as z: self.assertEqual(len(z.namelist()), 1)

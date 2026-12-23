@@ -9,7 +9,7 @@ and the others still go in.
 """
 from __future__ import annotations
 
-import contextlib
+import contextlib, errno
 import datetime
 import getpass
 import io
@@ -294,8 +294,8 @@ def write_zip(at: Path, files: dict[str, str], now: datetime.datetime):
     try:
         with os.fdopen(fd, "wb") as f: f.write(data.getvalue())
         try: os.link(tmp, at)  # atomically fails if another writer claimed the name during collection
-        except FileExistsError: raise
-        except OSError:  # a disk without hard links (exFAT, some network folders): "x" refuses an existing file too
+        except OSError as e:  # a disk without hard links (exFAT, some network folders): "x" refuses an existing file too
+            if e.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EINVAL): raise
             with open(at, "xb") as f:
                 try: f.write(data.getvalue())
                 except BaseException:
