@@ -118,7 +118,7 @@ def write_json(path: Path, value) -> None:
 
 def read_json(path: Path):
     try: return json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError): return None
+    except (OSError, ValueError, RecursionError): return None  # RecursionError: nested too deep
 
 
 # --- the card and the mods' ids ---

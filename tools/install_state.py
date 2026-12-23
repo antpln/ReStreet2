@@ -395,7 +395,7 @@ def mod_states(data: Path, *, persist_hashes=True) -> dict:
     for d in sorted(mods.iterdir()):
         if not d.is_dir() or d.name.startswith(".") or not (d / "mod.json").is_file(): continue
         try: meta = json.loads((d / "mod.json").read_text(encoding="utf-8-sig")); meta = meta if isinstance(meta, dict) else {}
-        except (OSError, ValueError): meta = {}
+        except (OSError, ValueError, RecursionError): meta = {}
         sha = hashes.get(d, "sha256", pack_hash)
         off_folder = d.name.casefold().endswith(".off")
         key = d.name[:-4] if off_folder else d.name

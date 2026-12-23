@@ -52,6 +52,29 @@ class ModLayerTests(unittest.TestCase):
             dest.parent.mkdir(parents=True, exist_ok=True); dest.write_bytes(data)
         return p
 
+    def test_a_mods_name_never_damages_the_list_of_switches(self):
+        """The list is one line per mod; before, a lone surrogate in a name emptied it and a line separator cut a row in two."""
+        listing = self.root / "mods.list"
+        for title in ("\ud800", "one\u2028two", "one\rtwo", "one\x85two", "one\ttwo\nthree"):
+            with self.subTest(title=title):
+                for folder in ("a", "b"):
+                    if not (self.mods / folder).exists(): self.pack(folder, title, 1, {"DATA/A.BIN": b"hi"})
+                (self.mods / "a/mod.json").write_text(json.dumps({"name": title, "version": "1.0", "priority": 1}))
+                listing.write_text("0\tb\tB\n")
+                self.assertEqual(restreet_mods.switches(self.mods, listing), {"b"})
+                rows = [l.split("\t") for l in listing.read_text(encoding="utf-8").splitlines()]
+                self.assertEqual([r[:2] for r in rows], [["1", "a"], ["0", "b"]])
+                self.assertEqual({len(r) for r in rows}, {3})
+        self.assertEqual([p.name for p in self.root.glob("mods.list*")], ["mods.list"])
+
+    def test_a_number_too_long_to_read_is_that_packs_error(self):
+        self.pack("good", "Good", 1, {"DATA/A.BIN": b"hi"})
+        p = self.pack("bad", "Bad", 1, {"DATA/B.BIN": b"hi"})
+        (p / "mod.json").write_text('{"priority": ' + "9" * 5000 + "}")
+        r = restreet_mods.check(self.mods, None)
+        self.assertEqual([x["folder"] for x in r["packs"]], ["good"])
+        self.assertTrue(any(e.startswith("bad: mod.json is not valid JSON") for e in r["errors"]), r["errors"])
+
     def test_size_limit_padding_and_launcher_files(self):
         p = self.pack("m", "M", 1, {"DATA/A.BIN": b"hi"})
         restreet_mods.build(self.base, self.mods, self.out)

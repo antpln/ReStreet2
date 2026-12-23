@@ -497,7 +497,7 @@ def mods_json(prepare=True):
     mods, by_folder, rest = [], {}, {"errors": [], "warnings": []}
     for d in dirs:
         try: meta = json.loads((d / "mod.json").read_text(encoding="utf-8-sig")); meta = meta if isinstance(meta, dict) else {}
-        except (OSError, ValueError): meta = {}
+        except (OSError, ValueError, RecursionError): meta = {}
         m = {"folder": d.name, "name": str(meta.get("name") or d.name), "version": meta.get("version"), "path": str(d),
              "enabled": not d.name.casefold().endswith(".off") and d.name not in off, "ok": True, "errors": [], "warnings": []}
         mods.append(m); by_folder[d.name] = m
@@ -534,11 +534,9 @@ def mods_command():
 
 
 def unpack_mod(archive, tmp, name):
-    with zipfile.ZipFile(archive) as z: z.extractall(tmp)
-    if (tmp / "mod.json").is_file(): return tmp
-    top = [p for p in tmp.iterdir() if not p.name.startswith(".") and p.name != "__MACOSX"]
-    if len(top) == 1 and (top[0] / "mod.json").is_file(): return top[0]
-    raise Failure("mod_error", f"{name}: no mod.json at the top of the zip or in its one folder")
+    import mod_releases
+    try: return mod_releases.unpack(archive, tmp, local=True)
+    except (OSError, ValueError) as e: raise Failure("mod_error", f"{name}: {e}") from e
 
 
 def mod_add(source):
@@ -555,7 +553,7 @@ def mod_add(source):
     try:
         if local.is_file() and zipfile.is_zipfile(local):
             root = unpack_mod(local, tmp, local.name)
-            name = local.stem if root == tmp else root.name
+            name = local.stem if root == tmp or root.name.startswith(".") else root.name
         elif local.is_dir():
             name, root = local.resolve().name, tmp
             shutil.copytree(local, tmp, ignore=shutil.ignore_patterns(".git"))
@@ -634,14 +632,19 @@ def mod_remove(folder):
     if not restreet_mods.safe_rel(folder) or "/" in folder or ":" in folder:
         raise Failure("usage", "choose an installed mod folder")
     at = paths.HOME / "mods" / folder
-    meta = data_layout.read_json(at / "mod.json") if at.is_dir() else None
+    gone = paths.HOME / "mods" / ".removing" / folder  # out of the list in one step: killed while the files go, no half mod is left
+    if at.is_dir():
+        if gone.is_dir(): shutil.rmtree(gone)
+        gone.parent.mkdir(exist_ok=True)
+        os.replace(at, gone)
+    meta = data_layout.read_json(gone / "mod.json")  # also what a removal stopped before its ids were freed left
     key = restreet_mods.identity(folder, meta or {})
     recorded = data_layout.recorded_ids(paths.HOME)
-    if not at.is_dir() and key not in recorded: raise Failure("not_found", f"{at}: no such mod, and no ids kept for {key}")
-    if at.is_dir(): shutil.rmtree(at)
+    if not gone.is_dir() and key not in recorded: raise Failure("not_found", f"{at}: no such mod, and no ids kept for {key}")
     freed, backup = data_layout.forget_mod(paths.HOME, key, paths.HOME / "card.ps2")
     if folder != key: freed = {**freed, **data_layout.forget_mod(paths.HOME, folder, paths.HOME / "card.ps2")[0]}
     install_state.write_lock(ROOT, paths.HOME)
+    if gone.parent.is_dir(): shutil.rmtree(gone.parent)
     emit("result", folder=folder, mod=key, freed_ids=freed, card_backup=backup and str(backup))
     if not JSON: print(f"{folder}: removed; {len(freed)} id(s) free again" + (f" (your card was copied to {backup})" if backup else ""))
     return 0
@@ -679,7 +682,7 @@ def switch_mod(folder, on, check=True):
     listing = paths.HOME / "mods.list"
     restreet_mods.switches(mods, listing)  # the list of every mod, as play writes it
     rows = [l.split("\t") for l in listing.read_text(encoding="utf-8").splitlines()]
-    listing.write_text("".join("\t".join([("1" if on else "0") if r[1] == folder else r[0], *r[1:]]) + "\n" for r in rows), encoding="utf-8")
+    restreet_mods.write_listing(listing, ["\t".join([("1" if on else "0") if r[1] == folder else r[0], *r[1:]]) for r in rows])
     return folder
 
 
