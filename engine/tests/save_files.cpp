@@ -135,7 +135,7 @@ int run_child(const std::string &mode, const std::string &card) {
     ps2::g_options.memcard_path = card;
     ps2::os::set_env("PS2_TEST_CARD_DIRTY", mode == "raw-card" ? "0,raw" : "0");
     if (mode == "cut-card" || mode == "cut-file") ps2::os::set_env("PS2_TEST_CUT_BEFORE_RENAME", "1");
-    if (mode == "ext-card") ps2::saveext::stage({ps2::saveext::Chunk{"XTRA", 1, {1, 2, 3, 4}}});  // as the game's save hook does
+    if (mode == "ext-card" || mode == "extcrash-card") ps2::saveext::stage({ps2::saveext::Chunk{"XTRA", 1, {1, 2, 3, 4}}});  // as the game's save hook does
     if (mode == "cut-file") {
         const char text[] = "the new file";
         return ps2::os::replace_file(card, text, sizeof text - 1) ? 0 : 1;  // never returns: cut before the rename
@@ -143,6 +143,7 @@ int run_child(const std::string &mode, const std::string &card) {
     ps2::iop::sio2::reset();
     ps2::iop::sio2::flush_cards();  // frame 0: the test switch marks the card as changed
     if (mode == "crash-card") return ps2::save_memory_card_after_crash(nullptr) == 1 ? 0 : 1;
+    if (mode == "extcrash-card") return ps2::save_memory_card_after_crash(nullptr) == 4 ? 0 : 1;
     ps2::flush_memory_card(false);
     return 0;
 }
@@ -431,6 +432,25 @@ void file_cases() {
 // written, never stops the card, and goes with the card into its backups and back out of them.
 Bytes extension(std::uint8_t mark) { return ps2::saveext::serialize({ps2::saveext::Chunk{"XTRA", 1, {mark, 0, 0, 0}}}); }
 void extension_cases() {
+    {
+        // after a crash it goes beside the crash copy of the card; the extension of the card file is not touched
+        const fs::path dir = fresh_folder(), card = dir / "card.ps2";
+        write_file(card, valid_card(12));
+        write_file(dir / "card.restreet", extension(1));
+        check(child("extcrash-card", card) == 0 && has_marker(read_file(dir / "card.crash.ps2")), "extension, crash: both copies were written");
+        check(read_file(dir / "card.crash.restreet") == ps2::saveext::serialize({ps2::saveext::Chunk{"XTRA", 1, {1, 2, 3, 4}}}),
+              "extension, crash: what the hook staged is beside the copy");
+        check(read_file(dir / "card.restreet") == extension(1), "extension, crash: the card's own is as it was");
+        // the next crash has none to give: the one above is not that card's
+        check(child("crash-card", card) == 0 && !fs::exists(dir / "card.crash.restreet"), "extension, crash without one: no old one is left");
+    }
+    {
+        const fs::path dir = fresh_folder(), card = dir / "card.ps2";
+        write_file(card, valid_card(13));
+        fs::create_directories(dir / "card.crash.restreet.tmp");  // it cannot be written
+        write_file(dir / "card.crash.restreet", extension(2));  // of an earlier crash
+        check(child("extcrash-card", card) == 1 && !fs::exists(dir / "card.crash.restreet") && has_marker(read_file(dir / "card.crash.ps2")), "extension, crash, not writable: the card copy is written");
+    }
     {
         const fs::path dir = fresh_folder(), card = dir / "card.ps2";
         check(child("ext-card", card) == 0 && has_marker(read_file(card)), "extension: the card is written");

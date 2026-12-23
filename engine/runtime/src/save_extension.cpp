@@ -4,6 +4,7 @@
 #include "ps2/os.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -380,6 +381,14 @@ std::vector<Chunk> g_previous;
 bool g_ours = false;
 bool g_known = false;  // g_previous was taken from a load, or from the file (a run that began from a quick save never loads)
 
+// The extension a crash copy of the card gets, ready to be written: the last one the game staged (still that one after the card file was
+// written) or loaded. A crash handler takes no lock and builds nothing: it takes the whole buffer out of here. Whoever takes a
+// buffer out owns it, so none is freed while another thread reads it.
+std::atomic<const std::vector<std::uint8_t> *> g_for_crash{nullptr};
+void keep_for_crash(const std::vector<Chunk> *chunks) {
+    delete g_for_crash.exchange(chunks ? new std::vector<std::uint8_t>(serialize(*chunks)) : nullptr);
+}
+
 bool read_bytes(const std::string &path, std::vector<std::uint8_t> &out) {
     std::ifstream in(os::path(path), std::ios::binary);
     if (!in) return false;
@@ -417,6 +426,7 @@ void use_card(const std::string &card) {
 
 void stage(std::vector<Chunk> chunks) {
     std::lock_guard<std::mutex> hold(g_lock);
+    keep_for_crash(&chunks);
     g_staged = std::move(chunks);
     g_has_staged = true;
 }
@@ -471,8 +481,14 @@ bool image(const std::string &card, bool card_changed, std::vector<std::uint8_t>
     return newest(path_for(card), out);
 }
 
+bool write_after_crash(const std::string &path) {
+    const std::vector<std::uint8_t> *bytes = g_for_crash.exchange(nullptr);  // not freed: the heap may be damaged
+    return bytes && os::replace_file(path, bytes->data(), bytes->size());
+}
+
 void reset_run() {
     std::lock_guard<std::mutex> hold(g_lock);
+    keep_for_crash(nullptr);
     g_staged.clear();
     g_has_staged = false;
     g_unwritten.clear();
@@ -537,6 +553,7 @@ extern "C" std::uint32_t ps2_saveext_players_loaded(const std::uint32_t *loaded,
         g_previous = chunks;
         g_ours = paired == Paired::yes;
         g_known = true;
+        keep_for_crash(paired == Paired::yes ? &chunks : nullptr);
         g_staged.clear();  // the boot serializations staged the table as built: never write that over this save's extension
         g_has_staged = false;
     }
