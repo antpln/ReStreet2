@@ -108,6 +108,8 @@ def memory_lines(entries: list) -> list[str]:
             raise ValueError(f"{where}: {at:#x} is memory ReStreet itself uses ({RUNTIME_MEMORY[0]:#x} to {RUNTIME_MEMORY[1] - 1:#x}, game/hooks.inc)")
         if CAMERA_TABLE <= at + size - 1 and at < CAMERA_TABLE + 16 + CAMERA_LIMIT * CAMERA_ROW.size:
             raise ValueError(f"{where}: {at:#x} is reserved for stadium cameras")
+        if disc_layer.SPARE[0] <= at + size - 1 and at < disc_layer.SPARE[1]:
+            raise ValueError(f"{where}: {at:#x} is reserved for the disc's file table")
         if radio_content.ADDED <= at + size - 1 and at < radio_content.ADDED_END:
             raise ValueError(f"{where}: {at:#x} is reserved for radio stations")
         if at % size:

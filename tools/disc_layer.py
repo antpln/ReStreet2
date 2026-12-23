@@ -15,6 +15,7 @@ from pathlib import Path
 
 SECTOR = 2048
 TABLE = Path(__file__).resolve().with_name("disc_table.json")
+SPARE = (0x90000, 0xA0000)  # where a longer file table goes (disc_table.json, "spare") and must end: the radio stations' table follows
 
 
 def table_hash(name: str) -> int:
@@ -94,6 +95,8 @@ class Layer:
             names = [n for n in table["files"]] + self.added
             blob = b"".join(struct.pack("<III", table_hash(f"/{n}"), *place(n)) + f"/{n}".encode("ascii").ljust(64, b"\0")
                             for n in sorted(names, key=lambda n: table_hash(f"/{n}")))
+            if table["spare"] + len(blob) > SPARE[1]:
+                raise ValueError(f"mods add {len(self.added)} files; the game's file table has room for {(SPARE[1] - SPARE[0]) // table['entry'] - len(table['files'])}")
             out = [f"1 {table['spare'] + i:x} 4 {struct.unpack_from('<I', blob, i)[0]:x}" for i in range(0, len(blob), 4)]
             return out + [f"1 {table['count_at']:x} 4 {len(names):x}", f"1 {table['pointer_at']:x} 4 {table['spare']:x}"]
         out = []

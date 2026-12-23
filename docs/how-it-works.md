@@ -94,7 +94,7 @@ MTAPMAN drives a multitap in port 2: device 0x21 on SIO2 ports 2 and 3, `12` ask
 - `DATA/AUDIO/PATHSONG.MPF` is EA PathFinder 5.1 (`tools/pathfinder.py`): one track, 47 songs, each a head node, an end node, about 2.3 s
   segments and two DJ marker nodes. `PRIME.MUS` holds the segments as SCHl streams of EA-XA R2, 32000 Hz stereo (`tools/ea_audio.py`).
 - Mods' stations are the game's own (`tools/radio_content.py`): songs added to the map, streams after PRIME.MUS, rows after the 47, and their
-  ids and first nodes at 0x90000 for the two places in the code that knew 47 (`radio_tracks`, `radio_head` in `game/hooks.inc`).
+  ids and first nodes at 0xa0000 for the two places in the code that knew 47 (`radio_tracks`, `radio_head` in `game/hooks.inc`).
 - A file can be longer than its place on the disc: `disc_layer.Layer.extend` moves it past the end of the disc as two spans of the manifest,
   the player's file and the bytes after it, and the game's table says where. A file that must move and finds no gap goes there too.
 

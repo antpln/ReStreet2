@@ -215,15 +215,16 @@ class Resources(unittest.TestCase):
         self.pack("a", 1, content={"memory": [{"address": "0x8f010", "bytes": 4, "value": 1}]})
         with self.assertRaisesRegex(ValueError, "memory ReStreet itself uses"):
             mod_content.memory_lines(json.loads((self.mods / "a/content.json").read_text())["memory"])
-        for at in (0x8F300, 0x8FFCC, 0x90000, 0x903C4):
+        for at in (0x8F300, 0x8FFCC, 0x90000, 0x9FFFC, 0xA0000, 0xA03C4):
             with self.assertRaisesRegex(ValueError, "reserved for"): mod_content.memory_lines([{"address": hex(at), "value": 1}])
-        self.assertEqual(mod_content.memory_lines([{"address": "0x903c8", "value": 1}]), ["1 903c8 4 1"])
+        self.assertEqual(mod_content.memory_lines([{"address": "0xa03c8", "value": 1}]), ["1 a03c8 4 1"])
 
     def test_the_runtimes_own_memory_does_not_overlap(self):
-        """Stadium cameras and radio stations each keep a table there; full, they must not reach into one another."""
+        """Stadium cameras, the disc's file table and radio stations each keep a table there; full, they must not reach into one another."""
         cameras = mod_content.camera_patches({i: (1, *[0.0] * 8) for i in range(mod_content.CAMERA_LIMIT)})
         camera_end = int(cameras[-1].split()[1], 16) + 4
-        spans = [mod_content.RUNTIME_MEMORY, (mod_content.CAMERA_TABLE, camera_end), (mod_content.radio_content.ADDED, mod_content.radio_content.ADDED_END)]
+        spans = [mod_content.RUNTIME_MEMORY, (mod_content.CAMERA_TABLE, camera_end), mod_content.disc_layer.SPARE, (mod_content.radio_content.ADDED, mod_content.radio_content.ADDED_END)]
+        self.assertEqual(json.loads(mod_content.disc_layer.TABLE.read_text())["spare"], mod_content.disc_layer.SPARE[0])
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), spans)
 
     def test_conflicts_name_only_what_concerns_the_switched_mod(self):

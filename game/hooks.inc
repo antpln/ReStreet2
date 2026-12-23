@@ -2,7 +2,8 @@
 // Memory the game never uses: 0x8f000 the pack venue that is chosen (0: none), 0x8f010 how many there are, then {its id, its base venue's id};
 // 0x8f200 the front-end screen the engine offers its pages on: 1 Pick Sides, 3 the Options list, 0 another one;
 // 0x8f300 to 0x8ffcf the stadium cameras (stadium_camera_row);
-// 0x90000 how many tracks mods add, 0x90004 how many radio stations, then {track id, its first node in the music map} (radio_head).
+// 0x90000 to 0x9ffff the disc's file table when mods add files (tools/disc_layer.py);
+// 0xa0000 how many tracks mods add, 0xa0004 how many radio stations, then {track id, its first node in the music map} (radio_head).
 static inline std::uint32_t code_imm(std::uint32_t at) { return static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(ld16(at)))); }
 // PS2_VENUE_LOG and the others write to stderr with dprintf (no <cstdio> here: the game has functions of those names). Windows' C library
 // has no dprintf, and the game would not link: there it is this one.
@@ -149,7 +150,7 @@ static inline void player_table_loaded(std::uint32_t obj) {
 // Radio stations mods add (tools/radio_content.py, docs/sdk.md, Radio stations) are the game's own: their tracks are rows of xdbeatrax
 // after its 47, songs of the music map and streams of PRIME.MUS, and the station a row names (f1) is 4 and on. The game knows its 47
 // tracks in two places: SetRadioStation looks through that many rows, and a table (0x4b51d0) gives each track's first node.
-constexpr std::uint32_t kRadioTracks = 47u, kRadioAdded = 0x90000u, kRadioMax = 120u;
+constexpr std::uint32_t kRadioTracks = 47u, kRadioAdded = 0xA0000u, kRadioMax = 120u;
 static inline std::uint32_t radio_tracks() {
     const std::uint32_t n = ld32(kRadioAdded);
     return kRadioTracks + (n < kRadioMax ? n : kRadioMax);
