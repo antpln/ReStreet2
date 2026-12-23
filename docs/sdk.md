@@ -39,7 +39,7 @@ Characters: `./restreet sdk rig rig.glb` writes the game's skeleton (56 joints, 
 stick figure to delete. Model over it in any 3D program, weight to its joints (up to four per vertex), export a GLB with one texture. The game
 moves your vertices about its own joints, so keep them where they are; what bends and what stays rigid is your weighting.
 
-Finding things: `sdk list players|teams|stadiums|tables|files|textures [WORD]`, `sdk show TABLE`, `sdk find TEXT`, `sdk schema`.
+Finding things: `sdk list players|teams|stadiums|cameras|tables|files|textures [WORD]`, `sdk show TABLE`, `sdk find TEXT`, `sdk schema`.
 
 ## content.json
 
@@ -102,7 +102,8 @@ moving part. Keep paths behind the walls: players and the ball do not collide wi
 Each station comes after the game's four in Radio Stations and plays the way they do: the game's music system plays its tracks one after
 another, and the box in the corner names the track, artist and album. A track is a 16-bit WAV file
 (any rate, mono or stereo), or any file [ffmpeg](https://ffmpeg.org) reads if it is installed; a track without a title is named after its
-file. Up to 25 tracks a station, 120 tracks in all mods together. `bpm` (default 120) is the track's tempo, which the game times its
+file. Up to 25 tracks a station, 120 tracks in all mods together. A station's `name` has up to 24 characters, its `description` up to 120, a title,
+artist or album up to 60. `bpm` (40 to 250, default 120) is the track's tempo, which the game times its
 changes of song by. The tracks become the game's own kind of music (EA's ADPCM at 32000 Hz, about 2.3 s a piece), once: it takes a few
 seconds a track the first time, and it is kept in the mods cache.
 
@@ -173,7 +174,7 @@ so the id never moves. `DATA/mod-ids.json` records, for each mod (its `id`, or i
 recorded id. A new one takes the lowest id of its range that no game row and no recorded entity holds. That includes mods that are
 turned off and folders deleted by hand. Turning mods on or off, changing priorities and upgrading a mod therefore change no id. An upgrade
 keeps the ids of entities with the same key, and the id of an entity the new version dropped stays reserved. Ranges: players 616 to 799,
-teams 320 to 499, added stadiums 101 to 132. A full range is an error that says how many ids installed mods keep. It never reuses an id.
+teams 320 to 499, added stadiums 101 to 132. There can be at most 40 teams at once, the game's own included. A full range is an error that says how many ids installed mods keep. It never reuses an id.
 `./restreet mod-remove FOLDER` uninstalls a mod and frees its ids. The card is copied to `DATA/backups` first. To move a pack that had
 no `id` to an `id`, give it one in place: the next game moves its record to the id.
 
@@ -189,6 +190,7 @@ turning the mod off and on again, and other mods coming and going; `mod-remove` 
 | table cell (`tables`: table, row, column) | refused | the later declares the earlier |
 | `memory` bytes | refused | the later declares the earlier |
 | stadium place (`replaces`) | refused | the later declares the earlier |
+| match view (`cameras` `side` or `end`, one pitch of `venue_cameras`) | refused when the mods are put together | never |
 | picture (`textures/`, same key) | warning: the later is shown | declared: no warning |
 | key in content.json, or shown name of an added player, team or stadium | refused | never |
 

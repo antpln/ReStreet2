@@ -4,13 +4,13 @@ Making mods: [sdk.md](sdk.md).
 
 ReStreet reads mods from folders, so the disc files are never changed.
 
-
 To switch a mod off without removing it, pause (F1, or Select + Start), choose Mods, and turn it off; it counts from the next start.
 
 ## Install, disable, check
 
-- Put the unpacked folder of a mod in `~/.local/share/restreet/mods/`. Mods are read each time the launcher starts.
-- To disable one, add `.off` to its folder name. `--no-mods` starts the game without any.
+- `./restreet mod-add FOLDER|ZIP|GIT-URL`, or put the unpacked folder of a mod in `mods` in the
+  [data folder](wiki/Getting-Started.md#where-your-data-lives). Mods are read each time the game starts.
+- To disable one, `./restreet mod-switch FOLDER off`, or add `.off` to its folder name. `./restreet play --no-mods` starts the game without any.
 - To see what is wrong with the installed mods, or with one you are making:
 
 ```sh
@@ -26,7 +26,7 @@ mods/my-mod/
   mod.json
   files/      replaced game files, in the same folders as on the disc   (optional)
   textures/   replaced pictures and textures_index.tsv                  (optional)
-  content.json  new players and teams, changed game tables              (optional)
+  content.json  players, teams, stadiums, cameras, radio stations, game tables, memory   (optional)
 ```
 
 `mod.json`:
@@ -38,7 +38,7 @@ mods/my-mod/
 The optional `sdk` integer declares the pack format. Older packs default to 1. Run `./restreet sdk version` to check support.
 Packs apply in order of `priority`, lowest first (then folder name). Two mods may not change the same disc file, table cell, memory or
 stadium place unless the later one names the earlier in `"overrides": ["other.mod"]` (or in `dependencies`). Shared pictures only warn.
-Rules, and what `DATA/mod-ids.json` is: [sdk.md, How mods stay apart](sdk.md#how-mods-stay-apart).
+Rules, and what `mod-ids.json` in the data folder is: [sdk.md, How mods stay apart](sdk.md#how-mods-stay-apart).
 
 ## Players, teams, tables
 
@@ -81,13 +81,17 @@ Rules, and what `DATA/mod-ids.json` is: [sdk.md, How mods stay apart](sdk.md#how
   left at +x, in metres, and weight each vertex to up to four of the game's joints; leave the joints where they are. The game animates it
   with its own bones, so how it bends is your weighting. `height` scales the player (72 = as modelled). Up to 14 bones and 30 different
   weightings per character.
+- The other entries have their own guides: [`cameras`](sdk-tools.md#tune-the-tracking-cameras) and
+  [`venue_cameras`](sdk-tools.md#set-a-stadium-camera) for the match views (a stadium has its own `camera` or
+  [`cameras`](sdk-tools.md#tune-tracking-for-one-stadium)), [`radios`](sdk.md#radio-stations) for radio stations and
+  [`memory`](sdk.md#memory) for values of the running game. `./restreet sdk schema` lists every field with its limits.
 - Ids are sticky: a player, team or stadium keeps the id it first got while its mod is installed, whatever else is on and in whatever
-  order (DATA/mod-ids.json). `./restreet mod-remove FOLDER` frees them.
+  order (`mod-ids.json` in the data folder). `./restreet mod-remove FOLDER` frees them.
 
 ## Pictures
 
-1. Start the launcher with `--dump-textures` and visit what you want to change. Pictures are written to
-   `~/.local/share/restreet/texture-dump/` with `textures_index.tsv`. `./restreet sdk list textures` does the same for the pictures
+1. Start the game with `./restreet play --dump-textures` and visit what you want to change. Pictures are written to
+   `texture-dump` in the data folder with `textures_index.tsv`. `./restreet sdk list textures` does the same for the pictures
    on the disc, without playing. Do not share either: they are the game's own art.
 2. Copy `textures_index.tsv` and the pictures you change into `textures/`. The index may list pictures you do not include.
 3. Edit. Keep the size, or make it exactly 2, 4 or 8 times larger. Keep the index's width and height: they are the original's.
@@ -100,6 +104,6 @@ Text the game draws itself cannot be replaced by a picture.
 ## Game files
 
 Put a changed file at its disc path, such as `files/DATA/STADIUM/BRAZIL.BIG`. Upper or lower case does not matter.
-It may not be larger than the original, and `FE.VIV` and `FE.BH` cannot be replaced whole because the launcher edits them.
+It may not be larger than the original, and `FE.VIV` and `FE.BH` cannot be replaced whole because ReStreet edits them.
 
 Share only your own work. A changed copy of a whole game file still contains the original's data.

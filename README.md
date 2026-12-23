@@ -11,7 +11,7 @@ rather than inside an emulator window.
 - **Preservation.** Old console games are easy to lose. A native port that is built from your own disc keeps this one playable without
   redistributing anything that is not ours to share.
 - **Modern systems.** Play on current Windows, Linux and macOS machines, with proper controller support and screens the original never saw.
-- **Mods.** Teams, players, stadiums and artwork can be added, shared and mixed, and an SDK is there for people who want to make their own.
+- **Mods.** Teams, players, stadiums, radio stations and artwork can be added, shared and mixed, and an SDK is there for people who want to make their own.
 
 ## What you can do
 

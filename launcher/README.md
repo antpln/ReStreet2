@@ -20,6 +20,8 @@ launcher/
     src/controller.rs       native gamepad input and local file browsing
     src/commands.rs         what the page calls (system_check, run_setup, play, add_mod, ...)
     src/protocol.rs         runs restreet, parses its JSON lines, log files, ring buffer, cancel (+ unit tests)
+    src/runtime.rs          which runtime runs: the bundled one or one chosen in Versions
+    src/semver.rs           version order and ranges, as tools/semver.py
     src/platform/mod.rs     the Host trait: the only interface to the operating system
     src/platform/macos.rs   bundle paths, data folder, xcode-select, Finder, Console, sysctl
     src/platform/linux.rs   ~/.local/share/restreet, RESTREET_TOOLCHAIN=own, xdg-open, AppImage variables
@@ -28,13 +30,14 @@ launcher/
     src/settings.rs         <data>/launcher.json: chosen disc, setup done, restreet tag built with
     src/update.rs           GitHub Releases check and version order (+ unit tests)
   scripts/
-    fetch_python.sh         python-build-standalone (aarch64-apple-darwin, install_only) + numpy, Pillow, cmake, ninja
+    fetch_python.sh         python-build-standalone for this system (install_only) + numpy, Pillow, cmake, ninja, certifi, cryptography
     fetch_sdl2.sh           SDL2.framework from the official SDL release .dmg (headers, CMake config, library)
     stage_restreet.sh [TAG] git archive of the pinned restreet tag into resources/restreet
     make_dmg.sh             all of the above, tauri build, resources into the app, ad-hoc signature, DMG
     make_linux.sh           Python + restreet, tauri build: AppImage and .deb (resources in /usr/lib/ReStreet)
     make_windows.sh         Python + restreet, tauri build: per-user NSIS setup .exe (resources beside ReStreet.exe)
-  docs/open-anyway.md       the guide in the DMG for Gatekeeper's "Open Anyway" (screenshots: docs/images/)
+  tests/onboarding.cjs      the page with a mock Tauri bridge (npm test)
+  docs/open-anyway.md       the guide in the DMG for Gatekeeper's "Open Anyway"
 ```
 
 ## How it talks to `restreet`
@@ -56,17 +59,20 @@ stay in memory for Copy diagnostics.
 | `check_disc` | `check-disc ISO --json` | `progress.{done, total}`, `error.{code, text}`, `done.ok` |
 | `run_setup` | `setup ISO --json` | `stage.{name, index, count, skipped?, label?}`, `progress.{done, total}`, `log.text`, `error`, `done.ok` |
 | `run_build` | `build --json` | same as setup |
-| `play` | `play --json` | exit code / `error.code == "game_failed"`; crash log = `result.game_log`, else `result.log`, else a `.log` path in a line, else the launcher's log |
+| `play` | `play --json`, with `--no-mods` for **Start without mods** | exit code / `error.code == "game_failed"`; crash log = `result.game_log`, else `result.log`, else a `.log` path in a line, else the launcher's log |
 | `list_mods` | `mods --json` | `result.mods[].{folder, name, path, enabled, errors[]}` |
+| `mod_releases` | `mod-releases list\|install ... --json` | `result.versions[]`, `done.ok`, `error.text` |
 | `add_mod` | `mod-add SOURCE --json` | `done.ok`, `error.text`, `log.text` |
 | `known_mods` | none: reads `game/mods.json` of the bundled source | |
 | `toggle_mod` | `mod-switch FOLDER on\|off --json` | `done.ok`, `error.text` |
 | `copy_diagnostics` | uses the cached `version --json` | the whole `result` (`version`, `commit`, `python`, `platform`, `machine`) |
-| `rebuild_needed` | `.restreet-tag` in the bundle, else `version --json` `version` (or `tag`) | |
+| `rebuild_needed` | `status --json`; a `restreet` without it: `.restreet-tag` in the bundle, else `version --json` | `result.operations[].when` |
+| `repair` | `repair --json` | `done.ok`, `result.playable` |
+| `runtimes` | none: `tools/runtimes.py COMMAND --json` of the bundled source ([commands](../docs/runtime-releases.md#commands-for-tools-and-agents)) | the whole `result` |
 
 ## Run it while developing
 
-Needs Rust, Node 18 or newer, the Tauri build dependencies for your platform and the Python dependencies listed in the main README (or bundled resources).
+Needs Rust, Node 18 or newer, the Tauri build dependencies for your platform and the Python packages of the [command-line setup](../docs/wiki/Getting-Started.md#command-line-alternative) (or bundled resources).
 
 ```sh
 cd launcher
@@ -87,7 +93,7 @@ From `launcher/`, `npm run check-ui` checks syntax. `npm test` exercises onboard
 The packaging scripts archive a Git commit. Set `RESTREET_TAG=HEAD` to include the latest committed setup and runtime changes.
 For uncommitted changes use `npx tauri dev`. Release builds use the version in `restreet-tag.txt` unless overridden.
 
-The test workflow builds the Linux AppImage and Windows installer for main and affected pull requests. Its manual run also builds the Apple Silicon DMG.
+The test workflow builds the Linux AppImage, the Windows installer and the Apple Silicon DMG for main and for pull requests that touch what they contain.
 Find the packages under **Artifacts** on that run as `ReStreet-linux`, `ReStreet-windows-setup` and `ReStreet-macos`.
 
 ## Build the DMG
