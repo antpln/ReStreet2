@@ -122,6 +122,17 @@ class DevTools(unittest.TestCase):
             with self.subTest(words), self.assertRaisesRegex(ValueError, words):
                 sdk_player.Character(body, config)
 
+    def test_failed_new_leaves_nothing_in_the_way(self):
+        args = ["new", "model", "again", "--into", str(self.root / "mods")]
+        with mock.patch.object(sdk, "block_player", side_effect=SystemExit("no game yet")), self.assertRaises(SystemExit):
+            sdk.main(args)
+        self.assertFalse((self.root / "mods/again").exists())
+        with mock.patch.object(rig, "load", return_value=fake_skeleton.bones()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(sdk.main(args))
+            with self.assertRaisesRegex(SystemExit, "exists already"):
+                sdk.main(args)
+        self.assertTrue((self.root / "mods/again/mod.json").is_file())
+
     def test_match_camera_tracks(self):
         import struct
         import disc_layer

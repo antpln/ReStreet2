@@ -98,6 +98,14 @@ def new(kind, name, into):
     at = (into or MODS) / name
     if at.exists(): sys.exit(f"{at} exists already.")
     at.mkdir(parents=True)
+    try: fill(kind, name, at)
+    except BaseException:  # no game yet, no Pillow, Ctrl-C: a half-made mod would only block the next try
+        shutil.rmtree(at)
+        raise
+    print(at)
+
+
+def fill(kind, name, at):
     title = name.replace("-", " ").replace("_", " ").title()
     content = {}
     player = lambda like, last, number, position: {"like": like, "last_name": last, "number": number, "position": position, "height": 72,
@@ -154,7 +162,6 @@ def new(kind, name, into):
     if kind not in ("shirt", "texture"):
         distribution["ready"] = ready
     (at / "distribution.json").write_text(json.dumps(distribution, indent=2) + "\n")
-    print(at)
 
 
 # --- look ---
