@@ -53,7 +53,7 @@ Example metadata uses placeholder hashes. Set `versions` to the complete content
   "versions": {
     "schema": 1,
     "components": {"runtime":"0.1.0","launcher":"0.1.0","engine":"0.1.0","game":"0.1.0","sdk":"0.1.0"},
-    "formats": {"mod":2,"launcher_protocol":1,"online_protocol":3,"save_state":12}
+    "formats": {"mod":2,"launcher_protocol":1,"online_protocol":4,"save_state":12}
   },
   "assets": {"restreet-runtime-v0.1.0.tar.gz":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
 }

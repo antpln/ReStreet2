@@ -58,7 +58,7 @@ delay N frames", and F10 (or Options > Graphics > Frame rate) keeps the measured
 for a frame only once it has that frame, so all computers switch at the same frame and the match stays the same everywhere. When the delay
 grows, the frames in between repeat each player's last presses; when it shrinks, the presses of a frame or two are dropped. Tests:
 `ps2netplaytest` (a 150 ms network starting at delay 2 goes to 11 at the first frames; a LAN starting at 10 comes down to 2; both
-computers get the same frames and every port's presses only go forward). Online protocol 3: an older build cannot join.
+computers get the same frames and every port's presses only go forward). Online protocol 4: an older build cannot join, and this one cannot join an older host.
 
 **Same game.** Every computer needs the same disc (the PAL SLES-53797) and the same game mods; the host refuses one that differs and says
 so. Builds of the engine may differ. Every second the computers compare a digest of the game's memory; if they no longer play the same
