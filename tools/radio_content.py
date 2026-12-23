@@ -19,7 +19,6 @@ from pathlib import Path
 
 
 import disc_layer
-import ea_audio
 import pathfinder
 import refpack
 
@@ -79,6 +78,7 @@ def tracks_of(station: dict) -> list[dict]:
 def encoded(cache, path: Path) -> list[tuple[bytes, int]]:
     """The song's streams (tools/ea_audio.py), once per file content (the mods cache)."""
     def build():
+        import ea_audio  # here: it needs numpy, which building and playing without radio mods do not
         streams = ea_audio.encode_song(ea_audio.read_audio(path))
         return {f"{k:05d}": s for k, (s, _) in enumerate(streams)}, [ms for _, ms in streams]
     data, lengths = cache.convert([b"ea_audio 1", path.read_bytes()], build)
