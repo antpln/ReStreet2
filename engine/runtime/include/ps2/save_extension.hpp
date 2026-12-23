@@ -51,12 +51,21 @@ Paired rebuild(const std::vector<Chunk> &chunks, const Keys &keys, const Row *lo
 
 // The file of a card file: "card.ps2" -> "card.restreet".
 std::string path_for(const std::string &card);
+// Where an extension waits while the card it belongs to is written: "card.restreet.next". The card and its extension are two files, so a
+// run can be killed between them; the save on the card then finds its extension here (load_next).
+std::string next_for(const std::string &extension);
 // The card file this run uses (runtime/src/iop/sio2.cpp, when it loads the card); "" for none.
 void use_card(const std::string &card);
 // What goes out with the next card write (the hook of the game's save); replaces anything staged before.
 void stage(std::vector<Chunk> chunks);
 // The extension of the card in use: false when there is none or it cannot be used (a bad one is copied aside first, once).
 bool load(std::vector<Chunk> &out);
+// The extension a run that was killed left waiting: false when there is none or it is damaged. The caller checks that it pairs.
+bool load_next(std::vector<Chunk> &out);
+// Puts such an extension in its place.
+void use_next(const std::vector<Chunk> &chunks);
+// sio2.cpp, right before the card file is written: the staged chunks go to the waiting file.
+void card_will_be_written(const std::string &card);
 // sio2.cpp, right after the card file was written: the staged chunks go to its extension. A write that fails is said once and
 // kept for retry(); until it succeeds, load() and image() give what should have been written.
 void card_written(const std::string &card);

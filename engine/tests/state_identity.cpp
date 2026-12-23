@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -46,8 +47,23 @@ bool contains(const std::vector<std::uint8_t> &bytes, const std::string &part) {
     return std::search(bytes.begin(), bytes.end(), part.begin(), part.end()) != bytes.end();
 }
 
+std::vector<std::uint8_t> read_state(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(in.tellg()));
+    in.seekg(0);
+    check(bool(in.read(reinterpret_cast<char *>(bytes.data()), bytes.size())), "read state for the test");
+    return bytes;
+}
+
+// The state as engines before the checksum wrote it: without the "sum", its 8 bytes and the second "end" (system.cpp, seal_state).
+std::vector<std::uint8_t> unsealed(const std::vector<std::uint8_t> &state) {
+    const bool sealed = state.size() > 24 && std::memcmp(state.data() + state.size() - 24, "sum\0\0\0\0", 8) == 0;
+    return {state.begin(), state.end() - (sealed ? 24 : 0)};
+}
+
 // The same state as a version 11 file: the identity block (tag, then four counted texts) taken out and the version set to 11.
-std::vector<std::uint8_t> as_version_11(const std::vector<std::uint8_t> &state) {
+std::vector<std::uint8_t> as_version_11(const std::vector<std::uint8_t> &sealed) {
+    const std::vector<std::uint8_t> state = unsealed(sealed);
     std::size_t at = 12 + 8;
     for (int field = 0; field < 4; ++field) {
         std::uint32_t n = 0;
@@ -91,8 +107,7 @@ void round_trip(const fs::path &dir) {
     ps2::set_state_identity(kMade);
     set_marker(0x1234u);
     check(ps2::save_state(path), "save a state");
-    std::ifstream in(file, std::ios::binary);
-    const std::vector<std::uint8_t> state{std::istreambuf_iterator<char>(in), {}};
+    const auto state = read_state(file);
     check(version_of(state) == 12, "a state is written as version 12 (got " + std::to_string(version_of(state)) + ")");
     check(contains(state, "Street Team 1.3.0") && contains(state, "aa11"), "the state holds the label and the mod set");
 
@@ -127,8 +142,7 @@ void round_trip(const fs::path &dir) {
     const fs::path file10 = dir / "version10.state";
     check(ps2::save_state(ps2::os::utf8(file10)), "save a version 10 state");
     ps2::write_states_as(0);
-    std::ifstream in10(file10, std::ios::binary);
-    const std::vector<std::uint8_t> v10{std::istreambuf_iterator<char>(in10), {}};
+    const auto v10 = read_state(file10);
     check(version_of(v10) == 10 && !contains(v10, "aa11"), "the file is version 10, without an identity");
     check(v10.size() < state.size(), "version 10 is shorter (no identity, no pads 3 and 4)");
     set_marker(0x5678u);
@@ -138,13 +152,127 @@ void round_trip(const fs::path &dir) {
     check(ps2::load_state(ps2::os::utf8(file10), &refused) && !refused, "loaded from its file, not refused");
     check(!ps2::load_state(path, &refused) && refused, "a refused file says so (main.cpp then starts the game from the beginning)");
 
-    std::vector<std::uint8_t> damaged = state;
+    std::vector<std::uint8_t> damaged = unsealed(state);
     const std::uint32_t huge = 1u << 30;
     std::memcpy(damaged.data() + 12 + 8, &huge, sizeof huge);
     set_marker(0x5678u);
     check(!load(damaged, kMade, why) && marker() == 0x5678u, "a damaged identity is a failed load, before the machine is touched");
 }
 
+// Damaged state files. Every one is refused with a reason, and the running machine is as it was, byte for byte (a save made after the
+// failed load is the one made before it). Files without the checksum, as engines before it wrote them, are damaged behind its back: a
+// load of those fails in the middle, and swap_state puts the machine back.
+void damage(const fs::path &dir) {
+    const std::string path = ps2::os::utf8(dir / "damaged.state"), again = ps2::os::utf8(dir / "again.state");
+    const auto write = [&](const std::vector<std::uint8_t> &bytes) {
+        std::ofstream(ps2::os::path(path), std::ios::binary).write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+    ps2::set_state_identity(kMade);
+    set_marker(0x1111u);
+    check(ps2::save_state(path), "damage: save a state");
+    auto state = read_state(ps2::os::path(path));
+    const auto old = unsealed(state);
+    check(old.size() + 24 == state.size(), "damage: a state has a checksum");
+    check(std::memcmp(state.data() + state.size() - 8, "end\0\0\0\0", 8) == 0, "damage: the file ends with \"end\", which engines before the checksum look for");
+    std::string why;
+    set_marker(0x2222u);
+    check(load(old, kMade, why) && marker() == 0x1111u, "damage: a state without a checksum still loads: " + why);
+
+    set_marker(0x2222u);
+    check(ps2::save_state(again), "damage: save the running machine");
+    const std::vector<std::uint8_t> running = read_state(ps2::os::path(again));
+    const auto kept = [&](const std::string &what) {
+        check(ps2::save_state(again) && read_state(ps2::os::path(again)) == running, what + ": the machine is as it was before the load");
+    };
+    // where every section begins, in the order of the file
+    std::vector<std::pair<std::string, std::size_t>> sections;
+    std::size_t from = 12;
+    for (const char *name : {"ident", "ee", "eekern", "eehw", "dmac", "vif", "vu", "ipu", "gs", "gif", "iop", "iopkern", "ioplibs", "cdvd", "cdvdfsv", "iophw",
+                             "sio2", "spu2", "iopio", "sif", "end"}) {
+        std::uint8_t tag[8] = {};
+        std::memcpy(tag, name, std::strlen(name));
+        const auto at = std::search(state.begin() + static_cast<std::ptrdiff_t>(from), state.end(), tag, tag + 8);
+        check(at != state.end(), std::string("damage: section ") + name);
+        if (at == state.end()) return;
+        from = static_cast<std::size_t>(at - state.begin());
+        sections.emplace_back(name, from);
+    }
+    bool lost = false;
+    for (const auto &[name, at] : sections)
+        for (const int by : {-1, 0, 1, 8}) {
+            const std::size_t size = at + static_cast<std::size_t>(by);
+            if (size == old.size()) continue;  // the whole state, only its checksum is missing: it is an old file
+            const std::string what = "cut at " + name + (by < 0 ? "" : "+") + std::to_string(by);
+            const std::vector<std::uint8_t> cut(state.begin(), state.begin() + static_cast<std::ptrdiff_t>(size));
+            check(!load(cut, kMade, why) && !why.empty(), what + ": refused");
+            check(marker() == 0x2222u, what + ": nothing was changed");
+            // cut, but with the end a whole file has: only the load itself can find it
+            if (size == old.size() - 8) continue;  // adding "end" would reconstruct the exact released file
+            std::vector<std::uint8_t> joined = cut;
+            const char end[8] = {'e', 'n', 'd'};
+            joined.insert(joined.end(), end, end + 8);
+            check(!load(joined, kMade, why) && !why.empty(), what + ", with an end: refused");
+            check(marker() == 0x2222u, what + ", with an end: the memory is as it was");
+        }
+    kept("cut files");
+
+    std::mt19937 random(20261223u);
+    for (int i = 0; i < 200; ++i) {
+        auto &flipped = state;
+        // the first 40 near a section's begin, where the counts are; not in the last 24 bytes: they are the checksum's own
+        const std::size_t at = i < 40 ? std::min(old.size() - 1, sections[random() % sections.size()].second + random() % 64) : random() % old.size();
+        const std::uint8_t bit = static_cast<std::uint8_t>(1u << random() % 8);
+        flipped[at] ^= bit;
+        check(!load(flipped, kMade, why) && !why.empty() && marker() == 0x2222u, "bit flipped at " + std::to_string(at) + ": refused, nothing was changed");
+        flipped[at] ^= bit;
+    }
+    for (std::size_t at = old.size(); at < state.size(); ++at) {
+        state[at] ^= 1;
+        check(!load(state, kMade, why) && !why.empty() && marker() == 0x2222u, "damage in the trailer is refused");
+        state[at] ^= 1;
+    }
+    state.insert(state.end(), old.end() - 8, old.end());
+    check(!load(state, kMade, why) && !why.empty(), "an extra end cannot hide a checksum");
+    state.resize(state.size() - 8);
+    kept("flipped bits");
+
+    // a damaged count in a file without a checksum: an error, not gigabytes of memory
+    std::vector<std::uint8_t> counts = old;
+    for (const char *name : {"eekern", "ipu", "ioplibs", "spu2", "iopio"}) {
+        const auto section = std::find_if(sections.begin(), sections.end(), [&](const auto &s) { return s.first == name; });
+        const std::uint32_t huge = 0xFFFFFFF0u;
+        std::memcpy(counts.data() + section->second + 8, &huge, sizeof huge);
+        write(counts);
+        check(!ps2::swap_state(path, &lost) && !lost, std::string("damaged count in ") + name + ": refused and undone");
+        std::memcpy(counts.data() + section->second + 8, old.data() + section->second + 8, sizeof huge);
+    }
+    const auto offset = [&](const char *name) {
+        return std::find_if(sections.begin(), sections.end(), [&](const auto &s) { return s.first == name; })->second;
+    };
+    const auto spu = offset("spu2");
+    std::memset(counts.data() + spu + 8, 0, 4);
+    check(!load(counts, kMade, why) && contains(why, "SPU2"), "an empty SPU2 RAM vector cannot be indexed");
+    counts = old;
+    std::memset(counts.data() + spu - 9, 0xff, 8);
+    check(!load(counts, kMade, why) && contains(why, "card position"), "a bad erase position is refused");
+    kept("damaged counts");
+
+    // Valid layout, missing HLE server. Only the actual load can discover this, after it has replaced RAM.
+    // Five words, a boolean, empty outgoing queue and server count precede the first key.
+    counts = old;
+    const auto first = offset("sif") + 8 + 5 * 4 + 1 + 4 + 4;
+    std::memset(counts.data() + first, 0xff, 4);
+    write(counts);
+    check(!ps2::swap_state(path, &lost) && !lost && marker() == 0x2222u, "late failure: the memory is put back");
+    kept("late load failure");
+
+    write({});
+    check(!ps2::swap_state(path, &lost) && !lost, "an empty file: refused");
+    write(std::vector<std::uint8_t>(state.size(), 0x5A));
+    check(!ps2::swap_state(path, &lost) && !lost, "a file that is not a state: refused");
+    kept("foreign files");
+    write(state);
+    check(ps2::swap_state(path, &lost) && !lost && marker() == 0x1111u, "the whole state still loads after all of this");
 }
 
 // A recording made from a state names the state's file; a replay reads its start frame back (quick_keys.inc).
@@ -163,6 +291,8 @@ void replay_start() {
     check(!ps2::parse_replay_start("e 1200\n", frame), "another line: not a start line");
 }
 
+}
+
 int main() {
     ps2::boot(0x00100000u, {});
     parse();
@@ -174,6 +304,7 @@ int main() {
         check(false, "create a temporary folder");
     } else {
         round_trip(dir);
+        damage(dir);
         fs::remove_all(dir, error);
     }
     std::printf("state identity: %d failed\n", failed);

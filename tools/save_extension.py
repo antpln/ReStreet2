@@ -148,8 +148,15 @@ def write(path: Path, chunks: list[Chunk]) -> None:
     body = pack_chunks(chunks)
     path = Path(path)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(MAGIC + struct.pack("<HHI", FORMAT, len(chunks), zlib.crc32(body)) + body)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(MAGIC + struct.pack("<HHI", FORMAT, len(chunks), zlib.crc32(body)) + body)
+            f.flush()
+            os.fsync(f.fileno())  # else a power cut after the replace can leave an empty file under the name
+        os.replace(tmp, path)
+    except OSError:  # a full disk: the old file is still whole
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def mod_name(mod: str) -> str:

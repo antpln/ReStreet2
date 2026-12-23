@@ -240,6 +240,7 @@ def online_card(session, image):
     computer, and the game would take players' stats from it that the others do not have."""
     card = session / "card.ps2"
     card.with_suffix(".restreet").unlink(missing_ok=True)
+    card.with_suffix(".restreet.next").unlink(missing_ok=True)  # and one a killed run left waiting (engine save_extension.cpp)
     if image is not None: card.write_bytes(image)
     else: card.unlink(missing_ok=True)
     return card

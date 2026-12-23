@@ -142,6 +142,9 @@ void write_states_as(std::uint32_t version);
 bool load_state(const std::string &path, bool *refused = nullptr);
 // `why`, when given, gets the reason a load failed or was refused (StateIdentity below); `refused` as above
 bool load_state(const std::uint8_t *data, std::size_t size, std::string *why = nullptr, bool *refused = nullptr);
+// The same into a machine that runs: a load that fails leaves the machine as it was. `lost`, when given, is set when that was not possible
+// and the game must not go on.
+bool swap_state(const std::string &path, bool *lost = nullptr);
 
 // What a save state was made with (state version 12 on, docs/versioning.md): the engine and game integration versions, the set of mods
 // (an opaque id; tools/snapshot_identity.py makes it) and a label for people (the mods' names). A run gets its own from
