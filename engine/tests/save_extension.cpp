@@ -276,6 +276,41 @@ void quick_save_run_keeps_mods_that_are_off() {
     fs::remove_all(dir);
 }
 
+// What a crash handler writes: the last staged extension, also once the card file has it, or the one that was loaded; never the copy
+// the boot staged before a load.
+void crash_copy() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "ps2saveexttest-crash";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const std::string card = (dir / "card.ps2").string(), copy = (dir / "card.crash.restreet").string();
+    const auto bytes = [&] {
+        std::ifstream in(copy, std::ios::binary);
+        return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    reset_run();
+    use_card(card);
+    check(!write_after_crash(copy) && !fs::exists(copy), "crash: nothing to write, no file");
+    const std::uint32_t saved[] = {1, 1, 10, 10, 10, 10, 10}, boot[] = {1, 1, 5, 5, 5, 5, 5};
+    ps2_saveext_players_saved(saved, 1, 1);
+    std::vector<std::uint8_t> staged;
+    check(image(card, true, staged) && write_after_crash(copy) && bytes() == staged, "crash: the staged extension is written");
+    check(!write_after_crash(copy), "crash: once");
+    ps2_saveext_players_saved(saved, 1, 1);
+    card_written(card);
+    check(write_after_crash(copy) && bytes() == staged, "crash: also after the card file was written");
+    ps2_saveext_players_saved(boot, 1, 1);
+    std::vector<std::uint32_t> out(7 * kTable);
+    check(ps2_saveext_players_loaded(saved, 1, boot, 1, out.data(), nullptr) == 1, "crash: the save pairs");
+    check(write_after_crash(copy) && bytes() == staged, "crash: after a load it is the loaded one, not the boot's");
+    ps2_saveext_players_saved(boot, 1, 1);
+    const std::uint32_t other[] = {1, 1, 7, 7, 7, 7, 7};
+    check(ps2_saveext_players_loaded(other, 1, boot, 1, out.data(), nullptr) == 0 && !write_after_crash(copy), "crash: another save's is not written");
+    use_card("");
+    reset_run();
+    fs::remove_all(dir);
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -294,6 +329,7 @@ int main(int argc, char **argv) {
     load_clears_the_boot_copy();
     quick_save_run_keeps_mods_that_are_off();
     failed_write_is_tried_again();
+    crash_copy();
     std::printf("save extension: %d of %d checks passed, %d failed\n", checks - failed, checks, failed);
     return failed ? 1 : 0;
 }

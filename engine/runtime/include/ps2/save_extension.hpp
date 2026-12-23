@@ -66,6 +66,10 @@ bool retry(bool now);
 // The bytes of the extension that belongs to the card as the game sees it. card_changed: the card file is behind the card, so what the
 // next card write takes is meant. false when there is none.
 bool image(const std::string &card, bool card_changed, std::vector<std::uint8_t> &out);
+// After a crash (sio2.cpp, save_card_after_crash): the extension of the card as the game has it now goes to `path`. No lock, no
+// printing, and nothing is built: the bytes were made ready when the game saved or loaded. false when there is none or it cannot
+// be written.
+bool write_after_crash(const std::string &path);
 // Forgets what this run loaded, staged and wrote, as at the start of a run (for tests).
 void reset_run();
 // The ids' owners in this build, from the file named by PS2_SAVE_KEYS (read once).

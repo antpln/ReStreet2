@@ -71,6 +71,7 @@ struct Card {
     bool looked = false;  // the card file was looked at (once per run: a game resets the IOP several times while it boots)
     std::string file;     // the file this run reads and writes: the one given with --memcard, or the fresh card beside it
     std::string crash_file;  // where the card goes after a crash (never over `file`)
+    std::string crash_extension;  // and its save extension
     os::FileLock owner;      // "<--memcard file>.lock", held for the whole run: no second run uses the same card
     bool backed_up = false;  // a copy of the card file went to its backups folder on this run (or the newest one there was the same)
     std::chrono::steady_clock::time_point backup_time{};
@@ -612,9 +613,11 @@ void load_card() {
                      named.c_str());
     }
     c.crash_file = beside(c.file, "crash");
+    c.crash_extension = saveext::path_for(c.crash_file);
     if (exists(c.crash_file))
-        std::fprintf(stderr, "[mc] note: %s holds the card as it was when the program crashed on an earlier run; %s is the last card written normally.\n",
-                     c.crash_file.c_str(), c.file.c_str());
+        std::fprintf(stderr, "[mc] note: %s holds the card as it was when the program crashed on an earlier run%s%s; %s is the last card written normally.\n",
+                     c.crash_file.c_str(), exists(c.crash_extension) ? ", with its player stats in " : "",
+                     exists(c.crash_extension) ? c.crash_extension.c_str() : "", c.file.c_str());
     if (got == CardFile::good) c.data.swap(data);
     else c.data.assign(kCardBytes, 0xFF);
     c.present = true;
@@ -968,19 +971,22 @@ void flush_cards_now(bool hurry) {
 // After a crash. The card file is written 50 frames (under a second) after the game's last card write, so a card that changed
 // since then may be half of a save, or damaged along with the rest of the program's memory: it never goes over the card file,
 // which keeps the last whole card. It goes to "<name>.crash.ps2" beside it instead, which a player can try (copy it over the
-// card file) if the newest save is missing. The card lock is waited for only a moment (the crashed thread may hold it, in the
+// card file) if the newest save is missing. Its save extension goes to "<name>.crash.restreet" (copied over "<name>.restreet" with it):
+// one that does not belong to the save in the copy is not used when the game loads it. The card lock is waited for only a moment (the crashed thread may hold it, in the
 // middle of a page), and nothing is written without it. Nothing is printed here (the crashed thread may hold the lock of stderr):
 // returns 0 when the card had not changed, 1 when the copy was written (`where` is its name), 2 when the card was busy, 3 when
-// the copy could not be written.
+// the copy could not be written, 4 when the copy and its extension were written.
 int save_card_after_crash(const char **where) {
     Card &c = g_card;
     if (!c.present || !c.dirty || c.crash_file.empty()) return 0;
     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
     for (int i = 0; i < 100 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (!hold.owns_lock()) return 2;
+    std::error_code ignored;  // first: the extension of an earlier crash must never be beside this card, however far this gets
+    std::filesystem::remove(os::path(c.crash_extension), ignored);
     if (!os::replace_file(c.crash_file, c.data.data(), c.data.size())) return 3;
     if (where) *where = c.crash_file.c_str();
-    return 1;
+    return saveext::write_after_crash(c.crash_extension) ? 4 : 1;
 }
 
 // A copy of the card as the game sees it now: the file is written 50 frames after a change, so it can be behind. With wait false the
