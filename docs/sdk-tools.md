@@ -96,6 +96,8 @@ The preview fits the authored camera frame into 960×540. A camera without a sav
 
 By default the base stadium supplies all collision. To replace **all** its ball walls, export separate static mesh objects named `wall:7`, `wall:7.001`, `wall:15:goal` and so on. The number is the game's surface code (0–32). Westway uses 7 for its long touchline walls and 15 around the goals. Point face normals into the court. Include both ends and goal recesses, even if you only changed one side. The SDK converts these triangles to inches and omits them from the drawing and texture budget. They need no UVs or materials.
 
+Put the walls on the edge of the base stadium's court or outside it. The game knows the court's size apart from the walls and looks at them only once the ball leaves it, so the ball goes straight through a wall inside. The import warns about those. On Westway the court ends 16.83 m (goal lines) and 9.35 m (touchlines) from the centre. For a narrower pitch start from a base with a narrower court, such as Roma.
+
 Keep the collision mesh simple. The converter accepts up to 156 nondegenerate triangles, the largest count observed in the base venues. Check `wall_triangles` in the import report. Remove any `files.wall.dat` override before using wall objects. The match rules, goal detection and player starting positions still assume the original pitch. Check rebounds and sight lines in play.
 
 ### Tune tracking for one stadium
@@ -131,7 +133,7 @@ Individual settings override the group one field at a time. Here the large end v
 - `distance_scale` multiplies each profile's original distances by 0.5–2. Use this instead of `distance` to preserve the spacing between normal, large and close views.
 - `pitch` sets the downward angle (0–89°) and `fov` the vertical field of view (1–178°). Setting pitch replaces event-specific pitch values too.
 
-The game still chooses the target, smooths movement and triggers camera events. Test all views near corners and goals. These settings don't detect walls automatically. Choose either `cameras` for native tracking or `camera` for a single custom view.
+The game still chooses the target, smooths movement and triggers camera events. Test all views near corners and goals. These settings don't detect walls automatically. The side views look from negative Z (in the GLB's coordinates), so keep stands, posts and signs off that side. Choose either `cameras` for native tracking or `camera` for a single custom view.
 
 ### Set a stadium camera
 

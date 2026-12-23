@@ -13,8 +13,8 @@ def build(path):
     # A cool floodlight and a warm one. Shadow boxes are separate from visible geometry.
     for side in (-1, 1):
         colour = (0.6, 0.85, 1) if side < 0 else (1, 0.68, 0.36)
-        lights.lights.append(Light((side * 10, 8, -10.6), colour, 180, reach=30))
-    lights.occluder((-5, 3, -10.6), (5, 4, -10.2))
+        lights.lights.append(Light((side * 10, 8, 10.6), colour, 180, reach=30))
+    lights.occluder((-5, 3, 10.2), (5, 4, 10.6))
 
     # Bake a unique ground texture. The dimensions are in metres, centred at midfield.
     rng = np.random.default_rng(42)
@@ -38,17 +38,18 @@ def build(path):
         scene.box(brick, (-20, 0, side * 10.4 - 0.15), (20, 2, side * 10.4 + 0.15), scale=2, world=lights)
         # Keep the ends low so the camera can follow players along the goal line.
         scene.box(brick, (side * 19.7 - 0.15, 0, -10.4), (side * 19.7 + 0.15, 0.6, 10.4), scale=2, world=lights)
-        for step in range(4):
-            z = side * (11.4 + step * 1.4)
-            scene.box(steel, (-20, 0, z - 0.7), (20, 2.4 + step * 0.6, z + 0.7), world=lights)
-        scene.box(steel, (side * 5 - 0.08, 0, -10.5), (side * 5 + 0.08, 3.5, -10.34))
+        scene.box(steel, (side * 5 - 0.08, 0, 10.34), (side * 5 + 0.08, 3.5, 10.5))
         x = side * 10
-        scene.box(steel, (x - 0.1, 0, -11), (x + 0.1, 8, -10.8))
-        scene.box(steel, (x - 1.6, 7.4, -11), (x + 1.6, 8.6, -10.7))
+        scene.box(steel, (x - 0.1, 0, 10.8), (x + 0.1, 8, 11))
+        scene.box(steel, (x - 1.6, 7.4, 10.7), (x + 1.6, 8.6, 11))
         for offset in (-1, 0, 1):
-            scene.box(paint, (x + offset - 0.44, 7.5, -10.7), (x + offset + 0.44, 8.5, -10.6), light=1.5)
-    scene.box(steel, (-5, 3, -10.6), (5, 4, -10.2))
-    scene.box(paint, (-4.8, 3.36, -10.2), (4.8, 3.52, -10.18))
+            scene.box(paint, (x + offset - 0.44, 7.5, 10.6), (x + offset + 0.44, 8.5, 10.7), light=1.5)
+    # The side cameras look from negative Z: the stand, the lights and the sign are on the other side.
+    for step in range(4):
+        z = 11.4 + step * 1.4
+        scene.box(steel, (-20, 0, z - 0.7), (20, 2.4 + step * 0.6, z + 0.7), world=lights)
+    scene.box(steel, (-5, 3, 10.2), (5, 4, 10.6))
+    scene.box(paint, (-4.8, 3.36, 10.18), (4.8, 3.52, 10.2))
 
     # One tiled window pattern for all the distant buildings.
     windows = Image.new("RGB", (128, 128), "#182239")
@@ -64,7 +65,7 @@ def build(path):
                 height = int(rng.integers(8, 26))
                 scene.box(facade, (x - 6, 0, z - 6), (x + 6, height, z + 6), scale=16, light=0.78)
     path.parent.mkdir(parents=True, exist_ok=True)
-    scene.camera("Corner", (10, 5, 7), (-6, 1, -2), fov=65)
+    scene.camera("Corner", (10, 5, -7), (-6, 1, 2), fov=65)
     scene.camera("Overhead", (0, 25, 0), (0, 0, 0), up=(0, 0, -1))
     scene.save(path)
     preview(scene, camera="Corner", size=(512, 512)).save(path.parent.parent / "preview.png")

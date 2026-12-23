@@ -92,6 +92,12 @@ Counting the lines of `wall.dat` in the ten PAL venue archives gives one triangl
 `x,y,z,surface` rows per face. The largest is Roma with 156 faces. Westway's long wall at positive z faces
 towards negative z. The GLB conversion reflects x, so the wall writer reverses winding to keep the normal.
 
+The court's half length and half width are separate numbers in the court object (+0x14, +0x18: 662.6 and 368.11 inches on Westway).
+The ball's path is worked out ahead a step at a time (loop at 0x199368) and 0x15c3d8 says whether a step is inside the court. If it is,
+the walls are not looked at. Seen on 2026-12-23 by logging every write to the ball's position (`PS2_WATCH`) on a Westway-based stadium:
+with side walls at 5 m a loose ball kept its speed through them and rolled to 25 m, at the original 9.35 m it turned at 9.24 m, and at
+10.5 m it turned at 10.39 m, each time the wall less the ball's radius.
+
 Match camera data lives outside the stadium. Decode the RefPack members `initstay.big` in `DATA/INITSTAZ.BIG`
 and then `cameras.viv`. Each of the 11 PAL `*Ct.bin` tracks has two side profiles
 (`SideCameraGame`, `LargeSideCameraGame`) and three end profiles

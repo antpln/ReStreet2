@@ -233,6 +233,19 @@ class DevTools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "156"):
             stadium_model.wall_data([(7, np.zeros((157, 3, 3)))])
 
+    def test_walls_inside_the_court(self):
+        # the base's court ends at 100 by 50; its goal recess goes on to 110
+        rows = [(-100, 0, 50), (100, 0, 50), (100, 9, 50), (100, 0, -50), (-100, 0, -50), (-100, 9, -50), (110, 0, 10), (110, 0, -10), (110, 9, 10)]
+        court = stadium_model.court_size(("3\r\n" + "".join(f"{x},{y},{z},7\r\n" for x, y, z in rows)).encode())
+        self.assertEqual(court, (100, 50))
+
+        def side(z, reach=100):
+            return (7, np.array([[[-reach, 0, z], [reach, 0, z], [reach, 9, z]]], float))
+
+        self.assertEqual(stadium_model.walls_inside([side(50), side(-50), side(60)], court), 0)
+        self.assertEqual(stadium_model.walls_inside([side(30), side(-50)], court), 1)
+        self.assertEqual(stadium_model.walls_inside([side(0, 500)], court), 1)  # no corner is inside, the wall is
+
     def test_stadium_mesh_lighting_movers_and_camera(self):
         s = sdk_stadium.Scene()
         mat = s.material("brick", Image.new("RGB", (16, 16), "white"))
