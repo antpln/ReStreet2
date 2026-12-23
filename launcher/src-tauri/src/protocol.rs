@@ -19,7 +19,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::sync::mpsc;
 
@@ -117,6 +117,8 @@ fn from_object(kind: &str, mut map: Map<String, Value>) -> Option<Event> {
     }
 }
 
+const LOG_PATH_MAX: usize = 4096;
+
 /// Paths to a `.log` file mentioned in a line (`play` prints where the crash log is), longest first.
 /// Paths may hold spaces ("Application Support"), so every `/` or `~/` that starts a word is a candidate
 /// start; the caller keeps the first that exists.
@@ -125,9 +127,14 @@ pub fn log_path_candidates(text: &str) -> Vec<String> {
     if text[end..].chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_') {
         return Vec::new();
     }
-    let head = &text[..end];
+    // The end is enough: a failed link is one line with thousands of paths, and every one of them would be a candidate.
+    let mut from = end.saturating_sub(LOG_PATH_MAX);
+    while !text.is_char_boundary(from) {
+        from += 1;
+    }
+    let head = &text[from..end];
     let mut out = Vec::new();
-    let mut prev: Option<char> = None;
+    let mut prev = text[..from].chars().next_back();
     for (i, c) in head.char_indices() {
         let starts_word = prev.map_or(true, |p| p.is_whitespace() || "\"'(=:".contains(p));
         if starts_word && (c == '/' || head[i..].starts_with("~/")) {
@@ -177,6 +184,40 @@ pub struct Current {
     pub cancelled: Arc<AtomicBool>,
     /// For `play`: the game window is open (stage `game`). Before that (save card, warm-up) nothing is on screen.
     pub game_open: Arc<AtomicBool>,
+}
+
+/// The run that is going on and those that wait for their turn. One lock for both, held while a child starts, so a cancel
+/// finds either the child or a run that has not started and now never will.
+#[derive(Default)]
+pub struct Jobs {
+    pub current: Option<Current>,
+    /// How many [`Ticket`]s are out.
+    tickets: usize,
+    /// How many times the player cancelled: a ticket from before the last one is void.
+    cancels: u64,
+    /// The launcher is quitting: nothing starts any more.
+    closing: bool,
+}
+
+/// Held by a run the player asked for, from the request to its end: cancelling stops it even while it waits for another run.
+/// The launcher's own questions (`version`, `mods`) have none and are asked anyway.
+pub struct Ticket<'a> {
+    jobs: &'a Mutex<Jobs>,
+    cancels: u64,
+}
+
+impl<'a> Ticket<'a> {
+    pub fn new(jobs: &'a Mutex<Jobs>) -> Self {
+        let mut j = jobs.lock().unwrap();
+        j.tickets += 1;
+        Ticket { jobs, cancels: j.cancels }
+    }
+}
+
+impl Drop for Ticket<'_> {
+    fn drop(&mut self) {
+        self.jobs.lock().unwrap().tickets -= 1;
+    }
 }
 
 /// The versions `version --json` reports (protocol 1, docs/json-protocol.md). Each is optional: an older `restreet` has
@@ -244,18 +285,29 @@ pub struct Outcome {
 
 const TAIL: usize = 40;
 const KEEP_LOGS: usize = 40;
+/// How long the output may go on after the command itself ended (what was still in the pipes).
+const DRAIN: Duration = Duration::from_secs(2);
 
-fn stamp() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+/// Milliseconds: two runs of one command in the same second are two logs. (Older logs, named by the second, sort first.)
+fn stamp() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
 }
 
 fn open_log(dir: &Path, cmd: &str) -> Option<(PathBuf, std::fs::File)> {
     std::fs::create_dir_all(dir).ok()?;
     prune_logs(dir);
     let safe: String = cmd.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    let path = dir.join(format!("launcher-{}-{safe}.log", stamp()));
-    let file = std::fs::File::create(&path).ok()?;
-    Some((path, file))
+    // a run that starts in the same millisecond as the one before takes the next free name, never the other's log
+    let first = stamp();
+    for at in first..first + 1000 {
+        let path = dir.join(format!("launcher-{at}-{safe}.log"));
+        match std::fs::File::create_new(&path) {
+            Ok(file) => return Some((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 fn prune_logs(dir: &Path) {
@@ -274,7 +326,7 @@ fn prune_logs(dir: &Path) {
     }
 }
 
-async fn pump<R: AsyncRead + Unpin>(reader: R, is_err: bool, tx: mpsc::UnboundedSender<(bool, String)>) {
+async fn pump<R: AsyncRead + Unpin>(reader: R, is_err: bool, tx: mpsc::Sender<(bool, String)>) {
     let mut reader = BufReader::new(reader);
     let mut buf = Vec::new();
     loop {
@@ -283,7 +335,7 @@ async fn pump<R: AsyncRead + Unpin>(reader: R, is_err: bool, tx: mpsc::Unbounded
             Ok(0) | Err(_) => break,
             Ok(_) => {
                 let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
-                if tx.send((is_err, line)).is_err() {
+                if tx.send((is_err, line)).await.is_err() {
                     break;
                 }
             }
@@ -293,16 +345,22 @@ async fn pump<R: AsyncRead + Unpin>(reader: R, is_err: bool, tx: mpsc::Unbounded
 
 /// Shared pieces a run needs from the app state.
 pub struct Runner<'a> {
-    pub host: &'a dyn Host,
+    pub host: &'a Arc<dyn Host>,
     pub ring: &'a Mutex<LogRing>,
-    pub current: &'a Mutex<Option<Current>>,
+    pub jobs: &'a Mutex<Jobs>,
     pub last_log: &'a Mutex<Option<PathBuf>>,
 }
 
 impl Runner<'_> {
     /// Runs `restreet <args>` to the end, sending each event to `sink`. Only one run at a time is expected
-    /// (the caller holds the job lock); `cancel` kills it.
-    pub async fn run(&self, restreet: &Restreet, args: &[String], sink: &(dyn Fn(Event) + Send + Sync)) -> Result<Outcome, String> {
+    /// (the caller holds the job lock); `cancel` kills it, or keeps it from starting when it has a `ticket`.
+    pub async fn run(
+        &self,
+        restreet: &Restreet,
+        args: &[String],
+        ticket: Option<&Ticket<'_>>,
+        sink: &(dyn Fn(Event) + Send + Sync),
+    ) -> Result<Outcome, String> {
         let data = self.host.data_dir();
         std::fs::create_dir_all(&data).map_err(|e| format!("Cannot create {}: {e}", data.display()))?;
         let cmd_name = args.first().cloned().unwrap_or_default();
@@ -334,16 +392,26 @@ impl Runner<'_> {
         self.host.prepare_child(&mut std_cmd);
         let mut cmd = tokio::process::Command::from(std_cmd);
         cmd.kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| format!("Could not start ReStreet ({}): {e}", restreet.python.display()))?;
-
+        let mut outcome = Outcome { log_path: log_path.as_ref().map(|p| p.display().to_string()), ..Default::default() };
         let cancelled = Arc::new(AtomicBool::new(false));
         let game_open = Arc::new(AtomicBool::new(false));
-        if let Some(pid) = child.id() {
-            *self.current.lock().unwrap() =
-                Some(Current { pid, cmd: cmd_name.clone(), cancelled: cancelled.clone(), game_open: game_open.clone() });
-        }
+        let (mut child, pid) = {
+            let mut jobs = self.jobs.lock().unwrap();
+            if jobs.closing || ticket.is_some_and(|t| t.cancels != jobs.cancels) {
+                if let Some(f) = log_file.as_mut() {
+                    let _ = writeln!(f, "[cancelled before it started]");
+                }
+                outcome.cancelled = true;
+                return Ok(outcome);
+            }
+            let child = cmd.spawn().map_err(|e| format!("Could not start ReStreet ({}): {e}", restreet.python.display()))?;
+            let pid = child.id();
+            jobs.current = pid.map(|pid| Current { pid, cmd: cmd_name.clone(), cancelled: cancelled.clone(), game_open: game_open.clone() });
+            (child, pid)
+        };
 
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        // bounded: a child that writes faster than its lines are handled waits, instead of filling the memory
+        let (tx, mut rx) = mpsc::channel(256);
         if let Some(out) = child.stdout.take() {
             tokio::spawn(pump(out, false, tx.clone()));
         }
@@ -352,10 +420,32 @@ impl Runner<'_> {
         }
         drop(tx);
 
-        let mut outcome = Outcome { log_path: log_path.as_ref().map(|p| p.display().to_string()), ..Default::default() };
         let mut done: Option<bool> = None;
         let mut tail: VecDeque<String> = VecDeque::with_capacity(TAIL);
-        while let Some((is_err, line)) = rx.recv().await {
+        let mut ended = None;
+        let mut leftover = false;
+        let mut deadline = tokio::time::Instant::now();
+        loop {
+            // The output normally ends with the command. When the command dies alone (killed, out of memory), what it started
+            // may live on and hold the pipes: waiting for that would block every later run. A game on screen is waited for.
+            let game_on = cmd_name == "play" && game_open.load(Ordering::SeqCst);
+            let (is_err, line) = tokio::select! {
+                biased; // the end first: a leftover that never stops writing must not hide it
+                status = child.wait(), if ended.is_none() => {
+                    ended = Some(status);
+                    deadline = tokio::time::Instant::now() + DRAIN;
+                    continue;
+                }
+                _ = tokio::time::sleep_until(deadline), if ended.is_some() && !game_on && !leftover => {
+                    leftover = true;
+                    rx.close(); // what was read until now still comes out, then None
+                    continue;
+                }
+                line = rx.recv() => match line {
+                    Some(line) => line,
+                    None => break,
+                },
+            };
             if let Some(f) = log_file.as_mut() {
                 let _ = writeln!(f, "{}{line}", if is_err { "! " } else { "" });
                 let _ = f.flush(); // readable while the command runs (Show log), and kept if the launcher dies
@@ -401,8 +491,20 @@ impl Runner<'_> {
             sink(event);
         }
 
-        let status = child.wait().await.map_err(|e| e.to_string())?;
-        *self.current.lock().unwrap() = None;
+        let status = match ended {
+            Some(status) => status,
+            None => child.wait().await,
+        };
+        // What a command that was stopped or died leaves behind would write the same files as the next run, which starts when this
+        // returns: wait until it is gone. (Not on Windows: without its parent taskkill cannot find it, and the id may be reused.)
+        let died = !status.as_ref().is_ok_and(|s| s.success());
+        let game_on = cmd_name == "play" && game_open.load(Ordering::SeqCst);
+        if let Some(pid) = pid.filter(|_| cfg!(unix) && (leftover || cancelled.load(Ordering::SeqCst) || (died && !game_on))) {
+            let host = self.host.clone();
+            let _ = tokio::task::spawn_blocking(move || host.kill_tree_and_wait(pid)).await;
+        }
+        self.jobs.lock().unwrap().current = None;
+        let status = status.map_err(|e| e.to_string())?;
         if let Some(f) = log_file.as_mut() {
             let _ = writeln!(f, "[exit: {status}]");
             let _ = f.flush();
@@ -416,17 +518,32 @@ impl Runner<'_> {
     }
 }
 
-/// Stops the running child, if any. Returns whether there was one.
-pub fn cancel(host: &dyn Host, current: &Mutex<Option<Current>>) -> bool {
-    let guard = current.lock().unwrap();
-    match guard.as_ref() {
-        Some(c) => {
-            c.cancelled.store(true, Ordering::SeqCst);
-            host.kill_tree(c.pid);
-            true
-        }
-        None => false,
+/// Stops the running child, if any, and the runs with a ticket that wait for it. Returns whether there was one.
+pub fn cancel(host: &dyn Host, jobs: &Mutex<Jobs>) -> bool {
+    let mut jobs = jobs.lock().unwrap();
+    jobs.cancels += 1;
+    if let Some(c) = &jobs.current {
+        c.cancelled.store(true, Ordering::SeqCst);
+        host.kill_tree(c.pid);
     }
+    jobs.current.is_some() || jobs.tickets > 0
+}
+
+/// The launcher quits: nothing starts any more, and what runs is gone when this returns (a thread that waits to force it would
+/// end with the launcher). A game in its window is left to the player; the save card and warm-up before it are not.
+pub fn close(host: &dyn Host, jobs: &Mutex<Jobs>) {
+    let pid = {
+        let mut jobs = jobs.lock().unwrap();
+        jobs.closing = true;
+        match &jobs.current {
+            Some(c) if !(c.cmd == "play" && c.game_open.load(Ordering::SeqCst)) => {
+                c.cancelled.store(true, Ordering::SeqCst);
+                c.pid
+            }
+            _ => return,
+        }
+    };
+    host.kill_tree_and_wait(pid);
 }
 
 #[cfg(test)]
@@ -537,6 +654,14 @@ mod tests {
     }
 
     #[test]
+    fn logs_of_the_same_millisecond_are_apart() {
+        let dir = std::env::temp_dir().join(format!("restreet-log-names-{}", std::process::id()));
+        let paths: std::collections::HashSet<_> = (0..KEEP_LOGS - 1).map(|_| open_log(&dir, "mod-switch").unwrap().0).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(paths.len(), KEEP_LOGS - 1);
+    }
+
+    #[test]
     fn log_path_in_text() {
         let text = "The game stopped (code 139). Log: /Users/a/Library/Application Support/ReStreet/logs/x.log";
         assert_eq!(
@@ -550,6 +675,16 @@ mod tests {
         assert!(log_path_candidates("/a/b.logger").is_empty());
         // None of these exist: the shortest is kept.
         assert_eq!(find_log_path("x /no such/dir /nope/y.log").as_deref(), Some("/nope/y.log"));
+    }
+
+    #[test]
+    fn log_path_in_a_huge_line() {
+        // a failed link prints one command with thousands of paths
+        let line = format!("{}see /tmp/a b/x.log", "/w/obj.o ".repeat(3_000));
+        let started = std::time::Instant::now();
+        let found = log_path_candidates(&line);
+        assert!(started.elapsed().as_secs() < 1 && found.iter().map(String::len).sum::<usize>() < 1_000_000);
+        assert_eq!(found.last().map(String::as_str), Some("/tmp/a b/x.log"));
     }
 
     #[test]

@@ -5,6 +5,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plain_tests  # noqa: E402
 import gs_swizzle as gs  # noqa: E402
 
 
@@ -60,3 +62,6 @@ def test_refuses_odd_sizes():
         except ValueError:
             continue
         raise AssertionError((w, h))
+
+
+Functions = plain_tests.case(globals())

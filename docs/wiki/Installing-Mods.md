@@ -1,6 +1,6 @@
 # Installing Mods
 
-A mod is a folder (or ZIP) that adds or replaces teams, players, stadiums, pictures or game tables. Mods never change your disc files. For online play, everyone needs the same mods.
+A mod is a folder (or ZIP) that adds or replaces teams, players, stadiums, match cameras, radio stations, pictures or game tables. Mods never change your disc files. For online play, everyone needs the same mods.
 
 ## Add, switch, disable
 
@@ -47,6 +47,15 @@ same stadium's place. Turning on the second one is refused, and the message name
 or use a mod made to go on top of the other: its author declares that, and the mod with the higher priority wins. Two mods may not add
 teams, players or stadiums with the same name. When two mods repaint the same picture, the one with the higher priority is shown and
 `./restreet mods` warns. That never affects your saves.
+
+Only one mod may set each match camera view. A second one can be turned on without a refusal, but `./restreet mods` and the launcher then show an error,
+and the game starts only once one of the two is off.
+
+## Radio stations
+
+Stations from mods come after the game's four in **Radio Stations**. Songs that are not 16-bit WAV files need [ffmpeg](https://ffmpeg.org) on your
+computer. The first start with a new station takes a few seconds a song. If you turn its mod off, the game's first station plays
+until the mod is back or you pick another.
 
 ## Local and edited packs
 

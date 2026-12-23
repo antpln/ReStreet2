@@ -23,6 +23,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <new>
 #include <string>
 #include <thread>
 #include <vector>
@@ -39,6 +40,10 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr size_t SECTOR = 2048, CD_RAW = 2352, CD_SUBCODE = 96, CD_FRAME = CD_RAW + CD_SUBCODE, CD_PAD = 4;
+// Bounds for header fields, so that a damaged one is refused instead of filling the memory. The largest PS2 disc has 8.5 GB; chdman makes
+// hunks of up to 1 MiB, and a track list of at most 99 short entries.
+constexpr uint64_t MAX_LOGICAL = 16ull << 30, MAX_HUNKS = 1u << 24, MAX_META = 1u << 20;
+constexpr uint32_t MAX_HUNK_BYTES = 16u << 20;
 enum : uint8_t { T_NONE = 4, T_SELF = 5, T_PARENT = 6 };
 
 fs::path to_path(const std::string &u8) { return fs::path(std::u8string(u8.begin(), u8.end())); }
@@ -70,6 +75,15 @@ struct File {
     }
     File(const File &) = delete;
     File &operator=(const File &) = delete;
+    uint64_t size() {
+#ifdef _WIN32
+        const long long end = _fseeki64(f, 0, SEEK_END) == 0 ? _ftelli64(f) : -1;
+#else
+        const long long end = fseeko(f, 0, SEEK_END) == 0 ? (long long)ftello(f) : -1;
+#endif
+        if (end < 0) throw ChdError("the size of the file could not be read");
+        return (uint64_t)end;
+    }
     size_t read_at(uint64_t off, void *dst, size_t n) {
         if (seek64(f, off) != 0) return 0;
         return std::fread(dst, 1, n, f);
@@ -99,14 +113,17 @@ struct Chd {
     uint8_t codecs[4][4];
     uint64_t logical, map_offset, meta_offset, hunks;
     uint32_t hunk_bytes, unit_bytes;
-    uint8_t raw_sha1[20];
+    uint8_t raw_sha1[20], sha1[20];
+    uint64_t file_size;
     bool compressed;
+    bool check_hunks = false;  // compare every hunk with its CRC-16 (when no SHA-1 of the output can be compared)
     std::vector<Track> tracks;
     bool cd = false;
     size_t frames_per_hunk = 0;
     std::vector<uint8_t> types;
     std::vector<uint32_t> lengths;
     std::vector<uint64_t> offsets;
+    std::vector<uint16_t> crcs;
 
     static bool known_codec(const uint8_t *c) {
         static const char *names[] = {"zlib", "lzma", "huff", "flac", "zstd", "cdzl", "cdlz", "cdfl", "cdzs"};
@@ -118,6 +135,7 @@ struct Chd {
 
     explicit Chd(const fs::path &p) : path(p) {
         File file(p);
+        file_size = file.size();
         uint8_t head[124];
         const size_t got = file.read_at(0, head, 124);
         if (got < 16 || std::memcmp(head, "MComprHD", 8) != 0) throw ChdError("this is not a CHD file");
@@ -132,9 +150,12 @@ struct Chd {
         hunk_bytes = (uint32_t)be(head + 56, 4);
         unit_bytes = (uint32_t)be(head + 60, 4);
         std::memcpy(raw_sha1, head + 64, 20);
+        std::memcpy(sha1, head + 84, 20);
         if (!all_zero(head + 104, 20)) throw ChdError("this CHD file needs a parent CHD file (not supported)");
         if (hunk_bytes == 0 || unit_bytes == 0 || hunk_bytes % unit_bytes) throw ChdError("the CHD header is damaged");
+        if (logical == 0 || logical > MAX_LOGICAL || hunk_bytes > MAX_HUNK_BYTES) throw ChdError("the CHD header is damaged");
         hunks = (logical + hunk_bytes - 1) / hunk_bytes;
+        if (hunks > MAX_HUNKS) throw ChdError("the CHD header is damaged");
         compressed = !all_zero(codecs[0], 4);
         for (int i = 0; i < 4; ++i) {
             if (!all_zero(codecs[i], 4) && !known_codec(codecs[i])) {
@@ -151,16 +172,27 @@ struct Chd {
             if (unit_bytes != CD_FRAME) throw ChdError("the CD layout of this CHD file is not supported");
             frames_per_hunk = hunk_bytes / CD_FRAME;
         }
+        check_hunks = compressed && (cd || all_zero(raw_sha1, 20));
     }
 
     void read_tracks(File &file) {
-        uint64_t off = meta_offset, start = 0;
-        for (int seen = 0; off && seen < 100000; ++seen) {
+        uint64_t off = meta_offset, start = 0, total = 0;
+        std::vector<std::string> hashes;
+        while (off) {
             uint8_t h[16];
-            if (file.read_at(off, h, 16) < 16) break;
+            if (file.read_at(off, h, 16) < 16) throw ChdError("the CHD file is cut off");
             const uint64_t len = be(h + 5, 3), nxt = be(h + 8, 8);
+            total += 16 + len;  // also ends a list that leads back to itself
+            if (total > MAX_META) throw ChdError("the track list of this CHD file is damaged");
             std::vector<uint8_t> data(len);
-            if (len && file.read_at(off + 16, data.data(), len) != len) data.resize(0);  // short data: the fields below fail
+            if (len && file.read_at(off + 16, data.data(), len) != len) throw ChdError("the CHD file is cut off");
+            if (h[4] & 1) {  // this entry is part of the checksum
+                Sha1 one;
+                uint8_t digest[20];
+                one.update(data.data(), data.size());
+                one.finish(digest);
+                hashes.push_back(std::string((const char *)h, 4) + std::string((const char *)digest, 20));
+            }
             if (std::memcmp(h, "CHT2", 4) == 0 || std::memcmp(h, "CHTR", 4) == 0) {
                 std::string text(data.begin(), data.end());
                 while (!text.empty() && (text.back() == '\0' || text.back() == '.' || text.back() == ' ' || text.back() == '\n')) text.pop_back();
@@ -183,7 +215,8 @@ struct Chd {
                     }
                     char *endp = nullptr;
                     const unsigned long long v = std::strtoull(it->second.c_str(), &endp, 10);
-                    if (endp == it->second.c_str() || *endp) throw ChdError("the track list of this CHD file is damaged");
+                    // strtoull takes a sign and wraps; no number of a track list is near 2^32
+                    if (!std::isdigit((unsigned char)it->second[0]) || *endp || v > UINT32_MAX) throw ChdError("the track list of this CHD file is damaged");
                     return v;
                 };
                 Track t;
@@ -201,10 +234,20 @@ struct Chd {
             }
             off = nxt;
         }
+        // The header's second SHA-1 covers the first one and the entries above, so a changed track length is found here.
+        if (all_zero(sha1, 20)) return;
+        std::sort(hashes.begin(), hashes.end());
+        Sha1 all;
+        uint8_t digest[20];
+        all.update(raw_sha1, 20);
+        for (const std::string &one : hashes) all.update((const uint8_t *)one.data(), one.size());
+        all.finish(digest);
+        if (std::memcmp(digest, sha1, 20) != 0) throw ChdError("the header or the track list of this CHD file does not match its checksum (damaged file)");
     }
 
     void read_map(File &file) {
         const size_t n = (size_t)hunks;
+        if (map_offset > file_size || (!compressed && 4 * (uint64_t)n > file_size - map_offset)) throw ChdError("the hunk map is cut off");
         types.assign(n, 0);
         lengths.assign(n, 0);
         offsets.assign(n, 0);
@@ -222,7 +265,11 @@ struct Chd {
         if (file.read_at(map_offset, mh, 16) < 16) throw ChdError("the hunk map is cut off");
         const uint64_t mapbytes = be(mh, 4), first = be(mh + 4, 6);
         const int length_bits = mh[12], self_bits = mh[13], parent_bits = mh[14];
-        (void)parent_bits;
+        if (length_bits > 32 || self_bits > 32 || parent_bits > 32) throw ChdError("the hunk map is damaged");
+        if (mapbytes > file_size - map_offset - 16) throw ChdError("the hunk map is cut off");  // the 16 bytes were just read
+        // A hunk takes at most a type of 8 bits, a length of 32 and a checksum of 16; the Huffman tree and the last run fit in 64 bytes.
+        if (mapbytes > 8 * (uint64_t)n + 64) throw ChdError("the hunk map is damaged");
+        crcs.assign(n, 0);
         std::vector<uint8_t> blob(mapbytes);
         if (mapbytes && file.read_at(map_offset + 16, blob.data(), mapbytes) < mapbytes) throw ChdError("the hunk map is cut off");
         BitsMsb bits(blob.data(), blob.size());
@@ -256,12 +303,13 @@ struct Chd {
                 lengths[h] = ln;
                 offsets[h] = cur;
                 cur += ln;
-                bits.pos += 16;
+                crcs[h] = (uint16_t)bits.read(16);
+                if (ln > hunk_bytes) throw ChdError("the hunk map is damaged");  // chdman stores a hunk that does not shrink as it is
             } else if (t == T_NONE) {
                 lengths[h] = hunk_bytes;
                 offsets[h] = cur;
                 cur += hunk_bytes;
-                bits.pos += 16;
+                crcs[h] = (uint16_t)bits.read(16);
             } else if (t == T_SELF) {
                 last_self = bits.read(self_bits);
                 offsets[h] = last_self;
@@ -276,6 +324,16 @@ struct Chd {
             }
         }
         if (bits.overflow()) throw ChdError("the hunk map is damaged");
+        uint16_t crc = 0xFFFF;  // of the map as chdman has it in memory: 12 bytes a hunk
+        for (size_t h = 0; h < n; ++h) {
+            const uint32_t ln = lengths[h];
+            const uint64_t at = offsets[h];
+            const uint8_t e[12] = {types[h], (uint8_t)(ln >> 16), (uint8_t)(ln >> 8), (uint8_t)ln, (uint8_t)(at >> 40), (uint8_t)(at >> 32),
+                                   (uint8_t)(at >> 24), (uint8_t)(at >> 16), (uint8_t)(at >> 8), (uint8_t)at, (uint8_t)(crcs[h] >> 8), (uint8_t)crcs[h]};
+            crc = crc16(crc, e, 12);
+        }
+        if (crc != be(mh + 10, 2)) throw ChdError("the hunk map is damaged");
+        if (cur > file_size) throw ChdError("the CHD file is cut off");
     }
 
     size_t out_hunk_bytes() const { return cd ? frames_per_hunk * CD_RAW : hunk_bytes; }
@@ -303,14 +361,14 @@ public:
 private:
     const Chd &c_;
     File file_;
-    std::vector<uint8_t> region_, comp_, tmp_;
+    std::vector<uint8_t> region_, comp_, tmp_, sub_;
     uint64_t reg_lo_ = 0, reg_hi_ = 0;
 
     void load_region(size_t first, size_t last) {
         uint64_t lo = UINT64_MAX, hi = 0;
         for (size_t h = first; h < last; ++h) {
             const uint8_t t = c_.types[h];
-            if (t > T_NONE || (t == T_NONE && c_.offsets[h] == 0)) continue;
+            if (t > T_NONE || (t == T_NONE && !c_.compressed && c_.offsets[h] == 0)) continue;
             lo = std::min(lo, c_.offsets[h]);
             hi = std::max(hi, c_.offsets[h] + c_.lengths[h]);
         }
@@ -347,12 +405,28 @@ private:
         throw ChdError("codec not supported");
     }
 
-    // A CD hunk as frames * 2352 sector bytes (the sub-channel part is left out).
+    // The map keeps a CRC-16 of every hunk as chdman read it. A CD has no other check, so the sub-channel is decoded and the parity
+    // written again just for this: without it a damaged hunk that still decodes would give a wrong image and no word about it.
+    void check(size_t h, uint16_t crc) const {
+        if (crc != c_.crcs[h]) throw ChdError("its data does not match its checksum");
+    }
+    void check_frames(size_t h, const uint8_t *sectors) const {
+        uint16_t crc = 0xFFFF;
+        for (size_t f = 0; f < c_.frames_per_hunk; ++f) {
+            crc = crc16(crc, sectors + f * CD_RAW, CD_RAW);
+            crc = crc16(crc, sub_.data() + f * CD_SUBCODE, CD_SUBCODE);
+        }
+        check(h, crc);
+    }
+
+    // A CD hunk as frames * 2352 sector bytes; the sub-channel goes to sub_.
     void cd_decode(const uint8_t *tag, const uint8_t *raw, size_t n, uint8_t *out) {
         const size_t frames = c_.frames_per_hunk, size = frames * CD_RAW;
         if (!std::memcmp(tag, "cdfl", 4)) {
             // no flag bytes: FLAC frames of the whole sector data (sync included, big-endian samples), then the sub-channel
-            flac_decode(raw, n, size / 4, true, out, size);
+            size_t used = 0;
+            flac_decode(raw, n, size / 4, true, out, size, &used);
+            subcode("zlib", raw + used, n - used);
             return;
         }
         const size_t eccb = (frames + 7) / 8, cl = c_.hunk_bytes < 65536 ? 2 : 3;
@@ -365,8 +439,18 @@ private:
         const size_t got = codec_decode(reinterpret_cast<const uint8_t *>(name), base, blen, out, size);
         if (got != size) throw ChdError("a CD hunk came out with the wrong size");
         static const uint8_t sync[12] = {0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0};
-        for (size_t f = 0; f < frames; ++f)  // the sync pattern of data frames is not stored, only a flag
-            if (raw[f >> 3] & (1u << (f & 7))) std::memcpy(out + f * CD_RAW, sync, 12);
+        for (size_t f = 0; f < frames; ++f)  // the sync pattern and the parity of data frames are not stored, only a flag
+            if (raw[f >> 3] & (1u << (f & 7))) {
+                std::memcpy(out + f * CD_RAW, sync, 12);
+                cd_ecc(out + f * CD_RAW);
+            }
+        subcode(std::strcmp(name, "zstd") ? "zlib" : "zstd", base + blen, avail - blen);
+    }
+
+    void subcode(const char *name, const uint8_t *in, size_t n) {
+        sub_.resize(c_.frames_per_hunk * CD_SUBCODE);
+        if (codec_decode(reinterpret_cast<const uint8_t *>(name), in, n, sub_.data(), sub_.size()) != sub_.size())
+            throw ChdError("a CD hunk came out with the wrong size");
     }
 
     void cut_frames(const uint8_t *src, uint8_t *out) {
@@ -390,11 +474,12 @@ private:
             return;
         }
         if (t == T_NONE) {
-            if (c_.offsets[h] == 0) {
+            if (!c_.compressed && c_.offsets[h] == 0) {  // an uncompressed file marks a hunk of zeros this way
                 std::memset(out, 0, hs);
                 return;
             }
             const uint8_t *src = fetch(c_.offsets[h], c_.hunk_bytes, comp_);
+            if (c_.check_hunks) check(h, crc16(0xFFFF, src, c_.hunk_bytes));
             if (c_.cd) cut_frames(src, out);
             else std::memcpy(out, src, hs);
             return;
@@ -406,15 +491,18 @@ private:
         if (!std::memcmp(tag, "cdzl", 4) || !std::memcmp(tag, "cdlz", 4) || !std::memcmp(tag, "cdfl", 4) || !std::memcmp(tag, "cdzs", 4)) {
             if (!c_.cd) throw ChdError("codec not supported");
             cd_decode(tag, raw, len, out);
+            check_frames(h, out);
             return;
         }
         if (!c_.cd) {
             const size_t got = codec_decode(tag, raw, len, out, c_.hunk_bytes);
             if (got != c_.hunk_bytes) throw ChdError("a hunk came out with the wrong size");
+            if (c_.check_hunks) check(h, crc16(0xFFFF, out, c_.hunk_bytes));
         } else {  // a CD stored with a plain codec: frames of 2448 bytes
             tmp_.resize(c_.hunk_bytes);
             const size_t got = codec_decode(tag, raw, len, tmp_.data(), c_.hunk_bytes);
             if (got != c_.hunk_bytes) throw ChdError("a hunk came out with the wrong size");
+            check(h, crc16(0xFFFF, tmp_.data(), c_.hunk_bytes));
             cut_frames(tmp_.data(), out);
         }
     }
@@ -425,6 +513,11 @@ const uint8_t *user_data(const uint8_t *sector, const std::string &kind) {
     if (kind == "MODE1" || kind == "MODE2_FORM1") return sector;
     if (kind == "MODE2" || kind == "MODE2_FORM_MIX") return sector + 8;
     return sector[15] == 1 ? sector + 16 : sector + 24;
+}
+
+// What to tell the player; the library's own name for running out of memory says nothing.
+std::string sentence(const std::exception &e) {
+    return dynamic_cast<const std::bad_alloc *>(&e) ? "there is not enough free memory to unpack this CHD file" : e.what();
 }
 
 int job_count() {
@@ -471,10 +564,11 @@ uint64_t convert(const fs::path &in_path, const fs::path &out_path, int jobs) {
         first_h = (size_t)(tr->start / fph);
         last_h = (size_t)((tr->start + tr->frames - 1) / fph + 1);
         total = tr->frames * SECTOR;
-        if (tr->frames == 0 || last_h > chd.hunks) throw ChdError("the track list of this CHD file is damaged");
+        if (tr->frames == 0 || (tr->start + tr->frames) * CD_FRAME > chd.logical) throw ChdError("the track list of this CHD file is damaged");
     }
     const size_t hs = chd.out_hunk_bytes();
     const size_t per_span = std::max<size_t>(1, ((size_t)2 << 20) / hs);
+    if (hs > ((size_t)2 << 20)) jobs = std::min(jobs, 4);  // hunks far larger than chdman makes: fewer of them in memory at a time
     const size_t nspans = last_h > first_h ? (last_h - first_h + per_span - 1) / per_span : 0;
     jobs = (int)std::max<size_t>(1, std::min<size_t>((size_t)jobs, std::max<size_t>(nspans, 1)));
 
@@ -535,7 +629,7 @@ uint64_t convert(const fs::path &in_path, const fs::path &out_path, int jobs) {
             }
         } catch (const std::exception &e) {
             std::lock_guard<std::mutex> lk(mu);
-            if (!abort) error = e.what();
+            if (!abort) error = sentence(e);
             abort = true;
             cv_done.notify_all();
             cv_space.notify_all();
@@ -631,7 +725,7 @@ int main(int argc, char **argv) {
     int jobs = job_count();
     std::vector<std::string> files;
     for (size_t i = 1; i < args.size(); ++i) {
-        if (args[i] == "--jobs" && i + 1 < args.size()) jobs = std::max(1, std::atoi(args[++i].c_str()));
+        if (args[i] == "--jobs" && i + 1 < args.size()) jobs = std::clamp(std::atoi(args[++i].c_str()), 1, 64);
         else files.push_back(args[i]);
     }
     if (files.size() != 2) {
@@ -643,7 +737,7 @@ int main(int argc, char **argv) {
         std::printf("wrote %llu bytes\n", (unsigned long long)n);
         return 0;
     } catch (const std::exception &e) {
-        std::fprintf(stderr, "chd.py: %s\n", e.what());
+        std::fprintf(stderr, "chd.py: %s\n", sentence(e).c_str());
         return 1;
     }
 }

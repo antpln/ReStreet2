@@ -1,7 +1,6 @@
 """Pack only explicitly declared distribution files. Never execute a pack's build scripts."""
 
 import hashlib
-import json
 import os
 import shutil
 import tempfile
@@ -12,6 +11,7 @@ import paths
 import data_layout
 import restreet_mods
 import mod_content
+import sdk_errors
 
 TEXT = {".md", ".py", ".txt", ".json", ".toml", ".tsv", ".csv", ".yaml", ".yml", ".sh", ".ps1"}
 ART = {".glb", ".png", ".jpg", ".jpeg", ".webp"}
@@ -22,7 +22,7 @@ def selection(folder, mode):
     manifest = folder / MANIFEST
     if manifest.is_symlink() or not manifest.is_file():
         raise ValueError(f"{folder.name}: no {MANIFEST}. List the files you can share first (docs/sdk-tools.md).")
-    spec = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    spec = sdk_errors.read_json(manifest, MANIFEST)
     if not isinstance(spec, dict) or set(spec) - {"ready", "source"}:
         raise ValueError(f"{MANIFEST} expects ready and/or source file lists")
     names = spec.get(mode)
@@ -42,14 +42,18 @@ def selection(folder, mode):
         if not path.is_file() or not path.resolve().is_relative_to(folder.resolve()):
             raise ValueError(f"{name}: expected a regular file in the mod")
         if path.suffix.lower() in TEXT or path.name == "LICENSE":
-            if "\0" in path.read_text(encoding="utf-8-sig"):
+            try:
+                text = path.read_text(encoding="utf-8-sig")
+            except UnicodeDecodeError as e:
+                raise ValueError(f"{name}: not UTF-8 text (byte {e.start}), save it as UTF-8") from e
+            if "\0" in text:
                 raise ValueError(f"{name}: binary content in text file")
         elif mode == "source" or path.suffix.lower() not in ART:
             raise ValueError(f"{name}: unsupported in {mode} packs. Distribute build scripts for local assets.")
         result[name] = path
     sources = folder / "textures/sources.json"
     if sources.is_file() and any(name.startswith("textures/") for name in result):
-        generated = json.loads(sources.read_text(encoding="utf-8-sig"))
+        generated = sdk_errors.read_json(sources, "textures/sources.json")
         for name in result:
             if name.startswith("textures/") and name[9:] in generated:
                 raise ValueError(f"{name}: generated HD texture. Distribute the local build script instead.")
@@ -58,8 +62,6 @@ def selection(folder, mode):
 
 def protect(folder):
     """Catch verbatim game files, known pictures and unchanged SDK exports. Provenance still needs author review."""
-    from PIL import Image
-
     files = [p for p in folder.rglob("*") if p.is_file()]
     sizes = {p.stat().st_size for p in files}
 
@@ -72,6 +74,8 @@ def protect(folder):
         if digest(p) in game:
             raise ValueError(f"{p.name}: unchanged game file")
         if p.suffix.lower() in ART - {".glb"}:
+            from PIL import Image  # here: a pack of text needs no Pillow
+
             with Image.open(p) as im:
                 images[hashlib.sha256(im.convert("RGBA").tobytes()).digest()] = p
     if not images:
@@ -123,7 +127,7 @@ def pack(folder, *, mode="ready", dry_run=False, output=None, base=None,
             dest = stage / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dest)
-        meta = json.loads((stage / "mod.json").read_text(encoding="utf-8-sig"))
+        meta = sdk_errors.read_json(stage / "mod.json", "mod.json")
         if (
             not isinstance(meta, dict)
             or type(meta.get("priority")) is not int

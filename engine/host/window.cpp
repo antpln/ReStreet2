@@ -370,6 +370,15 @@ void reset_port(int port) {
     g_pad_state[port].blocked = 0xFFFF;
 }
 
+// Keep the previous direction until the stick returns to center or crosses the opposite threshold.
+int stick_step(OpenPad &p, int value) {
+    const int was = p.stick;
+    if (value < -20000) p.stick = -1;
+    else if (value > 20000) p.stick = 1;
+    else if (std::abs(value) < 8000) p.stick = 0;
+    return p.stick == was ? 0 : p.stick;
+}
+
 void resume_pad(OpenPad &p) {
     p.stick = 0;
     p.back = p.start = false;
@@ -394,34 +403,54 @@ void seat_pads() {
         if (g_seats.player(p.id) < 0) SDL_GameControllerSetLED(p.pad, 40, 40, 40);
 }
 
-std::string seats_path() { return (ps2::os::path(g_keys_path).parent_path() / "controllers.ini").string(); }
+std::string seats_path() { return ps2::os::utf8(ps2::os::path(g_keys_path).parent_path() / "controllers.ini"); }
+
+// A failed read (even after some bytes) must not turn into a write of defaults or a partial file.
+enum class SettingsRead { ok, missing, failed };
+
+SettingsRead read_settings(const std::string &file, std::string &text) {
+    std::FILE *f = ps2::os::open(file, "rb");
+    if (!f) {
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(ps2::os::path(file), error);
+        return status.type() == std::filesystem::file_type::not_found ? SettingsRead::missing : SettingsRead::failed;
+    }
+    char buffer[4096];
+    while (const std::size_t n = std::fread(buffer, 1, sizeof buffer, f)) text.append(buffer, n);
+    const bool ok = !std::ferror(f);
+    std::fclose(f);
+    return ok ? SettingsRead::ok : SettingsRead::failed;
+}
 
 void read_seats() {
     g_seats.first = g_first_pad;
     g_seats.limit = g_players;
-    if (g_keys_path.empty()) return;
-    std::FILE *f = ps2::os::open(seats_path(), "rb");
-    if (!f) return;
     std::string text;
-    char buffer[512];
-    for (std::size_t n; (n = std::fread(buffer, 1, sizeof buffer, f)) > 0;) text.append(buffer, n);
-    std::fclose(f);
-    g_seats.read(text);
-    const std::size_t at = text.find("keyboard = ");
-    if (at != std::string::npos && g_first_pad == 0) {
-        g_keyboard_seat = std::atoi(text.c_str() + at + 11) - 1;
-        if (g_keyboard_seat >= g_players) g_keyboard_seat = 0;
+    if (!g_keys_path.empty() && read_settings(seats_path(), text) == SettingsRead::ok) g_keyboard_seat = g_seats.read(text);
+}
+
+// The player's settings files are replaced whole, so a crash or a full disk never leaves half of one. A file that is a link
+// (settings kept in another folder) stays one: the file it points to is replaced.
+bool write_settings(const std::string &file, const std::string &text) {
+    std::error_code error;
+    auto target = ps2::os::path(file);
+    const auto status = std::filesystem::symlink_status(target, error);
+    if (std::filesystem::is_symlink(status)) target = std::filesystem::canonical(target, error);
+    if (error && status.type() != std::filesystem::file_type::not_found) {
+        std::fprintf(stderr, "[settings] cannot resolve %s: %s\n", file.c_str(), error.message().c_str());
+        return false;
     }
+    std::string why;
+    if (ps2::os::replace_file(ps2::os::utf8(target), text.data(), text.size(), &why)) return true;
+    std::fprintf(stderr, "[settings] %s\n", why.c_str());
+    return false;
 }
 
 void write_seats() {
     if (g_keys_path.empty()) return;
-    if (std::FILE *f = ps2::os::open(seats_path(), "wb")) {
-        const std::string text = "# Which controller is which player; made by the Controllers page (F3). Delete this file to start afresh.\n" + g_seats.text() +
-                                 "keyboard = " + std::to_string(g_keyboard_seat + 1) + "\n";
-        std::fwrite(text.data(), 1, text.size(), f);
-        std::fclose(f);
-    }
+    const std::string text = "# Which controller is which player; made by the Controllers page (F3). Delete this file to start afresh.\n" +
+                             g_seats.text() + "keyboard = " + std::to_string(g_keyboard_seat + 1) + "\n";
+    write_settings(seats_path(), text);
 }
 
 void close_pad(SDL_JoystickID id, bool disconnected = true);
@@ -769,20 +798,15 @@ void remember_keys_time() {
 // Reads keys.ini; writes it with the defaults when it is missing. A line that cannot be read is logged and ignored.
 void load_keys() {
     std::string text;
-    bool have = false;
-    if (std::FILE *f = ps2::os::open(g_keys_path, "rb")) {
-        char buffer[4096];
-        std::size_t n;
-        while ((n = std::fread(buffer, 1, sizeof buffer, f)) > 0) text.append(buffer, n);
-        std::fclose(f);
-        have = true;
-    } else if (std::FILE *out = ps2::os::open(g_keys_path, "w")) {
-        const std::string defaults = keymap::default_file_text();
-        std::fwrite(defaults.data(), 1, defaults.size(), out);
-        std::fclose(out);
-        std::fprintf(stderr, "[keys] wrote %s with the default keys\n", g_keys_path.c_str());
-    } else {
-        std::fprintf(stderr, "[keys] cannot write %s: the default keys are used and cannot be changed\n", g_keys_path.c_str());
+    const auto result = read_settings(g_keys_path, text);
+    const bool have = result == SettingsRead::ok;
+    if (result == SettingsRead::failed) {
+        std::fprintf(stderr, "[keys] cannot read %s: the default keys are used\n", g_keys_path.c_str());
+    } else if (result == SettingsRead::missing) {
+        if (write_settings(g_keys_path, keymap::default_file_text()))
+            std::fprintf(stderr, "[keys] wrote %s with the default keys\n", g_keys_path.c_str());
+        else
+            std::fprintf(stderr, "[keys] cannot write %s: the default keys are used and cannot be changed\n", g_keys_path.c_str());
     }
     keymap::Config config = keymap::defaults();
     std::vector<std::string> problems;
@@ -868,21 +892,24 @@ void read_mods() {
 void toggle_mod(int row) {
     if (row < 0 || row >= static_cast<int>(g_mods.size())) return;
     g_mods[row].on = !g_mods[row].on;
-    g_mods_changed = true;
-    if (std::FILE *f = ps2::os::open(ps2::os::env("PS2_MODS_FILE"), "wb")) {
-        for (const Mod &m : g_mods) std::fprintf(f, "%d\t%s\t%s\n", m.on ? 1 : 0, m.folder.c_str(), m.title.c_str());
-        std::fclose(f);
+    std::string text;
+    for (const Mod &m : g_mods) text += (m.on ? "1\t" : "0\t") + m.folder + "\t" + m.title + "\n";
+    if (!write_settings(ps2::os::env("PS2_MODS_FILE"), text)) {
+        g_mods[row].on = !g_mods[row].on;
+        return;
     }
+    g_mods_changed = true;
     std::fprintf(stderr, "[menu] mod %s %s for the next start\n", g_mods[row].folder.c_str(), g_mods[row].on ? "on" : "off");
 }
 
 void write_effects() {
     const std::string path = ps2::os::env("PS2_GRAPHICS_FILE");
     if (path.empty()) return;
-    if (std::FILE *f = ps2::os::open(path, "wb")) {
-        std::fprintf(f, "# Picture effects, made by the Graphics page. Delete this file for the defaults.\nscene = %d\ndistance = %d\nrenderer = %d\nstats = %d\nwidescreen = %d\ndetail = %d\n", g_effects, g_distance, g_renderer_next, g_stats_on ? 1 : 0, g_screen_mode, g_detail_next);
-        std::fclose(f);
-    }
+    char text[256];
+    std::snprintf(text, sizeof text, "# Picture effects, made by the Graphics page. Delete this file for the defaults.\n"
+                                     "scene = %d\ndistance = %d\nrenderer = %d\nstats = %d\nwidescreen = %d\ndetail = %d\n",
+                  g_effects, g_distance, g_renderer_next, g_stats_on ? 1 : 0, g_screen_mode, g_detail_next);
+    write_settings(path, text);
 }
 
 void reload_keys_if_changed() {
@@ -1055,9 +1082,8 @@ void mouse_stick_value(std::uint8_t &x, std::uint8_t &y) {
 }
 
 // the keyboard and the mouse as the first controller
-void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
+void read_keyboard(const Uint8 *keys, std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
     static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
-    const Uint8 *keys = SDL_GetKeyboardState(nullptr);
     // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
     const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
     const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
@@ -1118,7 +1144,7 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
     }
 }
 
-void poll_port(int port) {
+void poll_port(int port, const Uint8 *keys) {
     static bool plugged[kPlayers] = {};
     SDL_GameController *pad = g_pads[port];
     const bool there = pad || port == g_keyboard_seat;
@@ -1129,7 +1155,7 @@ void poll_port(int port) {
     std::uint16_t pressed = 0;
     std::uint8_t l2 = 0xFF, r2 = 0xFF;
     std::uint8_t lx = 0x80, ly = 0x80, rx = 0x80, ry = 0x80;
-    if (port == g_keyboard_seat) read_keyboard(pressed, lx, ly, rx, ry);
+    if (port == g_keyboard_seat) read_keyboard(keys, pressed, lx, ly, rx, ry);
     PadState &state = g_pad_state[port];
     if (pad && g_pad_focus && !g_menu.is_open()) {
         for (const PadBinding &b : kPadButtons)
@@ -1215,18 +1241,13 @@ void poll_port(int port) {
 void rewrite_keys_file(const std::function<std::string(const std::string &)> &change, const char *what) {
     if (g_keys_path.empty()) return;
     std::string text;
-    if (std::FILE *f = ps2::os::open(g_keys_path, "rb")) {
-        char buffer[4096];
-        std::size_t n;
-        while ((n = std::fread(buffer, 1, sizeof buffer, f)) > 0) text.append(buffer, n);
-        std::fclose(f);
-    } else {
-        text = keymap::default_file_text();
+    const auto result = read_settings(g_keys_path, text);
+    if (result == SettingsRead::failed) {
+        std::fprintf(stderr, "[keys] cannot read %s: the %s is kept until the game closes\n", g_keys_path.c_str(), what);
+        return;
     }
-    text = change(text);
-    if (std::FILE *out = ps2::os::open(g_keys_path, "wb")) {
-        std::fwrite(text.data(), 1, text.size(), out);
-        std::fclose(out);
+    if (result == SettingsRead::missing) text = keymap::default_file_text();
+    if (write_settings(g_keys_path, change(text))) {
         remember_keys_time();
     } else {
         std::fprintf(stderr, "[keys] cannot write %s: the %s is kept until the game closes\n", g_keys_path.c_str(), what);
@@ -1465,7 +1486,7 @@ void seats_changed() {
 }
 
 // The controllers page: every controller acts for itself, so nobody has to know which one is the first.
-bool controllers_event(const SDL_Event &e) {
+bool controllers_event(const SDL_Event &e, int stick) {
     const auto pulse = [](OpenPad &p) {
         p.lit_until = SDL_GetTicks() + 500;
         SDL_GameControllerRumble(p.pad, 0x6000, 0x6000, 120);
@@ -1515,13 +1536,9 @@ bool controllers_event(const SDL_Event &e) {
     }
     case SDL_CONTROLLERAXISMOTION: {
         OpenPad *p = open_pad_of(e.caxis.which);
-        if (!p || e.caxis.axis != SDL_CONTROLLER_AXIS_LEFTY) return true;
-        const int now = e.caxis.value < -20000 ? -1 : e.caxis.value > 20000 ? 1 : (std::abs(e.caxis.value) < 8000 ? 0 : p->stick);
-        const bool step = now && now != p->stick;
-        p->stick = now;
-        if (!step) return true;
+        if (!p || !stick) return true;
         pulse(*p);
-        if (g_seats.move(p->id, now)) seats_changed();
+        if (g_seats.move(p->id, stick)) seats_changed();
         break;
     }
     case SDL_KEYUP: case SDL_CONTROLLERBUTTONUP: case SDL_MOUSEMOTION: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL: return true;
@@ -1563,6 +1580,12 @@ int mouse_input(Uint8 button) {
     }
 }
 
+// SDL2-compat can report a full step in preciseY alone. Ignore sideways motion and sub-step trackpad noise.
+int wheel_step(const SDL_MouseWheelEvent &wheel) {
+    if (wheel.y) return wheel.y > 0 ? 1 : -1;
+    return wheel.preciseY >= 1 ? 1 : wheel.preciseY <= -1 ? -1 : 0;
+}
+
 // The keys page waits for a key: the next key or mouse button (wheel too) is the highlighted button's new key. Esc or a controller button
 // cancels. Always true for the events that belong to input (nothing reaches the game).
 bool capture_event(const SDL_Event &e) {
@@ -1579,7 +1602,9 @@ bool capture_event(const SDL_Event &e) {
         input = e.key.keysym.scancode;
         break;
     case SDL_MOUSEBUTTONDOWN: input = mouse_input(e.button.button); break;
-    case SDL_MOUSEWHEEL: input = e.wheel.y > 0 ? keymap::kWheelUp : e.wheel.y < 0 ? keymap::kWheelDown : 0; break;
+    case SDL_MOUSEWHEEL:
+        if (const int step = wheel_step(e.wheel)) input = step > 0 ? keymap::kWheelUp : keymap::kWheelDown;
+        break;
     case SDL_CONTROLLERBUTTONDOWN:
         g_menu.stop_capture();
         g_key_note = "Nothing changed.";
@@ -1927,6 +1952,11 @@ int menu_prompt(const SDL_Event &e) {
 
 bool menu_event(const SDL_Event &e) {
     using quickmenu::Command;
+    // Track pushes in event order even during play. Polling at menu open would also see pushes queued after F1.
+    int stick = 0;
+    if (e.type == SDL_CONTROLLERAXISMOTION && e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+        if (OpenPad *p = open_pad_of(e.caxis.which)) stick = stick_step(*p, e.caxis.value);
+    }
     if (!g_menu.is_open()) {
         if (const int asked = menu_prompt(e)) {
             if (asked == 1) open_controllers("the game's Controllers prompt");
@@ -1974,7 +2004,7 @@ bool menu_event(const SDL_Event &e) {
         if (!g_menu_direct && g_menu.back()) menu_paint(true);
         else close_menu(why);
     };
-    if (g_menu.on_controllers_page()) return controllers_event(e);
+    if (g_menu.on_controllers_page()) return controllers_event(e, stick);
     const auto choose_entry = []() {
         if (g_menu_direct && g_menu.on_graphics_page() && g_menu.key_row() == g_choice_rows) close_menu("Back");
         else menu_command(g_menu.choose(), 1);
@@ -2036,15 +2066,7 @@ bool menu_event(const SDL_Event &e) {
         return true;
     case SDL_CONTROLLERBUTTONUP: return true;
     case SDL_CONTROLLERAXISMOTION:
-        if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-            // the left stick moves the highlight once per push
-            OpenPad *p = open_pad_of(e.caxis.which);
-            if (!p) return true;
-            int &was = p->stick;
-            const int now = e.caxis.value < -20000 ? -1 : e.caxis.value > 20000 ? 1 : (std::abs(e.caxis.value) < 8000 ? 0 : was);
-            if (now && now != was) move(now);
-            was = now;
-        }
+        if (stick) move(stick);
         return true;
     case SDL_MOUSEMOTION:
         if ((e.motion.xrel || e.motion.yrel) && menu_pointer_select()) menu_paint(true);  // only a pointer that moved (not one that the window moved under)
@@ -2055,7 +2077,7 @@ bool menu_event(const SDL_Event &e) {
         return true;
     case SDL_MOUSEBUTTONUP: return true;
     case SDL_MOUSEWHEEL:
-        if (e.wheel.y) move(e.wheel.y > 0 ? -1 : 1);
+        if (const int step = wheel_step(e.wheel)) move(-step);
         return true;
     default: return false;
     }
@@ -2146,7 +2168,7 @@ struct EventTimer {
     }
 };
 
-void poll() {
+void poll(const Uint8 *keyboard = nullptr) {
     window_stage("window thread: starting a pass of poll()");
     if (!g_script.empty()) play_pad_script();
     ps2::quick_watchdog();
@@ -2204,17 +2226,22 @@ void poll() {
         }
         if (e.type == SDL_MOUSEWHEEL) {
             // a turn of the wheel is a press of about a tenth of a second, which the game sees for a few frames
-            (e.wheel.y > 0 ? g_wheel_up_until : g_wheel_down_until) = SDL_GetTicks() + 100;
+            if (const int step = wheel_step(e.wheel)) (step > 0 ? g_wheel_up_until : g_wheel_down_until) = SDL_GetTicks() + 100;
         }
         if (e.type == SDL_JOYDEVICEADDED && !SDL_IsGameController(e.jdevice.which))
             std::fprintf(stderr, "[pad] %s has no SDL layout. Use a gamepad layout in Steam Input or add gamecontrollerdb.txt next to ps2run\n",
                          or_unknown(SDL_JoystickNameForIndex(e.jdevice.which)));
     }
     sync_pads(scan);
-    for (auto &p : g_open_pads) p.resuming = false;
+    for (auto &p : g_open_pads) {
+        // Axis events are discarded while a pad connects or regains focus.
+        if (p.resuming) stick_step(p, SDL_GameControllerGetAxis(p.pad, SDL_CONTROLLER_AXIS_LEFTY));
+        p.resuming = false;
+    }
     window_stage("reading the controllers");
     const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
-    for (int port = 0; port < g_players; ++port) poll_port(port);
+    if (!keyboard) keyboard = SDL_GetKeyboardState(nullptr);
+    for (int port = 0; port < g_players; ++port) poll_port(port, keyboard);
     show_notice();
     lobby_tick();
     if (g_page_lit && g_menu.is_open() && g_menu.on_controllers_page()) {  // a lit row goes dark again
@@ -2826,7 +2853,14 @@ void finish_audio() {
 
 }
 
-void poll_input() { poll(); }
+void poll_input(const unsigned char *keyboard) { poll(keyboard); }
+
+void read_input_settings(const std::string &keys_path) {
+    g_keys_path = keys_path;
+    g_keyboard_seat = 0;
+    read_seats();
+    load_keys();
+}
 
 bool open_window(bool fullscreen) {
     const std::string script = ps2::os::env("PS2_PAD_SCRIPT"), pad_log = ps2::os::env("PS2_PAD_LOG"), no_beep = ps2::os::env("PS2_NO_BEEP");
@@ -2855,17 +2889,14 @@ bool open_window(bool fullscreen) {
         if (SDL_RWops *file = SDL_RWFromFile(db.c_str(), "rb")) std::fprintf(stderr, "[pad] %d button layouts from %s\n", SDL_GameControllerAddMappingsFromRW(file, 1), db.c_str());
     }
     if (!script.empty()) load_pad_script(script);
-    g_keys_path = ps2::os::env("PS2_KEYS");
-    if (g_keys_path.empty()) g_keys_path = ps2::quick_folder("keys.ini");  // next to the memory card, like the quick saves
-    g_keyboard_seat = 0;
-    read_seats();
     read_effects();
     if (const std::string word = ps2::os::env("PS2_LOOK"); !word.empty()) {
         for (int i = 0; i < keymap::kLookCount; ++i)
             if (word == keymap::look_word(i) || word == std::to_string(i)) g_look = i, g_look_forced = true;
         if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
     }
-    load_keys();
+    const std::string keys = ps2::os::env("PS2_KEYS");
+    read_input_settings(keys.empty() ? ps2::quick_folder("keys.ini") : keys);  // next to the memory card, like the quick saves
     // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
     // when the graphics start (run_window, after this), so setting it here is in time.
     g_scale_locked = !ps2::os::env("PS2_SCALE").empty();

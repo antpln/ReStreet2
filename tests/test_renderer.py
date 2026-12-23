@@ -3,6 +3,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plain_tests  # noqa: E402
 import restreet_play  # noqa: E402
 
 
@@ -21,11 +23,11 @@ def test_gpu_env_turns_the_card_path_on():
     assert env["PS2_GPU_HW_INDEP_MAX"] == "all" and env["PS2_GPU_HW_SWITCH_MIN"] == "0"
 
 
-def test_pipeline_list_is_seeded_once(tmp_path, monkeypatch):
+def test_pipeline_list_is_seeded_once(tmp_path, patch):
     shipped = tmp_path / "repo" / "game" / "hw-pipelines.txt"
     shipped.parent.mkdir(parents=True)
     shipped.write_text("00007002\n")
-    monkeypatch.setattr(restreet_play, "TOOLS", tmp_path / "repo" / "tools")
+    patch(restreet_play, "TOOLS", tmp_path / "repo" / "tools")
     data = tmp_path / "data"
     path = restreet_play.pipeline_list(data)
     assert path == data / "live" / "hw-pipelines.txt" and path.read_text() == "00007002\n"
@@ -46,3 +48,6 @@ def test_intro_env():
     assert restreet_play.intro_env(True, False, False) == {}
     assert restreet_play.intro_env(False, True, False) == {}
     assert restreet_play.intro_env(False, False, True) == {}
+
+
+Functions = plain_tests.case(globals())

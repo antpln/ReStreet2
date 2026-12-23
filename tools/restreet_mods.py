@@ -154,6 +154,13 @@ def texture_rows(textures: dict[str, Path], problem, warn) -> dict[int, tuple[in
     return rows
 
 
+def write_listing(listing: Path, rows: list[str]) -> None:
+    """DATA/mods.list, whole or not at all: an empty list would turn every mod on."""
+    tmp = listing.with_name(listing.name + ".tmp")
+    tmp.write_text("".join(r + "\n" for r in rows), encoding="utf-8")
+    os.replace(tmp, listing)
+
+
 def switches(mods: Path, listing: Path) -> set[str]:
     """Folders of the mods that are switched off in the game's Mods page; the list (on, folder, title) is written again for it."""
     off = set()
@@ -166,10 +173,11 @@ def switches(mods: Path, listing: Path) -> set[str]:
     for d in sorted(p for p in mods.iterdir() if (p / "mod.json").is_file() and not p.name.startswith(".") and not p.name.casefold().endswith(".off")):
         try:
             title = str(json.loads((d / "mod.json").read_text(encoding="utf-8-sig")).get("name", d.name))
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, RecursionError):
             title = d.name
-        rows.append(f"{0 if d.name in off else 1}\t{d.name}\t" + title.replace("\t", " ").replace("\n", " "))
-    listing.write_text("".join(r + "\n" for r in rows), encoding="utf-8")
+        title = " ".join(title.encode("utf-8", "replace").decode("utf-8").split())  # one line, whatever the name holds
+        rows.append(f"{0 if d.name in off else 1}\t{d.name}\t{title}")
+    write_listing(listing, rows)
     return off
 
 
@@ -189,7 +197,7 @@ def installed(mods: Path) -> dict[str, list[str]]:
             if d.is_dir() and not d.name.startswith(".") and (d / "mod.json").is_file():
                 try:
                     meta = json.loads((d / "mod.json").read_text(encoding="utf-8-sig"))
-                except (OSError, ValueError):
+                except (OSError, ValueError, RecursionError):
                     meta = {}
                 out.setdefault(identity(d.name, meta), []).append(d.name)
     return out
@@ -211,13 +219,19 @@ def resources(p: dict) -> dict[str, dict]:
     c = p["content"] or {}
     out = {"file": {r.casefold(): f"files/{r}" for r in p["files"]},
            "texture": {k: f"texture {k:016x}" for k in p["rows"]},
-           "cell": {}, "stadium place": {}, "memory": {}, "name": {}}
+           "cell": {}, "stadium place": {}, "memory": {}, "name": {}, "camera": {}, "place camera": {}}
+    for view in (c.get("cameras") or {}):
+        out["camera"][("view", view)] = f"the {view} camera"
+    for venue in (c.get("venue_cameras") or {}):
+        out["camera"][("stadium", venue)] = f"the camera of the stadium {venue}"
     for table, rows in (c.get("tables") or {}).items():
         for key, edits in (rows or {}).items():
             for column in (edits if isinstance(edits, dict) else {}):
                 out["cell"][(table.casefold(), str(key), column)] = f"table {table} row {key} column {column}"
     for name, t in (c.get("stadiums") or {}).items():
         if isinstance(t.get("replaces"), str):
+            if "camera" in t or "cameras" in t:
+                out["place camera"][("stadium", t["replaces"])] = f"the camera of the stadium {t['replaces']}"
             out["stadium place"][t["replaces"]] = f"the stadium {t['replaces']} (replaces)"
         elif isinstance(t.get("name", name.upper()), str):
             out["name"][("stadium", mod_content.plain(t.get("name", name.upper())))] = f"the stadium name {t.get('name', name.upper())}"
@@ -235,7 +249,7 @@ def resources(p: dict) -> dict[str, dict]:
         try:
             at = int(m["address"], 0) if isinstance(m.get("address"), str) else m.get("address")
             size = m.get("bytes", 4)
-            if type(at) is int and type(size) is int:
+            if type(at) is int and type(size) is int and size in (1, 2, 4):
                 for a in range(at, at + size):
                     out["memory"][a] = f"memory {at:#x}"
         except (ValueError, TypeError):
@@ -257,7 +271,13 @@ def overlaps(packs: list[dict]) -> list[dict]:
             high = packs[j]
             declared = low["key"] in high["declares"]
             backwards = high["key"] in low["declares"] and not declared
-            for kind in res[i]:
+            a, b = res[i], res[j]
+            cameras = {**a["camera"], **a["place camera"]}.keys() & {**b["camera"], **b["place camera"]}.keys()
+            for key in sorted(cameras & (a["camera"].keys() | b["camera"].keys())):  # mod_content takes one, declared or not
+                what = (b["camera"].get(key) or b["place camera"][key])
+                out.append({"level": "error", "mods": [low["folder"], high["folder"]], "kind": "camera", "resource": what,
+                            "text": f"{high['folder']}: {what} is also set by {low['folder']}, and only one mod can; turn one of them off"})
+            for kind in (k for k in a if k not in ("camera", "place camera")):
                 shared = res[i][kind].keys() & res[j][kind].keys()
                 if not shared or declared and kind not in ALWAYS_APART:
                     continue
@@ -346,7 +366,7 @@ def load_packs(mods: Path, rows: dict | None, base: Path | None, skip=frozenset(
         else:
             try:
                 meta = json.loads(manifest.read_text(encoding="utf-8-sig"))
-            except (OSError, UnicodeError, json.JSONDecodeError) as e:
+            except (OSError, ValueError, RecursionError) as e:
                 problem(f"mod.json is not valid JSON: {e}")
             else:
                 if not isinstance(meta, dict):

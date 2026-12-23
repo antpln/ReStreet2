@@ -7,7 +7,7 @@ It looks like this (the numbers here are those of the first release):
 ```json
 {"schema": 1,
  "components": {"runtime": "0.1.0", "launcher": "0.1.0", "engine": "0.1.0", "game": "0.1.0", "sdk": "0.1.0"},
- "formats": {"mod": 2, "launcher_protocol": 1, "online_protocol": 3, "save_state": 12}}
+ "formats": {"mod": 2, "launcher_protocol": 1, "online_protocol": 4, "save_state": 12}}
 ```
 
 `schema` is the layout of the file itself.
@@ -39,7 +39,7 @@ Whole numbers, raised by one only when a contract between two programs changes, 
 |---|---|---|
 | `mod` | `mod.json` or `content.json` change so that older tools misread new mods | `tools/mod_content.py` `SDK_VERSION` |
 | `launcher_protocol` | a JSON-lines change the launcher cannot ignore (fields are only ever added; docs/json-protocol.md) | `versions.json` |
-| `online_protocol` | what two players' computers say to each other changes | `tools/restreet_online.py` `PROTOCOL` |
+| `online_protocol` | what two players' computers say to each other changes, or the same presses no longer give the same game | `tools/restreet_online.py` `PROTOCOL` |
 | `save_state` | the quick-save layout changes | `engine/runtime/src/system.cpp` `kStateVersion` |
 
 ### Quick saves (`save_state`)

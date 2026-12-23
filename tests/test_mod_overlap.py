@@ -1,7 +1,7 @@
 """Mods never overlap (docs/sdk.md, "How mods stay apart"): ids are sticky (DATA/mod-ids.json), two packs that change the same thing are
 refused unless the later declares the earlier, names are never shared, and what the game keeps for itself is refused. Synthetic game
 tables (tests/test_mod_content.py) and a temporary data folder only."""
-import json, os, struct, subprocess, sys, tempfile, unittest
+import json, os, shutil, struct, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -211,6 +211,14 @@ class Resources(unittest.TestCase):
         self.assertEqual(restreet_mods.conflicts(self.mods, ["a", "b"], ["a"]), [])
         self.assertEqual(len(restreet_mods.conflicts(self.mods, ["a", "b"], ["b"])), 1)
 
+    def test_a_huge_memory_size_is_refused_not_walked(self):
+        """Every byte of an entry is compared; before, "bytes": 4000000000 made the Mods page hang and fill the memory."""
+        self.pack("a", 1, content={"memory": [{"address": "0x4c1234", "bytes": 4000000000, "value": 1}]})
+        packs = restreet_mods.load_packs(self.mods, None, None)[0]
+        self.assertEqual(restreet_mods.resources(packs[0])["memory"], {})
+        with self.assertRaisesRegex(ValueError, "bytes is 1, 2 or 4"):
+            mod_content.memory_lines(packs[0]["content"]["memory"])
+
     def test_reserved_memory(self):
         self.pack("a", 1, content={"memory": [{"address": "0x8f010", "bytes": 4, "value": 1}]})
         with self.assertRaisesRegex(ValueError, "memory ReStreet itself uses"):
@@ -226,6 +234,23 @@ class Resources(unittest.TestCase):
         spans = [mod_content.RUNTIME_MEMORY, (mod_content.CAMERA_TABLE, camera_end), mod_content.disc_layer.SPARE, (mod_content.radio_content.ADDED, mod_content.radio_content.ADDED_END)]
         self.assertEqual(json.loads(mod_content.disc_layer.TABLE.read_text())["spare"], mod_content.disc_layer.SPARE[0])
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), spans)
+
+    def test_cameras_that_play_refuses_are_conflicts(self):
+        """One value each in the game, whatever the mods declare (mod_content: "another pack already sets")."""
+        view, venue = {"cameras": {"side": {"fov": 40}}}, {"venue_cameras": {"bb": {"offset": [0, 5, 6]}}}
+        place = {"stadiums": {"s": {"replaces": "bb", "model": "m.glb", "camera": {"offset": [1, 2, 3]}}}}
+        self.pack("a", 1, content=view)
+        for content, other, words in ((view, view, "side camera"), (venue, venue, "camera of the stadium bb"),
+                                      (venue, place, "camera of the stadium bb"), (place, venue, "camera of the stadium bb")):
+            self.pack("a", 1, content=content); self.pack("b", 2, content=other, overrides=["a"])
+            found = restreet_mods.conflicts(self.mods, ["a", "b"], ["b"])
+            self.assertEqual(len(found), 1, (content, other))
+            self.assertIn(words, found[0]); self.assertIn("turn one of them off", found[0])
+        self.pack("a", 1, content=place)
+        self.pack("b", 2, content={"stadiums": {"t": place["stadiums"]["s"]}}, overrides=["a"])
+        self.assertEqual(restreet_mods.conflicts(self.mods, ["a", "b"], ["b"]), [])  # the later stadium takes the place and its camera
+        self.pack("a", 1, content=view); self.pack("b", 2, content={"cameras": {"end": {"fov": 40}}, **venue})
+        self.assertEqual(restreet_mods.conflicts(self.mods, ["a", "b"], ["b"]), [])
 
     def test_conflicts_name_only_what_concerns_the_switched_mod(self):
         self.pack("a", 1, ["DATA/X.BIN"]); self.pack("b", 2, ["DATA/X.BIN"]); self.pack("c.off", 3, ["DATA/X.BIN"])
@@ -380,6 +405,82 @@ class Commands(unittest.TestCase):
         self.assertEqual((result["mod"], result["freed_ids"]), ("a", {"player:ann": 616}))
         self.assertFalse((self.data / "mods/a").exists())
         self.assertEqual(data_layout.recorded_ids(self.data), {"b": {"player:bob": 617}})
+
+    def cli(self):
+        """./restreet's functions, on this test's data folder."""
+        import paths, runpy
+        cli = runpy.run_path(str(ROOT / "restreet"), run_name="cli")
+        for p in (mock.patch.object(paths, "HOME", self.data), mock.patch.dict(cli["mod_remove"].__globals__, emit=lambda *a, **k: None, JSON=True)):
+            p.start(); self.addCleanup(p.stop)
+        return cli
+
+    def test_a_removal_stopped_half_way_leaves_no_half_mod(self):
+        """Killed while the files go: the mod is gone from the list, whole; asked again, its ids (under its id) are freed."""
+        cli = self.cli()
+        mods = self.data / "mods"
+        self.pack(mods / "c", id="c.mod")
+        data_layout.write_json(self.data / "mod-ids.json", {"schema": 1, "mods": {"c.mod": {"player:cy": 616}}})
+        with mock.patch.object(shutil, "rmtree", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            cli["mod_remove"]("c")
+        self.assertFalse((mods / "c").exists())
+        self.assertEqual(sorted(restreet_mods.installed(mods)), ["a", "b"])
+        with mock.patch.object(data_layout, "forget_mod", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            data_layout.write_json(self.data / "mod-ids.json", {"schema": 1, "mods": {"c.mod": {"player:cy": 616}}})
+            cli["mod_remove"]("c")
+        cli["mod_remove"]("c")
+        self.assertEqual(data_layout.recorded_ids(self.data), {})
+        self.assertEqual(sorted(p.name for p in mods.iterdir()), ["a", "b.off"])
+
+    def test_adding_a_zip_checks_its_entries(self):
+        """mod-add of a local ZIP has the checks of a release: names Windows cannot open, encryption, two names for one file."""
+        def add(*names, encrypted=False):
+            at = self.tmp / "pack.zip"
+            with zipfile.ZipFile(at, "w") as z:
+                for n in names: z.writestr(n, json.dumps({"name": "P", "version": "1", "priority": 1}))
+            if encrypted:
+                body = bytearray(at.read_bytes())
+                for flags in (6, body.find(b"PK\1\2") + 8): body[flags] |= 1
+                at.write_bytes(body)
+            events = self.restreet("mod-add", at)
+            return next(e for e in events if e["event"] in ("error", "result"))
+        for names in (["mod.json", "files/CON"], ["mod.json", "files/A", "files/a"], ["mod.json", "../out"]):
+            r = add(*names)
+            self.assertEqual(r.get("code"), "mod_error", r)
+            self.assertIn("unsafe or duplicate", r["text"])
+        r = add("mod.json", encrypted=True)
+        self.assertEqual(r.get("code"), "mod_error", r)
+        self.assertIn("encrypted", r["text"])
+        self.assertEqual(sorted(p.name for p in (self.data / "mods").iterdir()), ["a", "b.off"])
+        self.assertEqual(add("kit/mod.json", "kit/.git/HEAD")["folder"], "kit")  # an author's folder, zipped with its repository
+        self.assertFalse((self.data / "mods/kit/.git").exists())
+        self.assertEqual(add(".hidden/mod.json")["folder"], "pack")  # a folder with a dot would never be loaded
+
+    def test_a_switch_writes_the_list_whole(self):
+        cli = self.cli()
+        cli["switch_mod"]("a", False)
+        before = (self.data / "mods.list").read_bytes()
+        real = Path.write_text
+
+        def stopped(path, text, *args, **kw):  # the disk is full after the file was emptied
+            real(path, "", *args, **kw)
+            raise OSError("No space left on device")
+        with mock.patch.object(Path, "write_text", stopped), self.assertRaises(OSError):
+            cli["switch_mod"]("a", True)
+        self.assertEqual((self.data / "mods.list").read_bytes(), before)
+        with mock.patch.object(restreet_mods, "switches"), mock.patch.object(Path, "write_text", stopped), self.assertRaises(OSError):
+            cli["switch_mod"]("a", True)
+        self.assertEqual((self.data / "mods.list").read_bytes(), before)
+
+    def test_json_nested_too_deep_is_that_mods_error(self):
+        for name, text in (("mod.json", "[" * 200000), ("content.json", '{"players":' * 200000)):
+            p = self.pack(self.data / "mods/deep")
+            (p / name).write_text(text)
+            r = next(e for e in self.restreet("mods") if e["event"] == "result")
+            deep = next(m for m in r["mods"] if m["folder"] == "deep")
+            self.assertTrue(any("not valid JSON" in e for e in deep["errors"]), deep)
+            self.assertEqual(next(m for m in r["mods"] if m["folder"] == "a")["errors"], [])
+            self.assertTrue(self.restreet("mod-switch", "deep", "off")[-1]["ok"])
+            shutil.rmtree(p); (self.data / "mods.list").unlink()
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -64,7 +65,7 @@ struct Reader {
     std::size_t n, at = 0;
     bool bad = false;
     bool has(std::size_t k) {
-        if (!bad && at + k <= n) return true;
+        if (!bad && k <= n - at) return true;
         bad = true;
         return false;
     }
@@ -80,7 +81,8 @@ struct Reader {
         at += 4;
         return v;
     }
-    void align() { at = (at + 3) & ~std::size_t(3); }
+    // never past the end: the padding of the last item may be missing, and what is left is counted from `at`
+    void align() { at = std::min(n, (at + 3) & ~std::size_t(3)); }
     std::string string() {
         const std::size_t len = u16();
         if (!has(len)) return {};
@@ -104,7 +106,7 @@ struct Reader {
             align();
             out.push_back(std::move(c));
         }
-        return !bad && at == ((n + 3) & ~std::size_t(3));
+        return !bad && at == n;
     }
 };
 
@@ -367,6 +369,8 @@ std::string path_for(const std::string &card) {
     return card + ".restreet";
 }
 
+std::string next_for(const std::string &extension) { return extension + ".next"; }
+
 namespace {
 std::mutex g_lock;
 std::string g_card;
@@ -415,8 +419,34 @@ bool write_out() {
     complained = false;
     g_unwritten.clear();
     g_ours = true;
+    std::error_code ignored;
+    std::filesystem::remove(os::path(next_for(g_unwritten_path)), ignored);  // it is in its place now
     return true;
 }
+}
+
+void card_will_be_written(const std::string &card) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    if (!g_has_staged) return;
+    const std::vector<std::uint8_t> bytes = serialize(g_staged);
+    os::replace_file(next_for(path_for(card)), bytes.data(), bytes.size());  // failed: card_written() says so when it fails too
+}
+
+bool load_next(std::vector<Chunk> &out) {
+    out.clear();
+    std::vector<std::uint8_t> file;
+    std::string why;
+    std::lock_guard<std::mutex> hold(g_lock);
+    return !g_card.empty() && read_bytes(next_for(path_for(g_card)), file) && parse(file, out, why);
+}
+
+void use_next(const std::vector<Chunk> &chunks) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    g_unwritten = serialize(chunks);
+    g_unwritten_path = path_for(g_card);
+    std::fprintf(stderr, "[save-ext] an earlier run ended before %s was written; what it left in %s belongs to this save and is used\n",
+                 g_unwritten_path.c_str(), next_for(g_unwritten_path).c_str());
+    write_out();
 }
 
 void use_card(const std::string &card) {
@@ -547,7 +577,15 @@ extern "C" std::uint32_t ps2_saveext_players_loaded(const std::uint32_t *loaded,
     for (std::size_t i = 0; i < rows.size(); ++i) std::copy(loaded + 7 * i, loaded + 7 * i + 7, rows[i].w);
     for (std::size_t i = 0; i < base.size(); ++i) std::copy(built + 7 * i, built + 7 * i + 7, base[i].w);
     std::uint32_t apart = 0;
-    const Paired paired = rebuild(chunks, keys(), rows.data(), count, base, result, &apart);
+    Paired paired = rebuild(chunks, keys(), rows.data(), count, base, result, &apart);
+    if (paired != Paired::yes) {  // a run that was killed after it wrote the card and before its extension left that one beside it
+        std::vector<Chunk> next;
+        if (load_next(next) && rebuild(next, keys(), rows.data(), count, base, result, &apart) == Paired::yes) {
+            chunks = std::move(next);
+            use_next(chunks);
+            paired = Paired::yes;
+        }
+    }
     {
         std::lock_guard<std::mutex> hold(g_lock);
         g_previous = chunks;

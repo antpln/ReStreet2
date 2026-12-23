@@ -60,7 +60,8 @@ pub fn pick_asset(assets: &[(String, String)], os: &str, arch: &str) -> Option<S
     };
     kinds.iter().find_map(|kind| {
         assets.iter().find_map(|(name, link)| {
-            let lower = name.to_ascii_lowercase();
+            // "x86_64" would be split at its '_' into the 32-bit "x86"
+            let lower = name.to_ascii_lowercase().replace("x86_64", "amd64");
             (lower.ends_with(kind) && fits(&lower)).then(|| link.clone())
         })
     })
@@ -261,6 +262,9 @@ mod tests {
         assert_eq!(pick("linux", "aarch64").as_deref(), Some("ReStreet_0.2.0_aarch64.AppImage"));
         assert_eq!(pick("windows", "x86_64").as_deref(), Some("ReStreet_0.2.0_x64-setup.exe"));
         assert_eq!(pick("windows", "aarch64"), None);
+        let named = [("ReStreet-0.2.0-x86_64.AppImage".to_string(), "l".to_string())];
+        assert_eq!(pick_asset(&named, "linux", "x86_64").as_deref(), Some("l"));
+        assert_eq!(pick_asset(&named, "linux", "aarch64"), None);
         assert_eq!(pick("freebsd", "x86_64"), None);
     }
 

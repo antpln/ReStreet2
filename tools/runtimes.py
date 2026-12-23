@@ -19,8 +19,10 @@ switches.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import functools
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -32,6 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -121,7 +124,7 @@ class GitHub:
             if e.code == 404 and missing_ok: return None
             limited = e.code in (403, 429) and e.headers.get("X-RateLimit-Remaining") == "0"
             raise Refused("download_failed", f"GitHub answered {e.code} for {url}" + (": too many requests, try again later (or set GITHUB_TOKEN)" if limited else ""))
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:  # HTTPException: the connection closed before the whole answer
             raise Refused("download_failed", f"Could not reach GitHub ({url}): {getattr(e, 'reason', e)}")
 
     def json(self, path, missing_ok=False, **params):
@@ -148,17 +151,23 @@ class GitHub:
                 to.unlink()
                 return self.download(url, to, progress)
             raise Refused("download_failed", f"GitHub answered {e.code} for {url}")
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             raise Refused("download_failed", f"Could not download {url}: {getattr(e, 'reason', e)}")
         with r:
             resumed = have and r.status == 206
             total = int(r.headers.get("Content-Length") or 0) + (have if resumed else 0)
             done = have if resumed else 0
             with open(to, "ab" if resumed else "wb") as f:
-                while block := r.read(1 << 20):
+                while True:
+                    try: block = r.read(1 << 20)
+                    except (OSError, http.client.HTTPException) as e:
+                        raise Refused("download_failed", f"The download of {url} stopped: {e}. Run it again to continue.")
+                    if not block: break
                     f.write(block); done += len(block)
                     checkpoint("download")
                     if progress: progress(done, total)
+        if done < total:  # a sized read ends quietly when the server hangs up: the part stays, the next run continues it
+            raise Refused("download_failed", f"The download of {url} stopped at {done} of {total} bytes. Run it again to continue.")
 
 
 # --- what GitHub has ---
@@ -247,10 +256,30 @@ class Runtimes:
                 s["rollback_mods"] = raw["rollback_mods"]
             for k in ("confirmed_start", "archives"):
                 if isinstance(raw.get(k), dict): s[k] = {i: v for i, v in raw[k].items() if valid_id(i)}
+        elif self.damaged(raw):
+            # The launcher runs the bundled copy now. What the installed runtimes still say is kept, so that gc does not remove the
+            # one the player used, rollback goes back to it, and an archive's first-download hash is still held to.
+            built = {}
+            for i in self.installed():
+                archive = (self.receipt(i) or {}).get("archive")
+                if isinstance(archive, dict) and isinstance(archive.get("sha256"), str): s["archives"][i] = archive["sha256"]
+                if (self.build(i) / "game" / EXE).is_file(): built[i] = self.prepared(i)
+            if built: s["previous"] = max(built, key=built.get)
         return s
 
+    def damaged(self, raw=None):
+        """runtime.json is there and is not one this version can read."""
+        raw = raw or data_layout.read_json(self.file)
+        return self.file.exists() and not (isinstance(raw, dict) and raw.get("schema") == SCHEMA)
+
     def save(self, s):
-        data_layout.write_json(self.file, s)
+        """Whole or not at all, after a power cut too: the bytes are on the disk before the rename that makes them runtime.json."""
+        self.data.mkdir(parents=True, exist_ok=True)
+        tmp = self.file.with_name(self.file.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(s, indent=2, sort_keys=True) + "\n")
+            f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, self.file)
 
     # runtimes/<id>
     def path(self, ident):
@@ -274,6 +303,21 @@ class Runtimes:
     def installed(self):
         if not self.dir.is_dir(): return []
         return sorted(p.name for p in self.dir.iterdir() if not p.name.startswith(".") and self.valid(p.name))
+
+    def receipt(self, ident):
+        r = data_layout.read_json(self.path(ident) / SOURCE_RECEIPT)
+        return r if isinstance(r, dict) else None
+
+    def prepared(self, ident):
+        """When ident's build was made, to compare with others: its install record says it (a reused program keeps the time of the build
+        it was copied from). Without a record that can be read, the program's own time."""
+        build = self.build(ident)
+        written = (build / "game" / EXE).stat().st_mtime
+        try:
+            at = datetime.datetime.strptime(data_layout.read_json(build / "install.json")["prepared_at"], "%Y-%m-%dT%H:%M:%SZ")
+            # two in the same second: the record written last
+            return at.replace(tzinfo=datetime.timezone.utc).timestamp(), (build / "install.json").stat().st_mtime
+        except (OSError, KeyError, TypeError, ValueError): return written, written
 
     def versions_of(self, ident):
         v = data_layout.read_json(self.path(ident) / "versions.json")
@@ -300,7 +344,7 @@ class Runtimes:
 
     def report(self):
         s = self.state()
-        return {**s, "running": self.effective(s), "installed": [self.describe(i) for i in self.installed()], "bundled": self.describe(BUNDLED)}
+        return {**s, "damaged": self.damaged(), "running": self.effective(s), "installed": [self.describe(i) for i in self.installed()], "bundled": self.describe(BUNDLED)}
 
     def env(self, ident):
         env = os.environ.copy()
@@ -443,20 +487,28 @@ class Runtimes:
         active = self.effective(s)
         if active != BUNDLED and not s["confirmed_start"].get(active): return []
         keep = {active, s["previous"], s["pinned"], s["active"]}
-        removed = []
-        for ident in self.installed():
-            if ident not in keep:
-                shutil.rmtree(self.dir / ident); removed.append(ident)
+        unwanted = lambda p: valid_id(p.name) and p.name != BUNDLED and p.name not in keep and (p.is_dir() or is_link(p))
+        # a runtimes or build folder that is itself a link may be a checkout's: nothing is removed through it
+        inside = lambda folder: folder.is_dir() and not is_link(folder)
+        trees = [p for p in self.dir.iterdir() if unwanted(p)] if inside(self.dir) else []  # half-removed ones too
         builds = self.data / "build"
-        if builds.is_dir():
-            for p in builds.iterdir():
-                if any((p / d).exists() for d in ("game/states", "game/reports", "states", "reports")): continue
-                if valid_id(p.name) and p.name != BUNDLED and p.name not in keep and p.is_dir():
-                    data_layout.remove_regenerable(self.data, f"build/{p.name}"); removed.append(f"build/{p.name}")
-        if removed:
+        old = [p for p in builds.iterdir() if unwanted(p)
+               and not any((p / d).exists() for d in ("game/states", "game/reports", "states", "reports"))] if inside(builds) else []
+        if trees or old:  # first: an id installed again later has not started yet, even when this stops half-way
             s["confirmed_start"] = {i: v for i, v in s["confirmed_start"].items() if i in keep or i == BUNDLED}
             self.save(s)
-        return removed
+        # What makes a tree or a build count as whole goes first: a removal stopped half-way never leaves one that looks usable.
+        # Of a link only the link goes, never a file through it.
+        for p in trees:
+            if is_link(p): p.unlink(); continue
+            (p / "restreet").unlink(missing_ok=True)
+            shutil.rmtree(p)
+        for p in old:
+            if is_link(p): p.unlink(); continue
+            if is_link(p / "game"): (p / "game").unlink()
+            (p / "game" / EXE).unlink(missing_ok=True)
+            shutil.rmtree(p)
+        return [p.name for p in trees] + [f"build/{p.name}" for p in old]
 
     def channel(self, name, ident=None):
         if name not in CHANNELS: raise Refused("usage", f"channels: {', '.join(CHANNELS)}")
@@ -494,8 +546,8 @@ class Runtimes:
         if ident == BUNDLED:
             return {"id": ident, "kind": "bundled", "commit": self.commit_of_runtime(ident),
                     "versions": self.versions_of(ident), "archive": {"verified_by": "installed launcher"}}
-        receipt = data_layout.read_json(self.path(ident) / SOURCE_RECEIPT)
-        if self.valid(ident) and isinstance(receipt, dict) and receipt.get("id") == ident:
+        receipt = self.receipt(ident)
+        if self.valid(ident) and receipt and receipt.get("id") == ident:
             if (receipt.get("versions") != self.versions_of(ident) or receipt.get("commit") != self.commit_of_runtime(ident)
                     or commit_of(ident) and receipt["commit"] != commit_of(ident)):
                 raise Refused("checksum_mismatch", f"{ident}: the installed source metadata has changed")
@@ -582,9 +634,9 @@ class Runtimes:
         if not valid_id(ident) or ident == BUNDLED: raise Refused("usage", f"{ident} is not a release tag (v1.2.3) or main-<full commit SHA>")
         self.clean_staging(keep=ident)
         t = target or self.resolve(gh, ident)
-        if self.valid(ident):
-            receipt = data_layout.read_json(self.path(ident) / SOURCE_RECEIPT)
-            if receipt and receipt.get("commit") == t["commit"] and receipt.get("archive") == t["archive"]:
+        receipt = self.receipt(ident)
+        if self.valid(ident) and receipt:  # without one it is what 0.1.2 left of a removal stopped half-way: installed again
+            if receipt.get("commit") == t["commit"] and receipt.get("archive") == t["archive"]:
                 return {"id": ident, "path": str(self.path(ident)), "already": True}
             raise Refused("checksum_mismatch", f"{ident}: the installed source does not match the reviewed release")
         if not t["versions"] or t["versions"].get("formats", {}).get("launcher_protocol") != 1:
@@ -607,23 +659,21 @@ class Runtimes:
             raise Refused("checksum_mismatch", f"{label(ident)}: the download's SHA-256 is {got}, {t['archive']['verified_by']} says {expected}. "
                                                "It was deleted and nothing was changed.")
         checkpoint("verified")
-        tree = stage / "tree"
-        if not (tree / "restreet").is_file():
-            shutil.rmtree(tree, ignore_errors=True)
-            part_tree = stage / "tree.part"
-            shutil.rmtree(part_tree, ignore_errors=True)
-            say(f"Unpacking {label(ident)}")
-            try:
-                extract(archive, part_tree)
-            except (Refused, EOFError, OSError):
-                archive.unlink(missing_ok=True)
-                raise
-            checkpoint("extracting")
-            for drop in ("launcher", ".github"): shutil.rmtree(part_tree / drop, ignore_errors=True)  # as stage_restreet.sh
-            (part_tree / ".restreet-tag").write_text(ident + "\n", newline="\n")
-            (part_tree / "VERSION").write_text((ident if is_tag(ident) else label(ident)) + "\n", newline="\n")
-            (part_tree / ".restreet-commit").write_text(t["commit"] + "\n", newline="\n")
-            os.replace(part_tree, tree)
+        # Always unpacked from the archive just verified: a tree left by a stopped run may have lost files to a cleanup stopped half-way.
+        tree, part_tree = stage / "tree", stage / "tree.part"
+        for left in (tree, part_tree): shutil.rmtree(left, ignore_errors=True)
+        say(f"Unpacking {label(ident)}")
+        try:
+            extract(archive, part_tree)
+        except (Refused, EOFError, OSError):
+            archive.unlink(missing_ok=True)
+            raise
+        checkpoint("extracting")
+        for drop in ("launcher", ".github"): shutil.rmtree(part_tree / drop, ignore_errors=True)  # as stage_restreet.sh
+        (part_tree / ".restreet-tag").write_text(ident + "\n", newline="\n")
+        (part_tree / "VERSION").write_text((ident if is_tag(ident) else label(ident)) + "\n", newline="\n")
+        (part_tree / ".restreet-commit").write_text(t["commit"] + "\n", newline="\n")
+        os.replace(part_tree, tree)
         checkpoint("extracted")
         if not (tree / "restreet").is_file() or not (tree / "versions.json").is_file():
             shutil.rmtree(stage, ignore_errors=True)
@@ -640,7 +690,10 @@ class Runtimes:
             s = self.state(); s["archives"][ident] = got; self.save(s)
         checkpoint("recorded")
         target = self.dir / ident
-        if target.exists(): shutil.rmtree(target)  # not valid (checked above): never a runtime in use
+        if target.exists():  # not whole, or without its receipt (checked above); aside first, so nothing half-removed stays there
+            old = stage / "old"
+            shutil.rmtree(old, ignore_errors=True)
+            os.replace(target, old)
         os.replace(tree, target)
         checkpoint("moved")
         shutil.rmtree(stage, ignore_errors=True)
@@ -648,6 +701,11 @@ class Runtimes:
 
 
 # --- helpers ---
+
+def is_link(path: Path):
+    """A symbolic link, or a Windows junction (Python 3.12 and later can tell)."""
+    return path.is_symlink() or bool(getattr(path, "is_junction", bool)())
+
 
 def recorded_archive(state, ident, digest):
     return state["archives"].get(ident) == digest
@@ -764,7 +822,7 @@ def extract(archive: Path, to: Path):
                     at.parent.mkdir(parents=True, exist_ok=True)
                     with t.extractfile(m) as src, open(at, "wb") as dst: shutil.copyfileobj(src, dst)
                     os.chmod(at, 0o755 if m.mode & 0o111 else 0o644)
-    except (tarfile.TarError, EOFError, OSError) as e:
+    except (tarfile.TarError, EOFError, OSError, zlib.error) as e:
         raise Refused("failed", f"{archive.name} could not be unpacked: {e}")
 
 
@@ -794,8 +852,10 @@ def main(argv, out=None):
         cmd, rest = (args[0], args[1:]) if args else ("help", [])
         if cmd in ("install", "use", "rollback", "confirm-start", "gc", "channel") or (rt.data / "mod-versions/pending.json").is_file():
             import mod_releases
-            locks.enter_context(data_layout.install_operation(rt.data))
-            mod_releases.recover(rt.data)
+            try: locks.enter_context(data_layout.install_operation(rt.data))
+            except ValueError:
+                if cmd != "state": raise  # another process is in the middle of a switch: what is active can still be said
+            else: mod_releases.recover(rt.data)
         def one():
             if len(rest) != 1: raise Refused("usage", f"runtimes.py {cmd} ID")
             return rest[0]

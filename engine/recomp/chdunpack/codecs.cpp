@@ -552,6 +552,74 @@ void HuffTree::decode_bytes(const uint8_t *in, size_t n, size_t bitpos, uint8_t 
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// CRC-16 and the parity of CD sectors
+// ---------------------------------------------------------------------------------------------------------------------
+uint16_t crc16(uint16_t crc, const uint8_t *p, size_t n) {
+    static const struct Tables {
+        uint16_t t[8][256];  // t[k][b]: byte b followed by k zero bytes, so that eight bytes go in one step
+        Tables() {
+            for (int b = 0; b < 256; ++b) {
+                uint32_t c = (uint32_t)b << 8;
+                for (int i = 0; i < 8; ++i) c = (c << 1) ^ (c & 0x8000 ? 0x1021 : 0);
+                t[0][b] = (uint16_t)c;
+            }
+            for (int k = 1; k < 8; ++k)
+                for (int b = 0; b < 256; ++b) t[k][b] = (uint16_t)((t[k - 1][b] << 8) ^ t[0][t[k - 1][b] >> 8]);
+        }
+    } tables;
+    const auto &t = tables.t;
+    for (; n >= 8; n -= 8, p += 8)
+        crc = t[7][p[0] ^ (crc >> 8)] ^ t[6][p[1] ^ (crc & 0xFF)] ^ t[5][p[2]] ^ t[4][p[3]] ^ t[3][p[4]] ^ t[2][p[5]] ^ t[1][p[6]] ^ t[0][p[7]];
+    for (; n; --n) crc = (uint16_t)((crc << 8) ^ t[0][(crc >> 8) ^ *p++]);
+    return crc;
+}
+
+namespace {
+
+// Multiplication by 2 in the field of the parity code, x^8 + x^4 + x^3 + x^2 + 1.
+inline uint8_t twice(uint8_t v) { return (uint8_t)((v << 1) ^ (0x1D & -(v >> 7))); }
+
+// One of the two parities: `rows` steps over `cols` code words at once. at(row, col) is the byte of src that takes part.
+template <int cols, int rows, typename At> void parity(const uint8_t *src, uint8_t *out, At at) {
+    static const struct Third {  // divides by 3 (x + 1), the last step of the code
+        uint8_t t[256];
+        Third() {
+            for (int i = 0; i < 256; ++i) t[i ^ twice((uint8_t)i)] = (uint8_t)i;
+        }
+    } third;
+    uint8_t a[cols] = {}, b[cols] = {}, v[cols];
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) v[c] = src[at(r, c)];
+        for (int c = 0; c < cols; ++c) {
+            a[c] = twice((uint8_t)(a[c] ^ v[c]));
+            b[c] ^= v[c];
+        }
+    }
+    for (int c = 0; c < cols; ++c) {
+        out[c] = third.t[twice(a[c]) ^ b[c]];
+        out[c + cols] = (uint8_t)(out[c] ^ b[c]);
+    }
+}
+
+}  // namespace
+
+void cd_ecc(uint8_t *sector) {
+    uint8_t address[4];
+    std::memcpy(address, sector + 12, 4);
+    if (sector[15] == 2) std::memset(sector + 12, 0, 4);  // mode 2 leaves the address out of the parities
+    static const struct Diagonals {
+        uint16_t at[43][52];
+        Diagonals() {
+            for (int r = 0; r < 43; ++r)
+                for (int c = 0; c < 52; ++c) at[r][c] = (uint16_t)(((c >> 1) * 86 + (c & 1) + r * 88) % 2236);
+        }
+    } diagonals;
+    parity<86, 24>(sector + 12, sector + 2076, [](int r, int c) { return r * 86 + c; });
+    parity<52, 43>(sector + 12, sector + 2248, [](int r, int c) { return diagonals.at[r][c]; });
+    std::memcpy(sector + 12, address, 4);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // SHA-1
 // ---------------------------------------------------------------------------------------------------------------------
 Sha1::Sha1() : h_{0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u} {}

@@ -55,8 +55,12 @@ void check(bool ok, const std::string &message) {
 }
 
 Bytes read_file(const fs::path &p) {
-    std::ifstream in(p, std::ios::binary);
-    return Bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::ifstream in(p, std::ios::binary | std::ios::ate);
+    if (!in || in.tellg() <= 0) return {};
+    Bytes data(static_cast<std::size_t>(in.tellg()));
+    in.seekg(0);
+    if (!in.read(reinterpret_cast<char *>(data.data()), data.size())) return {};
+    return data;
 }
 void write_file(const fs::path &p, const Bytes &data) {
     std::ofstream out(p, std::ios::binary | std::ios::trunc);
@@ -134,8 +138,8 @@ int child(const char *mode, const fs::path &p) {
 int run_child(const std::string &mode, const std::string &card) {
     ps2::g_options.memcard_path = card;
     ps2::os::set_env("PS2_TEST_CARD_DIRTY", mode == "raw-card" ? "0,raw" : "0");
-    if (mode == "cut-card" || mode == "cut-file") ps2::os::set_env("PS2_TEST_CUT_BEFORE_RENAME", "1");
-    if (mode == "ext-card" || mode == "extcrash-card") ps2::saveext::stage({ps2::saveext::Chunk{"XTRA", 1, {1, 2, 3, 4}}});  // as the game's save hook does
+    if (mode == "cut-card" || mode == "cut-file" || mode == "cut-ext-card") ps2::os::set_env("PS2_TEST_CUT_BEFORE_RENAME", "1");
+    if (mode == "ext-card" || mode == "cut-ext-card" || mode == "extcrash-card") ps2::saveext::stage({ps2::saveext::Chunk{"XTRA", 1, {1, 2, 3, 4}}});  // as the game's save hook does
     if (mode == "cut-file") {
         const char text[] = "the new file";
         return ps2::os::replace_file(card, text, sizeof text - 1) ? 0 : 1;  // never returns: cut before the rename
@@ -491,6 +495,36 @@ void extension_cases() {
         write_file(dir / "card.restreet", extension(9));
         check(child("card", card) == 0, "extension restore: the run ended normally");
         check(read_file(dir / "card.restreet") == extension(8), "extension restore: the backup's extension came back with its card");
+        std::vector<fs::path> aside = files_starting(dir, "card.damaged-");
+        bool kept = false;
+        for (const fs::path &f : aside) kept = kept || (f.extension() == ".restreet" && read_file(f) == extension(9));
+        check(aside.size() == 2 && kept, "extension restore: the damaged card's own extension is kept with it");
+    }
+    {
+        // the player put the newest backup's card back without its extension: the one there now is another save's, and is copied before
+        // the game's next save writes over it
+        const fs::path dir = fresh_folder(), card = dir / "card.ps2", backups = dir / "card.backups";
+        fs::create_directories(backups);
+        write_file(backups / "card_2000-01-01_00-00-01.ps2", valid_card(14));
+        write_file(backups / "card_2000-01-01_00-00-01.restreet", extension(14));
+        write_file(card, valid_card(14));
+        write_file(dir / "card.restreet", extension(15));
+        check(child("ext-card", card) == 0, "extension of another save: the run ended normally");
+        bool old_one = false, new_one = false;
+        for (const fs::path &f : files_starting(backups, "card_")) {
+            old_one = old_one || read_file(f) == extension(14);
+            new_one = new_one || read_file(f) == extension(15);
+        }
+        check(old_one && new_one, "extension of another save: both are in the backups");
+    }
+    {
+        // killed while the card is written: the old card and its extension are as they were
+        const fs::path dir = fresh_folder(), card = dir / "card.ps2";
+        const Bytes before = valid_card(16);
+        write_file(card, before);
+        write_file(dir / "card.restreet", extension(16));
+        check(child("cut-ext-card", card) == 3, "extension, cut write: the run was cut off");
+        check(read_file(card) == before && read_file(dir / "card.restreet") == extension(16), "extension, cut write: both files are the old ones");
     }
 }
 

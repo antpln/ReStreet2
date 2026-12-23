@@ -8,12 +8,13 @@ This is protocol 1 (`version --json` reports it as `protocol`). Fields and event
 the launcher ignores what it does not know and accepts a missing new field. A change that cannot be made that way is a new protocol number.
 
 Commands: `doctor`, `setup ISO`, `build`, `mods`, `mod-add SOURCE`, `mod-releases list|install`, `mod-switch FOLDER on|off`, `mod-remove FOLDER`, `check-disc ISO`, `version`, `play [options]`,
-`status`, `repair`, `lock export [FILE]`, `lock import FILE` (the last four added in protocol 1 with Beta 1; an older `restreet` answers them with `usage`, and `mod-remove` too).
+`status`, `repair`, `lock export [FILE]`, `lock import FILE` (the last four added in protocol 1 with Beta 1; an older `restreet` answers them with `usage`, and `mod-remove` too),
+`report [FILE]` (added in protocol 1 later; an older `restreet` answers `usage`).
 
 ## Events
 
 ```json
-{"event": "stage", "name": "translate", "index": 4, "count": 5}
+{"event": "stage", "name": "translate", "label": "Translating the game", "index": 5, "count": 6}
 {"event": "progress", "done": 120, "total": 400}
 {"event": "log", "level": "info", "text": "..."}
 {"event": "error", "code": "wrong_disc", "text": "..."}
@@ -38,14 +39,15 @@ Error codes: `missing_requirements`, `no_file` (the ISO is not there), `wrong_di
 ## Results
 
 `doctor`: `ok` false also sends `missing_requirements`. `fix` is `"xcode-select"` (the Command Line Tools: the compiler on macOS),
-`"bundled"` (on macOS, something the launcher ships) or null. `hints` (speed settings, Linux only for now) has `what`, `why`, `fix` (a command, in words).
+`"bundled"` (something the launcher ships), `"download"` (setup downloads it; `ok` is true, it stops nothing) or null. `hints` (speed settings, Linux only for now) has `what`, `why`, `fix` (a command, in words).
 
 ```json
 {"event": "result", "ok": false, "items": [{"id": "python", "ok": true, "label": "Python 3.11 or newer", "fix": "bundled"},
   {"id": "compiler", "ok": false, "label": "clang++: compiler (also used while playing)", "fix": "xcode-select"}, ...], "hints": []}
 ```
 
-Item ids: `python`, `compiler`, `cmake`, `ninja`, `curl`, `unzip`, `numpy`, `pillow`, `sdl2`, `platform`.
+Item ids: `python`, `compiler`, `cmake`, `ninja`, `curl`, `unzip`, `numpy`, `pillow`, `sdl2`, `platform`. Where setup downloads the compiler
+(Windows, and Linux with `RESTREET_TOOLCHAIN=own` or without clang++ or SDL2) there is `wgpu` instead of `curl`, `unzip` and `platform`.
 
 `version`: `commit` is null outside a Git checkout; `version` is `git describe --tags --always --dirty`, else the `VERSION` file, else `"dev"`.
 `components` and `formats` are those of `versions.json` (docs/versioning.md); `protocol` is the version of this protocol (the
@@ -54,7 +56,7 @@ launcher protocol, `formats.launcher_protocol`). Added in protocol 1: a `restree
 ```json
 {"event": "result", "version": "v1.0.0", "commit": "b08b9bd6155efe9c5d7757090172f61b0428b20e", "python": "3.12.8", "platform": "darwin", "machine": "arm64",
   "components": {"runtime": "0.1.0", "launcher": "0.1.0", "engine": "0.1.0", "game": "0.1.0", "sdk": "0.1.0"},
-  "formats": {"mod": 2, "launcher_protocol": 1, "online_protocol": 3, "save_state": 12}, "protocol": 1}
+  "formats": {"mod": 2, "launcher_protocol": 1, "online_protocol": 4, "save_state": 12}, "protocol": 1}
 ```
 
 `check-disc ISO`: `progress` lines (bytes hashed, every 2 %), then the result, or `wrong_disc` / `no_file`.
@@ -173,8 +175,8 @@ tools/data_layout.py's persistent list: card, saves, settings, mods, disc), then
 The result has `removed` (paths), `operations` and `playable` as `status` gives them afterwards. Quick saves and reports the engine keeps
 beside the program stay; a program folder without CMakeCache.txt, or not below build/, is refused (`failed`) before anything is removed.
 
-`lock export [FILE]`: the lockfile, also kept as DATA/restreet.lock.json after each build, `mod-add` and
-`mod-switch`: `runtime` (`version`, `commit`, `engine`, `sdk`) and `mods` by folder (`version`, `source`: `owner/repo`, a Git address or
+`lock export [FILE]`: the lockfile, also kept as DATA/restreet.lock.json after each build, `mod-add`, `mod-releases install`,
+`mod-switch`, `mod-remove` and `lock import`: `runtime` (`version`, `commit`, `engine`, `sdk`) and `mods` by folder (`version`, `source`: `owner/repo`, a Git address or
 `local`; `sha256` of the folder's files; `enabled`). Managed packs also record `tag` and `archive_sha256`. The result is `{"lock": {...}, "file": FILE or null}`.
 
 `lock import FILE`: turns mods on and off as FILE says (mods it does not name are turned off). Nothing is downloaded yet: `missing`
@@ -186,15 +188,35 @@ whether FILE was made with this runtime version. A file that is not a lockfile: 
   "runtime": {"want": "0.1.0", "have": "0.1.0", "same": true}}
 ```
 
+`report [FILE]`: writes one zip for a bug report and sends nothing. FILE may be a folder; without it the zip is
+`restreet-report-<UTC time>.zip` in the current folder, and `.zip` is added to a name without it. A file that exists is never replaced
+(`failed`). It works without a data folder, a disc or a build, and may run while the game does.
+The only file it writes is the requested zip. It leaves the mod hash cache unchanged. `file` is the zip;
+`parts` lists what was asked for, in order: `state` is `written`, `missing` (this install has none, such as a log before the first game)
+or `failed`, and `why` says why not (null when written). A failed part does not fail the command: `ok` is false only when no zip was written.
+
+```json
+{"event": "result", "file": "/.../restreet-report-20261223-211500.zip", "parts": [{"name": "summary.txt", "state": "written", "why": null},
+  {"name": "status.json", "state": "failed", "why": "PermissionError: ..."}, {"name": "logs/last-play.log", "state": "missing", "why": "there is none"}]}
+```
+
+Parts: `summary.txt`; `version.json`, `doctor.json` and `status.json` (the results of these commands); `restreet.lock.json` (`lock export`);
+`mods.json` (enabled mods with their errors and the folder names of disabled mods); the ends of `logs/last-play.log` and the
+launcher's newest five logs; `failures.txt` when a part failed.
+
+The report checks only the mod packs (`checked_with_disc` is false). Status may hash the extracted game executable.
+Game files, the disc image, card, saves, `reports/` and pictures are never included. In every text the home folder, user and
+computer names, IP and MAC addresses, lobby codes, e-mail addresses, tokens and long runs of bytes are replaced.
+
 ## The data folder
 
-`RESTREET_DATA` (else `RESTREET_HOME`, else `~/Library/Application Support/ReStreet` on macOS, `~/.local/share/restreet` elsewhere)
+`RESTREET_DATA` (else `RESTREET_HOME`, else `~/Library/Application Support/ReStreet` on macOS, `%LOCALAPPDATA%\ReStreetData` on Windows, `~/.local/share/restreet` elsewhere)
 holds the disc, card, mods, logs. On macOS `~/.local/share/restreet` is moved to the new place once, when the new one does not exist.
 With `RESTREET_DATA` set nothing is written in the source folder (it may be inside a read-only app): the build goes to DATA/build
 (`RESTREET_BUILD` overrides it), wgpu-native to DATA/third_party/wgpu-native (`RESTREET_WGPU`; `fetch_wgpu.sh` takes `WGPU_DIR`,
 the CMake build `PS2_WGPU_DIR`), a wgpu-native zip saved by hand is looked for in DATA/downloads, and Python writes no `__pycache__`.
 
-What is the player's and what can be made again is one list in tools/data_layout.py: card, card backups, quick saves (`states/`),
+What is the player's and what can be made again is one list in tools/data_layout.py: card and `card.restreet`, card backups, quick saves (`states/`),
 problem reports, keys, controllers, graphics settings, mods, logs, the disc, install.json, restreet.lock.json and mod-ids.json are
 persistent; build/, layers/, cache/, live/, online/, third_party/ and downloads/ are regenerable. Repair and updates only remove the second kind.
 

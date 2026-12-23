@@ -47,16 +47,21 @@ def load_profile(path_or_name):
         raise FileNotFoundError(f'Profile not found: {path_or_name}')
     with open(candidate, 'r', encoding='utf-8') as f:
         raw = json.load(f)
-    regions = [
-        CustomRegion(
-            start_sector=int(r['start_sector']),
-            size_bytes=int(r['size_bytes']),
-            name=str(r['name']),
-        )
-        for r in raw.get('custom_regions', [])
-    ]
+    if not isinstance(raw, dict):
+        raise ValueError(f'{candidate}: expected a JSON profile object')
+    name = raw.get('name', os.path.splitext(os.path.basename(candidate))[0])
+    if not isinstance(name, str) or any(ord(c) < 32 for c in name):
+        raise ValueError(f'{candidate}: invalid profile name')
+    regions = []
+    if not isinstance(raw.get('custom_regions', []), list):
+        raise ValueError(f'{candidate}: expected a list of custom regions')
+    for r in raw.get('custom_regions', []):
+        if (not isinstance(r, dict) or not isinstance(r.get('name'), str)
+                or not all(str(r.get(key)).isdecimal() for key in ('start_sector', 'size_bytes'))):
+            raise ValueError(f'{candidate}: invalid custom region {r!r}')
+        regions.append(CustomRegion(int(r['start_sector']), int(r['size_bytes']), r['name']))
     return ProfileConfig(
-        name=raw.get('name', os.path.splitext(os.path.basename(candidate))[0]),
+        name=name,
         description=raw.get('description', ''),
         disc_ids=[d.upper() for d in raw.get('disc_ids', [])],
         signature_files=raw.get('signature_files', []),
@@ -105,10 +110,14 @@ def collect_non_file_gaps(total_sectors, file_entries, custom_regions=None, *, k
     # An ISO checksum pass can rule out whole ranges of padding before the scan.
     occupied = list(known_zero)
     for entry in file_entries:
+        if entry.size < 0:
+            raise ValueError(f'Invalid file size for {entry.path}')
         count = (entry.size + SECTOR_SIZE - 1) // SECTOR_SIZE
         if count > 0:
             occupied.append((entry.sector, entry.sector + count))
     for reg in (custom_regions or []):
+        if reg.size_bytes <= 0:
+            raise ValueError(f'Invalid region size for {reg.name}')
         count = (reg.size_bytes + SECTOR_SIZE - 1) // SECTOR_SIZE
         if count > 0:
             occupied.append((reg.start_sector, reg.start_sector + count))
@@ -117,6 +126,8 @@ def collect_non_file_gaps(total_sectors, file_entries, custom_regions=None, *, k
     gaps = []
     cursor = 0
     for start, end in occupied:
+        if not 0 <= start <= end <= total_sectors:
+            raise ValueError(f'Invalid disc range [{start}, {end}) for {total_sectors} sectors')
         if start > cursor:
             gaps.append((cursor, start))
         if end > cursor:
@@ -137,6 +148,8 @@ def scan_non_zero_runs(device, gaps):
         while s < gap_end:
             chunk = min(gap_end - s, 2048)
             raw = device.read_sectors(s, chunk)
+            if len(raw) != chunk * SECTOR_SIZE:
+                raise IOError(f'Truncated disc reading gap at sector {s}')
             for i in range(chunk):
                 sec = raw[i * SECTOR_SIZE:(i + 1) * SECTOR_SIZE]
                 if sec != zero_sector:

@@ -53,7 +53,7 @@ Example metadata uses placeholder hashes. Set `versions` to the complete content
   "versions": {
     "schema": 1,
     "components": {"runtime":"0.1.0","launcher":"0.1.0","engine":"0.1.0","game":"0.1.0","sdk":"0.1.0"},
-    "formats": {"mod":2,"launcher_protocol":1,"online_protocol":3,"save_state":12}
+    "formats": {"mod":2,"launcher_protocol":1,"online_protocol":4,"save_state":12}
   },
   "assets": {"restreet-runtime-v0.1.0.tar.gz":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
 }
@@ -63,4 +63,4 @@ The manager checks the release digest and remembers it across cleanup. A missing
 
 ## Recovery
 
-Downloads resume under `DATA/runtimes/.staging`. Run the same review again after an interrupted build. The manager serializes writes against play and journals mod and lockfile changes under `DATA/mod-versions`. The atomic update of `DATA/runtime.json` determines whether recovery keeps or undoes a pending switch. Use `state` to recover an interrupted switch before inspecting the install. Leave these files in place. The original ISO is unnecessary when the extracted disc is intact.
+Downloads resume under `DATA/runtimes/.staging`. Run the same review again after an interrupted build. The manager serializes writes against play and journals mod and lockfile changes under `DATA/mod-versions`. The atomic update of `DATA/runtime.json` determines whether recovery keeps or undoes a pending switch. Use `state` to recover an interrupted switch before inspecting the install. While another command is changing the install, `state` only reports. A `runtime.json` that cannot be read is reported as `damaged`: the bundled runtime runs, and the last built runtime becomes `previous`, so `rollback` returns to it. `restreet lock import` uses the same journal, so its switches all happen or none do. Leave these files in place. The original ISO is unnecessary when the extracted disc is intact.

@@ -4,13 +4,15 @@ verified installs into versioned folders, interrupted installs, use, rollback, c
 import shutil
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-import copy, hashlib, io, json, os, subprocess, sys, tarfile, tempfile, threading, unittest
+import copy, hashlib, io, json, os, subprocess, sys, tarfile, tempfile, threading, unittest, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 import runtimes  # noqa: E402
+from fault_injection import MOST_STEPS, Fault  # noqa: E402
 
 R = runtimes.REPO
 SHA = {"v0.1.0": "1" * 40, "v0.2.0-beta.1": "2" * 40, "main": "3" * 40, "red": "4" * 40, "side": "5" * 40}
@@ -68,7 +70,7 @@ class Fake(BaseHTTPRequestHandler):
         else:
             self.send_response(200)
         self.send_header("Content-Length", str(len(body) - start)); self.end_headers()
-        self.wfile.write(body[start:])
+        self.wfile.write(body[start:][:srv.cut.get(path)])  # cut: the connection closes early
 
 
 class GitHubFixture:
@@ -76,7 +78,7 @@ class GitHubFixture:
 
     def __init__(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
-        self.server.requests, self.server.ranges = [], True
+        self.server.requests, self.server.ranges, self.server.cut = [], True, {}
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
         self.v = {"v0.1.0": versions("0.1.0"), "v0.2.0-beta.1": versions("0.2.0-beta.1", game="0.2.0"),
                   "main": versions("0.2.0-beta.1", game="0.2.0", save=13), "red": versions("0.2.0-beta.1"), "side": versions("0.2.0-beta.1")}
@@ -524,6 +526,226 @@ class Switching(Base):
         self.assertEqual(new.effective(), "v0.1.0")
         new.report(); new.list(self.gh); new.gc()
         self.assertEqual(self.state_bytes(), before)
+
+
+class Interrupted(Base):
+    """Every operation, stopped at every filesystem step it makes (tests/fault_injection.py): what runs still resolves to a whole
+    runtime, and the same command run again finishes."""
+
+    def setUp(self):
+        super().setUp()
+        (self.data / "disc").mkdir(); (self.data / "disc/disc_manifest.tsv").touch()
+        # The runtimes' own commands, in this process: no programs are started, so hundreds of stops take seconds.
+        self.rt.command = self.command
+        validate = mock.patch("mod_releases.validate", lambda *a, **k: {"ids": {}}); validate.start(); self.addCleanup(validate.stop)
+
+    def command(self, ident, args, event=None, env=None):
+        exe = self.rt.build(ident) / "game" / runtimes.EXE
+        if args[0] == "prepare-runtime":
+            exe.parent.mkdir(parents=True, exist_ok=True); exe.write_bytes(b"program")
+        return {"playable": exe.is_file(), "operations": []}
+
+    def make(self, ident, started=False):
+        self.rt.install(self.gh, ident); self.command(ident, ["prepare-runtime"])
+        self.rt.activate(ident)
+        if started: self.rt.confirm_start(ident)
+
+    def whole(self, ident):
+        """A runtime that counts as installed has every file of its archive (as this fixture makes them) and its receipt."""
+        at = self.rt.path(ident)
+        return all((at / f).is_file() for f in ("restreet", "versions.json", "engine/runtime/main.cpp", "game/entries.txt", "tools/x.py", runtimes.SOURCE_RECEIPT))
+
+    def answer(self, url, headers=None):
+        """The fixture's answers without its server: a connection for each of a thousand requests is half of these tests' time."""
+        path = url.removeprefix(self.gh_fixture.base).split("?")[0]
+        body = self.gh_fixture.routes.get(path)
+        if body is None: raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO())
+        if not isinstance(body, bytes): body = json.dumps(body).encode()
+        start = int(headers["Range"].split("=")[1].split("-")[0]) if headers and "Range" in headers else 0
+        if start and start >= len(body): raise urllib.error.HTTPError(url, 416, "Range Not Satisfiable", {}, io.BytesIO())
+        r = io.BytesIO(body[start:])
+        return mock.MagicMock(read=r.read, status=206 if start else 200, headers={"Content-Length": str(len(body) - start)},
+                              __enter__=lambda m: m, __exit__=lambda *a: None)
+
+    def every_step(self, operation, check, kinds=("kill", "full")):
+        """operation() stopped at each step from the same start; check(ident running then) after it, and after running it again."""
+        import mod_releases
+        self.gh._open = self.answer
+        start = Path(self.tmp.name) / "start"; shutil.copytree(self.data, start)
+        for kind in kinds:
+            for steps in range(1, MOST_STEPS):
+                shutil.rmtree(self.data); shutil.copytree(start, self.data)
+                fault = Fault(self.data, steps, kind)
+                with self.subTest(kind=kind, step=steps):
+                    failed = None
+                    with fault:
+                        try: operation()
+                        except (OSError, runtimes.Refused) as e: failed = e
+                    if not fault.fired: self.assertIsNone(failed)
+                    for ident in self.rt.installed(): self.assertTrue(self.whole(ident), f"{ident} is installed but not whole")
+                    running = self.rt.effective()
+                    self.assertTrue(self.rt.valid(running))
+                    self.assertTrue((self.rt.build(running) / "game" / runtimes.EXE).is_file(), f"{running} has no program")
+                    self.assertFalse(self.rt.damaged())
+                    mod_releases.recover(self.data)  # what every command does first
+                    check(self.rt.effective(), not fault.fired)
+                    if fault.fired:
+                        operation()
+                        check(self.rt.effective(), True)
+                if not fault.fired: break  # outside subTest, which would swallow a failure and with it the way out
+            else: self.fail("the operation never ended on its own")
+            self.assertGreater(steps, 3)
+
+    def program(self):
+        (self.data / "build/game").mkdir(parents=True); (self.data / "build/game" / runtimes.EXE).write_bytes(b"bundled")
+
+    def test_install(self):
+        self.program()
+        def check(running, done):
+            self.assertEqual(running, "bundled")
+            if done: self.assertTrue(self.whole("v0.1.0")); self.assertEqual(list(self.rt.staging.iterdir()), [])
+        self.every_step(lambda: self.rt.install(self.gh, "v0.1.0"), check)
+
+    def test_use(self):
+        self.program()
+        def use():
+            plan = self.rt.plan(self.gh, "v0.1.0")
+            self.rt.use(self.gh, "v0.1.0", plan["confirmation"])
+        def check(running, done):
+            self.assertIn(running, ("v0.1.0",) if done else ("bundled", "v0.1.0"))
+            self.assertFalse((self.data / "mod-versions/pending.json").exists())
+            if running != "bundled": self.assertEqual(self.rt.state()["previous"], "bundled")
+        self.every_step(use, check)
+
+    def test_rollback(self):
+        self.program()
+        self.make("v0.1.0", started=True); self.make("v0.2.0-beta.1", started=True)
+        def rollback():
+            if self.rt.effective() != "v0.1.0": self.rt.rollback()
+        def check(running, done):
+            s = self.rt.state()
+            self.assertEqual({running, s["previous"]}, {"v0.1.0", "v0.2.0-beta.1"})
+            if done: self.assertEqual(running, "v0.1.0")
+        self.every_step(rollback, check)
+
+    def test_cleanup_after_a_start(self):
+        """gc stopped half-way used to leave a runtime with restreet and versions.json but not its engine: never offered as installed."""
+        self.program()
+        self.make("v0.1.0", started=True); self.make("v0.2.0-beta.1", started=True)
+        main = "main-" + SHA["main"]
+        self.make(main)
+        def check(running, done):
+            self.assertEqual(running, main)
+            self.assertEqual(self.rt.state()["previous"], "v0.2.0-beta.1")
+            if (self.data / "build/v0.1.0").exists() and not (self.data / "build/v0.1.0/game" / runtimes.EXE).exists():
+                self.assertNotIn("v0.1.0", self.rt.state()["confirmed_start"])
+            if done:
+                self.assertFalse((self.data / "runtimes/v0.1.0").exists()); self.assertFalse((self.data / "build/v0.1.0").exists())
+        self.every_step(lambda: self.rt.confirm_start(main), check, kinds=("kill",))
+
+    def test_staging_cleanup_stopped_halfway_is_not_installed(self):
+        """Another version's staging was being cleaned when the launcher closed: files are missing from its tree."""
+        with Fault(self.data, 10**6): self.rt.install(self.gh, "v0.1.0")
+        stage = self.rt.staging / "v0.1.0"; stage.mkdir(parents=True)
+        (stage / "archive.tar.gz").write_bytes(self.gh_fixture.archives["v0.1.0"])
+        os.replace(self.rt.path("v0.1.0"), stage / "tree")
+        (stage / "tree/engine/runtime/main.cpp").unlink()
+        self.rt.install(self.gh, "v0.1.0")
+        self.assertTrue(self.whole("v0.1.0"))
+
+    def test_removal_stopped_by_an_older_version_is_installed_again(self):
+        self.rt.install(self.gh, "v0.1.0")
+        for lost in (runtimes.SOURCE_RECEIPT, "engine/runtime/main.cpp"): (self.rt.path("v0.1.0") / lost).unlink()
+        self.assertFalse(self.rt.install(self.gh, "v0.1.0")["already"])
+        self.assertTrue(self.whole("v0.1.0"))
+
+    def test_lost_connection_keeps_the_part_and_says_so(self):
+        whole = self.gh_fixture.archives["v0.1.0"]
+        path = "/dl/v0.1.0/restreet-runtime-v0.1.0.tar.gz"
+        self.gh_fixture.server.cut[path] = 200
+        rc, events = self.cli("install", "v0.1.0")
+        self.assertEqual((rc, events[-2]["code"]), (1, "download_failed"), events)
+        self.assertEqual((self.rt.staging / "v0.1.0/archive.tar.gz.part").read_bytes(), whole[:200])
+        self.gh_fixture.server.cut.clear()
+        self.rt.install(self.gh, "v0.1.0")
+        self.assertEqual([h.get("Range") for p, h in self.gh_fixture.server.requests if p == path], [None, "bytes=200-"])
+
+    def test_lost_connection_during_metadata(self):
+        self.gh_fixture.server.cut["/dl/v0.1.0/restreet-release.json"] = 20
+        rc, events = self.cli("install", "v0.1.0")
+        self.assertEqual((rc, events[-2]["code"], events[-1]), (1, "download_failed", {"event": "done", "ok": False}), events)
+
+    def test_damaged_commit_archive_is_downloaded_again(self):
+        """A commit's archive has no checksum before its first download: unpacking is what finds the damage."""
+        ident = "main-" + SHA["main"]
+        stage = self.rt.staging / ident; stage.mkdir(parents=True)
+        bad = bytearray(self.gh_fixture.archives["main"]); bad[30:60] = b"\xff" * 30
+        (stage / "archive.tar.gz").write_bytes(bad)
+        with self.assertRaisesRegex(runtimes.Refused, "could not be unpacked"): self.rt.install(self.gh, ident)
+        self.rt.install(self.gh, ident)
+        self.assertTrue(self.whole(ident))
+
+    def test_damaged_state_keeps_the_way_back(self):
+        self.program()
+        ident = "main-" + SHA["main"]
+        self.make(ident, started=True)
+        digest = self.rt.state()["archives"][ident]
+        for text in ("", "{half", "[]", '{"schema": 99}'):
+            with self.subTest(text=text):
+                self.rt.file.write_text(text)
+                r = self.rt.report()
+                self.assertEqual((r["running"], r["damaged"], r["previous"]), ("bundled", True, ident))
+                self.assertEqual(r["archives"], {ident: digest})
+                self.rt.confirm_start("bundled")  # the player plays on with the bundled copy: nothing they had is removed
+                self.assertFalse(self.rt.report()["damaged"])
+                self.assertTrue(self.whole(ident))
+                self.assertEqual(self.rt.rollback()["active"], ident)
+
+    def test_damaged_state_goes_back_to_the_build_prepared_last(self):
+        """A reused build is a copy with the program's own time: only its install record says which was prepared last."""
+        self.program()
+        old, new = "v0.2.0-beta.1", "v0.1.0"
+        def record(ident, at): runtimes.data_layout.write_json(self.rt.build(ident) / "install.json", {"schema": 1, "prepared_at": at, "fingerprints": {}})
+        for ident in (old, new):
+            self.make(ident); os.utime(self.rt.build(ident) / "game" / runtimes.EXE, (1_700_000_000,) * 2)
+        self.rt.file.write_text("{half")
+        for first, last in ((old, new), (new, old)):
+            record(first, "2026-12-01T00:00:00Z"); record(last, "2026-12-02T00:00:00Z")
+            self.assertEqual(self.rt.state()["previous"], last)
+        record(new, None)  # no usable record: the program's time, which is older here
+        self.assertEqual(self.rt.state()["previous"], old)
+        os.utime(self.rt.build(new) / "game" / runtimes.EXE, (1_900_000_000,) * 2)
+        self.assertEqual(self.rt.state()["previous"], new)
+
+    @unittest.skipIf(os.name == "nt", "links need a privilege on Windows")
+    def test_cleanup_never_follows_links(self):
+        """A runtime, a build or a part of one may be a link to a checkout someone works in: the link goes, what it names stays."""
+        checkout = Path(self.tmp.name) / "checkout"
+        files = [checkout / rel for rel in ("restreet", "versions.json", f"game/{runtimes.EXE}")]
+        for f in files: f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b"mine")
+        runs, builds = self.data / "runtimes", self.data / "build"
+        def tidy():
+            runtimes.Runtimes(self.data, self.bundled).gc()
+            for f in files: self.assertEqual(f.read_bytes() if f.is_file() else None, b"mine", f)
+        runs.mkdir(); (builds / "v0.3.0").mkdir(parents=True)
+        (runs / "v0.1.0").symlink_to(checkout); (builds / "v0.2.0").symlink_to(checkout); (builds / "v0.3.0/game").symlink_to(checkout / "game")
+        (runs / "v0.4.0").symlink_to(checkout / "gone")
+        tidy()
+        self.assertEqual([p.name for p in (*runs.iterdir(), *builds.iterdir())], [])
+        # the whole folder kept elsewhere: nothing through it is removed
+        for folder in (runs, builds): folder.rmdir()
+        elsewhere = Path(self.tmp.name) / "elsewhere"; elsewhere.mkdir(); (elsewhere / "v0.1.0").mkdir()
+        files += [elsewhere / "v0.1.0/restreet"]; files[-1].write_bytes(b"mine")
+        for folder in (runs, builds): folder.symlink_to(elsewhere)
+        tidy()
+
+    def test_state_answers_while_a_switch_is_going_on(self):
+        journal = self.data / "mod-versions/pending.json"
+        journal.parent.mkdir(); journal.write_text('{"id": "change-a", "replace": []}')
+        with runtimes.data_layout.install_operation(self.data):
+            rc, events = self.cli("state")
+            self.assertEqual((rc, events[0].get("running")), (0, "bundled"), events)
+            self.assertTrue(journal.exists())  # the other process's: not undone under it
 
 
 class Status(unittest.TestCase):

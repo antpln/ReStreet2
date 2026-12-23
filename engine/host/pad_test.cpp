@@ -8,6 +8,8 @@
 
 #define SDL_MAIN_HANDLED
 #include "iop/sio2.hpp"
+#include "keymap.hpp"
+#include "ps2/os.hpp"
 #include "ps2/system.hpp"
 #include "window.hpp"
 
@@ -18,6 +20,10 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -26,11 +32,12 @@
 namespace {
 
 int g_checks = 0, g_failed = 0;
+Uint8 g_keyboard[SDL_NUM_SCANCODES] = {};
 
 // One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
 // console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
 void pump() {
-    poll_input();
+    poll_input(g_keyboard);
     ps2::latch_pads_now();
 }
 
@@ -85,7 +92,7 @@ struct Virtual {
     Uint16 low = 0, high = 0;
     int rumbles = 0;
 };
-Virtual g_virtual[2];
+Virtual g_virtual[5];
 
 int SDLCALL on_rumble(void *user, Uint16 low, Uint16 high) {
     Virtual &v = *static_cast<Virtual *>(user);
@@ -111,7 +118,13 @@ void plug(int n, bool identical = false, bool steam = false) {
         desc.vendor_id = 0x1234;
         desc.product_id = 0x5678;
         desc.name = "virtual gamepad";
-    } else desc.name = n ? "pad test controller B" : "pad test controller A";
+    } else {
+        static const char *const names[] = {"pad test controller A", "pad test controller B", "pad test controller C",
+                                            "pad test controller D", "pad test controller E"};
+        desc.name = names[n];
+        desc.vendor_id = 0x1234;
+        desc.product_id = 0x1000 + n;
+    }
     desc.userdata = &g_virtual[n];
     desc.Rumble = on_rumble;
     const int device = SDL_JoystickAttachVirtualEx(&desc);
@@ -148,6 +161,58 @@ void axis(int n, SDL_GameControllerAxis a, int value) {
 // a trigger value as the game controller layer gives it (0..32767) set on the virtual joystick's whole range
 void trigger(int n, SDL_GameControllerAxis a, int value) { axis(n, a, std::min(value * 2 - 32768, 32767)); }
 
+void focus(Uint8 type) {
+    SDL_Event e{};
+    e.type = SDL_WINDOWEVENT;
+    e.window.event = type;
+    SDL_PushEvent(&e);
+    pump();
+}
+
+// A key as a window would report it: the event, and the state SDL_GetKeyboardState shows. SDL has no call to press one without a window.
+void queue_key(SDL_Scancode k, bool down) {
+    g_keyboard[k] = down ? 1 : 0;
+    SDL_Event e{};
+    e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+    e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+    e.key.keysym.scancode = k;
+    if (SDL_PushEvent(&e) != 1) throw std::runtime_error(SDL_GetError());
+}
+
+void key(SDL_Scancode k, bool down) {
+    queue_key(k, down);
+    pump();
+}
+
+void tap_key(SDL_Scancode k) {
+    key(k, true);
+    key(k, false);
+}
+
+// the player's settings folder of this test, with these files in it, read as at the start of a run
+struct Settings {
+    std::filesystem::path folder = std::filesystem::temp_directory_path() / ("ps2padtest-" + std::to_string(SDL_GetPerformanceCounter()));
+    Settings() {
+        if (!ps2::os::set_env("PS2_GRAPHICS_FILE", ps2::os::utf8(folder / "graphics.ini")) ||
+            !ps2::os::set_env("PS2_MODS_FILE", ps2::os::utf8(folder / "mods.txt")) ||
+            !std::filesystem::create_directory(folder))
+            throw std::runtime_error("cannot isolate the test settings");
+    }
+    ~Settings() {
+        std::error_code error;
+        std::filesystem::remove_all(folder, error);
+    }
+    void write(const char *name, const std::string &text) const { std::ofstream(folder / name, std::ios::binary) << text; }
+    std::string read(const char *name) const {
+        std::ifstream f(folder / name, std::ios::binary);
+        return {std::istreambuf_iterator<char>(f), {}};
+    }
+    void load() const {
+        read_input_settings(ps2::os::utf8(folder / "keys.ini"));
+        pump();
+    }
+};
+
 struct Expect {
     SDL_GameControllerButton sdl;
     const char *name;
@@ -171,6 +236,296 @@ constexpr Expect kButtons[] = {
     {SDL_CONTROLLER_BUTTON_DPAD_LEFT, "d-pad left -> left", 7, 1},
     {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, "d-pad right -> right", 5, 0},
 };
+
+constexpr std::uint16_t cross = 1u << 14, circle = 1u << 13, square = 1u << 15, triangle = 1u << 12;
+constexpr char bindings[] = "circle = Wheel Down\ntriangle = Wheel Up\n";
+
+void pad_tap(int n, SDL_GameControllerButton b) {
+    button(n, b, true);
+    button(n, b, false);
+}
+
+void menu_stick() {
+    std::printf("the quick menu opened while the stick is pushed\n");
+    plug(0);
+    pump();
+    set_up_pad(0);
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 32000);
+    check(poll_state(0)[8] > 0xF0, "running: the stick is pushed down (%02X)", poll_state(0)[8]);
+    pad_tap(0, SDL_CONTROLLER_BUTTON_GUIDE);
+    check(poll_state(0)[8] == 0x80, "the menu is open: the game's stick is let go");
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 31000);  // a held stick never stands quite still
+    pad_tap(0, SDL_CONTROLLER_BUTTON_A);        // Resume, when the highlight did not move
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 0);
+    button(0, SDL_CONTROLLER_BUTTON_X, true);
+    const bool resumed = buttons(poll_state(0)) == square;
+    check(resumed, "the stick held from play does not move the highlight off Resume (%04X)", buttons(poll_state(0)));
+    button(0, SDL_CONTROLLER_BUTTON_X, false);
+    if (!resumed) pad_tap(0, SDL_CONTROLLER_BUTTON_START);
+    // the other way round: pushed in the menu, let go in play, then a new push in the menu must count
+    tap_key(SDL_SCANCODE_F1);
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 32000);
+    pad_tap(0, SDL_CONTROLLER_BUTTON_START);
+    check(poll_state(0)[8] == 0x80, "a stick held when the menu closes does not reach the game");
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 0);
+    tap_key(SDL_SCANCODE_F1);
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 32000);  // Resume -> Graphics
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 0);
+    pad_tap(0, SDL_CONTROLLER_BUTTON_A);
+    button(0, SDL_CONTROLLER_BUTTON_X, true);
+    check(buttons(poll_state(0)) == 0, "the first push after opening the menu again moves the highlight");
+    button(0, SDL_CONTROLLER_BUTTON_X, false);
+    pad_tap(0, SDL_CONTROLLER_BUTTON_START);
+
+    // The polled axis can already include motion queued after F1. That motion is a new push.
+    queue_key(SDL_SCANCODE_F1, true);
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 32000);
+    key(SDL_SCANCODE_F1, false);
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 0);
+    pad_tap(0, SDL_CONTROLLER_BUTTON_A);
+    button(0, SDL_CONTROLLER_BUTTON_X, true);
+    check(buttons(poll_state(0)) == 0, "a fresh push queued after F1 in the same poll moves the highlight");
+    button(0, SDL_CONTROLLER_BUTTON_X, false);
+    pad_tap(0, SDL_CONTROLLER_BUTTON_START);
+
+    std::printf("pulled out with the menu open and a button held\n");
+    tap_key(SDL_SCANCODE_F1);
+    button(0, SDL_CONTROLLER_BUTTON_X, true);  // B would close the menu
+    unplug(0);
+    pump();
+    plug(0);
+    pump();
+    pad_tap(0, SDL_CONTROLLER_BUTTON_START);
+    check(buttons(poll_state(0)) == 0, "nothing is stuck after the controller comes back (%04X)", buttons(poll_state(0)));
+    button(0, SDL_CONTROLLER_BUTTON_A, true);
+    check(buttons(poll_state(0)) == cross, "and it plays at once");
+    button(0, SDL_CONTROLLER_BUTTON_A, false);
+    unplug(0);
+    pump();
+}
+
+void keyboard_and_wheel(const Settings &settings) {
+    settings.write("keys.ini", bindings);
+    settings.load();
+    std::printf("mouse wheel\n");
+    const auto wheel = [](int x, int y) {
+        SDL_Event e{};
+        e.type = SDL_MOUSEWHEEL;
+        e.wheel.x = x;
+        e.wheel.y = y;
+        // SDL2-compat translates these events through SDL3's floating-point wheel fields.
+        e.wheel.preciseX = static_cast<float>(x);
+        e.wheel.preciseY = static_cast<float>(y);
+        check(SDL_PushEvent(&e) == 1, "queued wheel motion (%d, %d)", x, y);
+        pump();
+    };
+    wheel(3, 0);
+    check(buttons(poll_state(0)) == 0, "a sideways turn (trackpad, tilt wheel) is not Wheel Down (%04X)", buttons(poll_state(0)));
+    SDL_Delay(120);
+    wheel(0, -1);
+    check(buttons(poll_state(0)) == circle, "Wheel Down presses its button");
+    SDL_Delay(120);
+    wheel(0, 1);
+    check(buttons(poll_state(0)) == triangle, "Wheel Up presses its button, and the other one has ended");
+    SDL_Delay(120);
+    pump();
+
+    std::printf("keys held while the window or the menu takes over\n");
+    key(SDL_SCANCODE_SPACE, true);
+    check(buttons(poll_state(0)) == cross, "Space is Cross");
+    focus(SDL_WINDOWEVENT_FOCUS_LOST);
+    check(buttons(poll_state(0)) == 0, "focus lost with Space held: let go");
+    focus(SDL_WINDOWEVENT_FOCUS_GAINED);
+    check(buttons(poll_state(0)) == 0, "focus back with Space still held: not pressed again");
+    key(SDL_SCANCODE_SPACE, false);
+    key(SDL_SCANCODE_SPACE, true);
+    check(buttons(poll_state(0)) == cross, "a new press of Space counts");
+    key(SDL_SCANCODE_F1, true);
+    check(buttons(poll_state(0)) == 0, "F1 with Space held: the game sees it let go");
+    key(SDL_SCANCODE_F1, false);
+    key(SDL_SCANCODE_SPACE, false);
+    key(SDL_SCANCODE_RETURN, true);
+    check(buttons(poll_state(0)) == 0, "the Enter that chose Resume does not reach the game");
+    key(SDL_SCANCODE_RETURN, false);
+    key(SDL_SCANCODE_RETURN, true);
+    check(buttons(poll_state(0)) == cross, "the next Enter does");
+    key(SDL_SCANCODE_RETURN, false);
+
+    std::printf("changing keys\n");
+    auto config = keymap::defaults();
+    std::vector<std::string> problems;
+    keymap::parse("cross = F3, F4\n", config, problems);
+    check(config.inputs[keymap::Cross] == std::vector<int>{SDL_SCANCODE_F4} && !problems.empty(),
+          "keys.ini rejects F3 but keeps the usable key on the same line");
+    tap_key(SDL_SCANCODE_F1);
+    for (int i = 0; i < 8; ++i) tap_key(SDL_SCANCODE_DOWN);
+    tap_key(SDL_SCANCODE_RETURN);  // Change keys
+    for (int i = 0; i < keymap::Cross; ++i) tap_key(SDL_SCANCODE_DOWN);  // Cross
+    tap_key(SDL_SCANCODE_RETURN);
+    wheel(-1, 0);
+    tap_key(SDL_SCANCODE_F3);
+    check(settings.read("keys.ini") == bindings, "F3 belongs to the program and is not taken for a button");
+    tap_key(SDL_SCANCODE_Q);  // L2's key: the two change places
+    {
+        const std::string text = settings.read("keys.ini");
+        check(text.find("= Q\n") != std::string::npos && text.find("= Space, Enter, Keypad Enter\n") != std::string::npos,
+              "Cross takes Q, and L2 gets the keys Cross had");
+    }
+    tap_key(SDL_SCANCODE_F1);
+    key(SDL_SCANCODE_Q, true);
+    check(buttons(poll_state(0)) == cross, "Q is only Cross now (%04X)", buttons(poll_state(0)));
+    key(SDL_SCANCODE_Q, false);
+}
+
+void settings_replacement(const Settings &settings) {
+    std::printf("settings replacement\n");
+    // A hard link still sees the previous bytes after replacement, but sees every in-place write.
+    settings.write("keys.ini", bindings);
+    settings.load();
+    const std::string before = settings.read("keys.ini");
+    std::filesystem::create_hard_link(settings.folder / "keys.ini", settings.folder / "before");
+    std::filesystem::create_directory(settings.folder / "keys.ini.tmp");
+    tap_key(SDL_SCANCODE_F2);
+    check(settings.read("keys.ini") == before, "failed temporary write leaves the previous keys intact");
+    std::filesystem::remove(settings.folder / "keys.ini.tmp");
+    tap_key(SDL_SCANCODE_F2);
+    check(settings.read("before") == before && settings.read("keys.ini").starts_with(before + "look = "),
+          "keys.ini is replaced whole and retains unrelated lines");
+
+    settings.write("graphics.ini", "old\n");
+    std::filesystem::create_hard_link(settings.folder / "graphics.ini", settings.folder / "old-graphics");
+    tap_key(SDL_SCANCODE_F10);
+    check(settings.read("old-graphics") == "old\n" && settings.read("graphics.ini").find("\nstats = ") != std::string::npos &&
+          settings.read("graphics.ini").ends_with("detail = 1\n"), "F10 replaces the complete graphics settings");
+
+    settings.write("mods.txt", "0\ta\tFirst\n1\tb\tSecond\n");
+    std::filesystem::create_hard_link(settings.folder / "mods.txt", settings.folder / "old-mods");
+    tap_key(SDL_SCANCODE_F1);
+    for (int i = 0; i < 4; ++i) tap_key(SDL_SCANCODE_DOWN);
+    tap_key(SDL_SCANCODE_RETURN);  // Mods
+    tap_key(SDL_SCANCODE_RETURN);
+    check(settings.read("old-mods") == "0\ta\tFirst\n1\tb\tSecond\n" && settings.read("mods.txt") == "1\ta\tFirst\n1\tb\tSecond\n",
+          "toggling a mod replaces the whole list");
+    std::filesystem::create_directory(settings.folder / "mods.txt.tmp");
+    tap_key(SDL_SCANCODE_RETURN);
+    check(settings.read("mods.txt") == "1\ta\tFirst\n1\tb\tSecond\n", "a failed mod toggle leaves the list intact");
+    std::filesystem::remove(settings.folder / "mods.txt.tmp");
+    tap_key(SDL_SCANCODE_RETURN);  // retry the same toggle
+    tap_key(SDL_SCANCODE_F1);
+    check(settings.read("mods.txt") == "0\ta\tFirst\n1\tb\tSecond\n", "the failed toggle can be retried");
+#ifndef _WIN32
+    // a file that cannot be read for the moment (another program holds it, its rights are wrong) is not a missing file
+    const auto saved = settings.read("keys.ini");
+    std::filesystem::permissions(settings.folder / "keys.ini", std::filesystem::perms::owner_write);
+    if (!std::ifstream(settings.folder / "keys.ini")) {  // (root can read everything)
+        tap_key(SDL_SCANCODE_F2);
+        settings.load();
+    }
+    std::filesystem::permissions(settings.folder / "keys.ini", std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+    check(settings.read("keys.ini") == saved, "a keys.ini that cannot be read is not written over");
+    settings.load();
+    // a settings file kept elsewhere through a link stays a link
+    std::filesystem::rename(settings.folder / "keys.ini", settings.folder / "mine");
+    std::filesystem::create_symlink("mine", settings.folder / "keys.ini");
+    const auto linked = settings.read("mine");
+    tap_key(SDL_SCANCODE_F2);
+    check(settings.read("mine") != linked && std::filesystem::is_symlink(settings.folder / "keys.ini") && settings.read("mine").find("look = ") != std::string::npos,
+          "a linked keys.ini is written where the link points");
+    std::filesystem::remove(settings.folder / "mine");
+    settings.load();
+    tap_key(SDL_SCANCODE_F2);
+    check(std::filesystem::is_symlink(settings.folder / "keys.ini") && !std::filesystem::exists(settings.folder / "mine"),
+          "an unavailable link target does not cause a replacement with default keys");
+    std::filesystem::remove(settings.folder / "keys.ini");
+#endif
+}
+
+void damaged_settings(const Settings &settings) {
+    std::printf("damaged settings files\n");
+    settings.write("keys.ini", "cross = Spa");
+    settings.load();
+    key(SDL_SCANCODE_SPACE, true);
+    check(buttons(poll_state(0)) == cross, "damaged keys.ini retains the default Cross binding");
+    key(SDL_SCANCODE_SPACE, false);
+    settings.write("keys.ini", bindings);
+    for (const char *line : {"keyboard = ", "keyboard = -5", "keyboard = 9", "keyboard = x", "keyboard = 0oops",
+                             "# keyboard = 0", "keyb", "keyboard"}) {
+        settings.write("controllers.ini", std::string("# Which controller is which player\n") + line);
+        settings.load();
+        key(SDL_SCANCODE_SPACE, true);
+        check(buttons(poll_state(0)) == cross, "controllers.ini ends in '%s': player 1 still has the keyboard", line);
+        key(SDL_SCANCODE_SPACE, false);
+    }
+    settings.write("controllers.ini", "keyboard = 0\r\n");
+    settings.load();
+    key(SDL_SCANCODE_SPACE, true);
+    check(buttons(poll_state(0)) == 0, "keyboard = 0 is a choice (nobody has the keyboard) and stays one");
+    key(SDL_SCANCODE_SPACE, false);
+    settings.write("controllers.ini", "keyboard = 2\r\n");
+    settings.load();
+    key(SDL_SCANCODE_SPACE, true);
+    check(buttons(poll_state(0)) == 0 && buttons(poll_state(1)) == cross, "keyboard = 2 sends Space only to player 2");
+    key(SDL_SCANCODE_SPACE, false);
+}
+
+void controller_seats(const Settings &settings) {
+    settings.write("controllers.ini", "keyboard = 1\n");
+    settings.load();
+    std::printf("five controllers, two places\n");
+    for (int n = 0; n < 5; ++n) {
+        plug(n);
+        pump();
+    }
+    set_up_pad(1);
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 32000);
+    tap_key(SDL_SCANCODE_F3);
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 31000);
+    focus(SDL_WINDOWEVENT_FOCUS_LOST);
+    focus(SDL_WINDOWEVENT_FOCUS_GAINED);
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 30000);
+    check(settings.read("controllers.ini") == "keyboard = 1\n", "holding the stick while opening Controllers does not swap players");
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 0);
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 32000);
+    check(settings.read("controllers.ini").find("player2 = 1234:1000") != std::string::npos, "a new push on the F3 page moves the pad to player 2");
+    axis(0, SDL_CONTROLLER_AXIS_LEFTY, 0);
+    pad_tap(0, SDL_CONTROLLER_BUTTON_DPAD_UP);
+    tap_key(SDL_SCANCODE_F3);
+    settings.write("controllers.ini", "keyboard = 1\n");
+    button(4, SDL_CONTROLLER_BUTTON_A, true);  // asks for a place: the Controllers page opens
+    check(buttons(poll_state(0)) == 0 && buttons(poll_state(1)) == 0, "the fifth controller presses nothing for the others");
+    button(4, SDL_CONTROLLER_BUTTON_A, false);
+    pad_tap(4, SDL_CONTROLLER_BUTTON_A);
+    pad_tap(4, SDL_CONTROLLER_BUTTON_START);
+    button(1, SDL_CONTROLLER_BUTTON_Y, true);
+    check(buttons(poll_state(1)) == triangle, "nobody lost a place to it");
+    unplug(1);
+    pump();
+    check(exchange(1, {0x01, 0x42, 0x00, 0x00, 0x00})[1] == 0xFF, "player 2 pulled out with a button held: the port is empty");
+    std::filesystem::create_hard_link(settings.folder / "controllers.ini", settings.folder / "seats-before");
+    pad_tap(4, SDL_CONTROLLER_BUTTON_X);  // asks
+    button(4, SDL_CONTROLLER_BUTTON_A, true);  // joins, and still holds the button when the page closes
+    check(settings.read("controllers.ini").find("player2 = 1234:1004") != std::string::npos, "the choice is written down");
+    check(settings.read("seats-before") == "keyboard = 1\n", "controllers.ini is replaced whole, never cut short first");
+    pad_tap(4, SDL_CONTROLLER_BUTTON_START);
+    set_up_pad(1);
+    check(buttons(poll_state(1)) == 0, "the button that joined does not reach the game");
+    button(4, SDL_CONTROLLER_BUTTON_A, false);
+    button(4, SDL_CONTROLLER_BUTTON_B, true);
+    check(buttons(poll_state(1)) == circle && buttons(poll_state(0)) == 0, "the waiting controller plays as player 2");
+    button(4, SDL_CONTROLLER_BUTTON_B, false);
+    for (int n : {0, 4}) unplug(n);
+    pump();
+    plug(4);  // the players come back in the other order
+    pump();
+    plug(0);
+    pump();
+    set_up_pad(1);
+    button(0, SDL_CONTROLLER_BUTTON_A, true);
+    button(4, SDL_CONTROLLER_BUTTON_B, true);
+    check(buttons(poll_state(0)) == cross && buttons(poll_state(1)) == circle, "both reconnected in the other order: the same places");
+    for (int n : {0, 2, 3, 4}) unplug(n);
+    pump();
+}
 
 }
 
@@ -338,13 +693,6 @@ int main() {
 
     std::printf("overlay, remap and reconnect\n");
     {
-        const auto focus = [](Uint8 type) {
-            SDL_Event e{};
-            e.type = SDL_WINDOWEVENT;
-            e.window.event = type;
-            SDL_PushEvent(&e);
-            pump();
-        };
         button(0, SDL_CONTROLLER_BUTTON_BACK, true);
         axis(0, SDL_CONTROLLER_AXIS_LEFTX, 32000);
         focus(SDL_WINDOWEVENT_FOCUS_LOST);
@@ -524,6 +872,18 @@ int main() {
     unplug(1);
     pump();
 #endif
+    try {
+        Settings settings;
+        settings.load();
+        check(settings.read("keys.ini") == keymap::default_file_text(), "a missing keys.ini gets the complete defaults");
+        menu_stick();
+        keyboard_and_wheel(settings);
+        settings_replacement(settings);
+        damaged_settings(settings);
+        controller_seats(settings);
+    } catch (const std::exception &error) {
+        check(false, "settings test: %s", error.what());
+    }
     std::printf("pad test: %d checks, %d failed\n", g_checks, g_failed);
     SDL_Quit();
     return g_failed ? 1 : 0;

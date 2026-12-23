@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import save_extension as se  # noqa: E402
@@ -61,6 +62,27 @@ class SaveExtension(unittest.TestCase):
         self.path.write_bytes(data)
         with self.assertRaisesRegex(ValueError, "CRC"):
             se.read(self.path)
+
+    def test_every_cut_and_flipped_byte_is_a_value_error(self):
+        se.write(self.path, sample_chunks())
+        data = self.path.read_bytes()
+        for n in range(len(data)):
+            with self.subTest(cut=n), self.assertRaises(ValueError):
+                self.path.write_bytes(data[:n])
+                se.read(self.path)
+            with self.subTest(flipped=n), self.assertRaises(ValueError):
+                self.path.write_bytes(data[:n] + bytes([data[n] ^ 0x10]) + data[n + 1:])
+                se.read(self.path)
+
+    def test_a_write_that_fails_keeps_the_old_file(self):
+        se.write(self.path, sample_chunks())
+        before = self.path.read_bytes()
+        for step in ("fsync", "replace"):
+            with self.subTest(step), mock.patch.object(se.os, step, side_effect=OSError(28, "No space left on device")):
+                with self.assertRaises(OSError):
+                    se.drop_mod(self.path, "pack.a")
+            self.assertEqual(self.path.read_bytes(), before)
+            self.assertEqual([p.name for p in self.path.parent.iterdir()], [self.path.name])
 
     def test_bad_magic_and_version_refused(self):
         se.write(self.path, [])
@@ -132,6 +154,7 @@ class SaveExtension(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for image in (b"host", None):
                 (Path(d) / "card.restreet").write_bytes(b"old")
+                (Path(d) / "card.restreet.next").write_bytes(b"left by a game that was killed")
                 card = restreet_play.online_card(Path(d), image)
                 self.assertEqual({p.name: p.read_bytes() for p in Path(d).iterdir()}, {card.name: image} if image else {})
 

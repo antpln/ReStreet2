@@ -8,7 +8,7 @@
     "dev": "tauri dev",
     "build": "sh scripts/make_dmg.sh",
     "check-ui": "node --check ui/app.js && node --check ui/controller.js",
-    "test": "node --test tests/onboarding.cjs"
+    "test": "node --test tests/onboarding.cjs tests/accessibility.cjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.1.0",

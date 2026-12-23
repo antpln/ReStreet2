@@ -27,6 +27,7 @@ PERSISTENT = {
     "card.ps2.lock": "the engine's lock on the card while a game runs",
     "card.backups": "the engine's copies of the card before it replaces it (engine/runtime/src/iop/sio2.cpp)",
     "card.restreet": "what the card's save has no room for: every player's stats, a block per mod (tools/save_extension.py)",
+    "card.restreet.next": "the same while the card is written; a run that was killed leaves it for the next one (engine save_extension.cpp)",
     "backups": "card copies made before mods' ids change (below)",
     "states": "quick saves (engine quick_keys.inc)",
     "reports": "problem reports and their input recordings (F9)",
@@ -118,7 +119,7 @@ def write_json(path: Path, value) -> None:
 
 def read_json(path: Path):
     try: return json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError): return None
+    except (OSError, ValueError, RecursionError): return None  # RecursionError: nested too deep
 
 
 # --- the card and the mods' ids ---

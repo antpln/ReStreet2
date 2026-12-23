@@ -71,7 +71,7 @@ TEAM_LIST = {0x2E1EB4: 0x24020000, 0x2E1EB8: 0x26C40004, 0x2E1F1C: 0x2A440000}
 def read(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as e:
+    except (OSError, ValueError, RecursionError) as e:  # also a number too long to read, or nested too deep
         raise ValueError(f"content.json is not valid JSON: {e}") from e
     if not isinstance(data, dict) or set(data) - {"players", "teams", "stadiums", "tables", "memory", "cameras", "venue_cameras", "radios"}:
         raise ValueError("content.json may have only players, teams, stadiums, cameras, venue_cameras, tables, memory and radios")
