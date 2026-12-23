@@ -112,6 +112,14 @@ class SaveExtension(unittest.TestCase):
                                               "MOD pack.a 1.2.0 players=2 (+1 kept)",
                                               "XTRA v3 3 bytes (kept)"])
 
+    def test_an_online_game_starts_without_the_last_ones_extension(self):
+        import restreet_play
+        with tempfile.TemporaryDirectory() as d:
+            for image in (b"host", None):
+                (Path(d) / "card.restreet").write_bytes(b"old")
+                card = restreet_play.online_card(Path(d), image)
+                self.assertEqual({p.name: p.read_bytes() for p in Path(d).iterdir()}, {card.name: image} if image else {})
+
 
 def write_sample():
     with tempfile.TemporaryDirectory() as d:

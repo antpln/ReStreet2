@@ -201,6 +201,16 @@ def prepare(step, cmd):
     return child.returncode
 
 
+def online_card(session, image):
+    """The host's card for one online game. The save extension an earlier online game left beside it goes: it differs from computer to
+    computer, and the game would take players' stats from it that the others do not have."""
+    card = session / "card.ps2"
+    card.with_suffix(".restreet").unlink(missing_ok=True)
+    if image is not None: card.write_bytes(image)
+    else: card.unlink(missing_ok=True)
+    return card
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--exe", required=True); ap.add_argument("--elf", required=True)
@@ -350,11 +360,7 @@ def main(argv=None) -> int:
             # every computer starts from the same card; the player's own card is not changed and online progress is not kept
             session = data / "online"
             session.mkdir(exist_ok=True)
-            c = session / "card.ps2"
-            if online["card"] is not None:
-                c.write_bytes(online["card"])
-            else:
-                c.unlink(missing_ok=True)
+            c = online_card(session, online["card"])
             e.pop("PS2_SKIP_INTRO", None)  # intro_env: online games keep the films
             e.update(online["env"])
             e["PS2_FAST_BOOT"] = str(FAST_BOOT_FRAMES)  # every computer boots together: as fast as the slowest can
