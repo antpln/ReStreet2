@@ -56,6 +56,7 @@ void residual(Rd &r, int *out, int blocksize, int order) {
     const uint32_t esc = (1u << pbits) - 1;
     const int porder = (int)r.read(4);
     const int parts = 1 << porder;
+    if (blocksize & (parts - 1)) throw ChdError("bad FLAC residual coding");  // the parts would leave samples without a value
     int at = 0;
     for (int p = 0; p < parts; ++p) {
         const int n = (blocksize >> porder) - (p == 0 ? order : 0);
@@ -130,7 +131,7 @@ void subframe(Rd &r, int32_t *s, int blocksize, int bps, std::vector<int> &res) 
 
 }  // namespace
 
-size_t flac_decode(const uint8_t *in, size_t n, size_t samples, bool big_endian, uint8_t *out, size_t cap) {
+size_t flac_decode(const uint8_t *in, size_t n, size_t samples, bool big_endian, uint8_t *out, size_t cap, size_t *used) {
     if (samples * 4 > cap) throw ChdError("a hunk came out with the wrong size");
     Rd r(in, n);
     thread_local std::vector<int32_t> ch[2];
@@ -183,17 +184,18 @@ size_t flac_decode(const uint8_t *in, size_t n, size_t samples, bool big_endian,
             ch[c].resize((size_t)blocksize);
             subframe(r, ch[c].data(), blocksize, b, res);
         }
+        // damaged data can hold any 32-bit value here: the sums wrap (unsigned) and the range check below refuses them
         int32_t *a = ch[0].data(), *bch = ch[1].data();
         if (mode == 1) {
-            for (int i = 0; i < blocksize; ++i) bch[i] = a[i] - bch[i];
+            for (int i = 0; i < blocksize; ++i) bch[i] = (int32_t)((uint32_t)a[i] - (uint32_t)bch[i]);
         } else if (mode == 2) {
-            for (int i = 0; i < blocksize; ++i) a[i] = a[i] + bch[i];
+            for (int i = 0; i < blocksize; ++i) a[i] = (int32_t)((uint32_t)a[i] + (uint32_t)bch[i]);
         } else if (mode == 3) {
             for (int i = 0; i < blocksize; ++i) {
                 const int32_t mm = (int32_t)(((uint32_t)a[i] << 1) | ((uint32_t)bch[i] & 1u));
                 const int32_t ss = bch[i];
-                a[i] = (mm + ss) >> 1;
-                bch[i] = (mm - ss) >> 1;
+                a[i] = (int32_t)((uint32_t)mm + (uint32_t)ss) >> 1;
+                bch[i] = (int32_t)((uint32_t)mm - (uint32_t)ss) >> 1;
             }
         }
         r.pos = (r.pos + 7) & ~(size_t)7;
@@ -216,5 +218,6 @@ size_t flac_decode(const uint8_t *in, size_t n, size_t samples, bool big_endian,
         }
         done += take;
     }
+    if (used) *used = r.pos >> 3;
     return samples * 4;
 }
