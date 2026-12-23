@@ -1,6 +1,6 @@
 [package]
 name = "restreet-launcher"
-version = "0.1.1"
+version = "0.1.2"
 description = "ReStreet launcher: drives the restreet command (setup, play, mods) on macOS, Linux and Windows"
 edition = "2021"
 rust-version = "1.77.2"
