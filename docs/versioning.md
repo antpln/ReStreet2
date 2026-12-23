@@ -2,6 +2,7 @@
 
 Every part of ReStreet has its own number, all kept in one file, `versions.json` at the top of the repository.
 `./restreet version` shows them (`--json`: `components`, `formats`, `protocol`, docs/json-protocol.md); `tools/release.py` changes them.
+It looks like this (the numbers here are those of the first release):
 
 ```json
 {"schema": 1,
