@@ -215,7 +215,16 @@ class Resources(unittest.TestCase):
         self.pack("a", 1, content={"memory": [{"address": "0x8f010", "bytes": 4, "value": 1}]})
         with self.assertRaisesRegex(ValueError, "memory ReStreet itself uses"):
             mod_content.memory_lines(json.loads((self.mods / "a/content.json").read_text())["memory"])
-        self.assertEqual(mod_content.memory_lines([{"address": "0x8f6c8", "value": 1}]), ["1 8f6c8 4 1"])
+        for at in (0x8F300, 0x8FFCC, 0x90000, 0x903C4):
+            with self.assertRaisesRegex(ValueError, "reserved for"): mod_content.memory_lines([{"address": hex(at), "value": 1}])
+        self.assertEqual(mod_content.memory_lines([{"address": "0x903c8", "value": 1}]), ["1 903c8 4 1"])
+
+    def test_the_runtimes_own_memory_does_not_overlap(self):
+        """Stadium cameras and radio stations each keep a table there; full, they must not reach into one another."""
+        cameras = mod_content.camera_patches({i: (1, *[0.0] * 8) for i in range(mod_content.CAMERA_LIMIT)})
+        camera_end = int(cameras[-1].split()[1], 16) + 4
+        spans = [mod_content.RUNTIME_MEMORY, (mod_content.CAMERA_TABLE, camera_end), (mod_content.radio_content.ADDED, mod_content.radio_content.ADDED_END)]
+        self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), spans)
 
     def test_conflicts_name_only_what_concerns_the_switched_mod(self):
         self.pack("a", 1, ["DATA/X.BIN"]); self.pack("b", 2, ["DATA/X.BIN"]); self.pack("c.off", 3, ["DATA/X.BIN"])
@@ -256,6 +265,52 @@ class Venues(unittest.TestCase):
         for p in patches:
             p.start(); self.addCleanup(p.stop)
         return content
+
+    def test_two_camera_stadiums_with_the_same_base(self):
+        c = self.content()
+        c.apply("stadiums", {"stadiums": {
+            "first": {"like": "bb", "model": "m.glb", "camera": {"offset": [3, 10, 4]}},
+            "second": {"like": "bb", "model": "m.glb", "camera": {"eye": [0, 4, 10], "target": [0, 1, 0]}},
+        }}, self.root)
+        c.apply("base", {"venue_cameras": {"bb": {"offset": [0, 5, 6]}}}, self.root)
+        self.assertEqual(set(c.stadium_cameras), {101, 102})
+        self.assertEqual(set(c.base_cameras), {2})
+        self.assertEqual(c.venues, {101: 2, 102: 2})
+        with mock.patch.object(c.db, "save"), mock.patch.object(c.layer, "patches", return_value=[]):
+            patches = c.finish("second")
+        words = {int(a, 16): int(v, 16) for _, a, _, v in (line.split() for line in patches)}
+        table = mod_content.CAMERA_TABLE
+        self.assertEqual(words[table], 3)
+        self.assertEqual(words[table + 4], 102)
+        self.assertEqual([words[table + 16 + 68 * i] for i in range(3)], [2, 101, 102])
+        self.assertEqual([words[table + 20 + 68 * i] for i in range(3)], [2, 2, 1])
+
+    def test_native_stadium_profiles(self):
+        c = self.content()
+        base = {"like": "bb", "model": "m.glb"}
+        c.apply("stadiums", {"stadiums": {
+            "first": {**base, "cameras": {"side": {"distance_scale": 0.75}}},
+            "second": {**base, "cameras": {"side": {"distance_scale": 1.25}}},
+        }}, self.root)
+        self.assertEqual(c.stadium_cameras[101][:2], (3, -0.75))
+        self.assertEqual(c.stadium_cameras[102][:2], (3, -1.25))
+        self.assertFalse(c.cameras or c.base_cameras)
+        with self.assertRaisesRegex(ValueError, "either camera or cameras"):
+            c.apply("bad", {"stadiums": {"bad": {**base, "camera": "Corner", "cameras": {"end": {"pitch": 22}}}}}, self.root)
+
+    def test_camera_conflicts_and_replacements(self):
+        c = self.content()
+        cfg = {"venue_cameras": {"aa": {"offset": [1, 2, 3]}}}
+        c.apply("first", cfg)
+        with self.assertRaisesRegex(ValueError, "already sets"):
+            c.apply("second", cfg)
+        with self.assertRaisesRegex(ValueError, "unknown venue"):
+            c.apply("third", {"venue_cameras": {"unknown": {"offset": [1, 2, 3]}}})
+        c.apply("a", {"stadiums": {"one": {"replaces": "bb", "model": "m.glb",
+                                          "camera": {"offset": [1, 2, 3]}}}}, self.root)
+        self.assertIn(2, c.stadium_cameras)
+        c.apply("b", {"stadiums": {"two": {"replaces": "bb", "model": "m.glb"}}}, self.root, declared={"a"})
+        self.assertNotIn(2, c.stadium_cameras)
 
     def test_venue_ids_are_sticky_and_places_single(self):
         add = lambda n: {"stadiums": {n: {"like": "bb", "name": n.upper(), "model": "m.glb"}}}

@@ -11,7 +11,7 @@ from PIL import Image
 
 
 class Gltf:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, load_buffers=True):
         raw = path.read_bytes()
         self.dir = path.parent
         if raw[:4] == b"glTF":
@@ -22,7 +22,8 @@ class Gltf:
         if not isinstance(self.g, dict) or self.g.get("asset", {}).get("version", "2.0") != "2.0":
             raise ValueError(f"{path.name}: expected glTF 2.0")
         self.buffers = []
-        for i, b in enumerate(self.g.get("buffers", [])):
+        # Match camera selection only needs the node hierarchy, never external resources.
+        for b in self.g.get("buffers", []) if load_buffers else ():
             if "uri" not in b:
                 self.buffers.append(self.blob)
             elif b["uri"].startswith("data:"):

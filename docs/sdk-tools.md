@@ -73,7 +73,122 @@ Edit the generated `heights/make.py` for a complete example of baked ground ligh
 ./restreet sdk check "$work/heights" --json
 ```
 
-Import reads the default static scene, flattens node transforms, subtracts the source centre, rotates about y in degrees and scales to metres. Repeat `--drop` for exact material names. Use `--mirror-x` to reflect positions and reverse winding on export. Place the floor at y = 0. The pitch spans ±16.83 m along x and ±9.35 m along z. Goals are 5.16 m wide and 1.37 m high. Collision, cameras and player lighting come from the base venue.
+Import reads the default static scene, flattens node transforms, subtracts the source centre, rotates about y in degrees and scales to metres. Repeat `--drop` for exact material names. Use `--mirror-x` to reflect positions and reverse winding on export. Place the floor at y = 0. The pitch spans ±16.83 m along x and ±9.35 m along z. Goals are 5.16 m wide and 1.37 m high. By default collision, match cameras and player lighting come from the base venue.
+
+### Bring a stadium over from Blender
+
+1. Import the generated `heights/models/stadium.glb` in Blender as a scale reference, or start with your own scene. Keep a separate `.blend` source. The pitch runs along Blender X, with Z up and one metre per unit. Put the centre spot at the origin.
+2. Build the visible mesh and give textured surfaces UVs. Bake procedural materials to base colour images. Use simple flat colours on untextured objects. Keep the goals and markings aligned with the pitch dimensions above.
+3. Add cameras and name the **objects**, for example `Corner` or `Overhead`. The starter includes both. Use perspective or orthographic projection. Parent transforms and roll are supported. The importer takes a static view of the scene, so bake constraints to the pose you want.
+4. Export glTF 2.0 as a GLB with **Cameras** enabled, the default +Y up, and mesh compression off. Include the cameras and any collision meshes in the export selection. Save outside the generated mod directory.
+5. Convert the export and use a camera name from the reported `cameras` list to make the venue picker picture.
+
+```sh
+./restreet sdk import stadium court.glb "$work/heights/models/stadium.glb"
+./restreet sdk preview "$work/heights/models/stadium.glb" --camera Corner --out "$work/heights/preview.png"
+./restreet sdk check "$work/heights" --json
+./restreet sdk shot "$work/heights" --stadium heights --out "$work/match" --renderer gpu --frames 1100
+```
+
+The preview fits the authored camera frame into 960×540. A camera without a saved aspect ratio uses the output aspect. The camera moves with the mesh when you centre, scale, rotate or mirror it. Use either `--camera` or the manual eye, target and vertical field of view options. A preview has no effect on gameplay. To use the same camera in a match, set the stadium's `camera` field below.
+
+### Author collision walls
+
+By default the base stadium supplies all collision. To replace **all** its ball walls, export separate static mesh objects named `wall:7`, `wall:7.001`, `wall:15:goal` and so on. The number is the game's surface code (0–32). Westway uses 7 for its long touchline walls and 15 around the goals. Point face normals into the court. Include both ends and goal recesses, even if you only changed one side. The SDK converts these triangles to inches and omits them from the drawing and texture budget. They need no UVs or materials.
+
+Keep the collision mesh simple. The converter accepts up to 156 nondegenerate triangles, the largest count observed in the base venues. Check `wall_triangles` in the import report. Remove any `files.wall.dat` override before using wall objects. The match rules, goal detection and player starting positions still assume the original pitch. Check rebounds and sight lines in play.
+
+### Tune tracking for one stadium
+
+To keep the game's following camera clear of your stands, put `cameras` **inside the stadium entry** in `content.json`. This works for added and replacement stadiums. Each stadium gets its own settings even when several share a base.
+
+```json
+{
+  "stadiums": {
+    "heights": {
+      "like": "westway",
+      "name": "HEIGHTS",
+      "model": "models/stadium.glb",
+      "cameras": {
+        "side": {"distance": 10.5, "pitch": 24, "fov": 45},
+        "end": {"distance": 14, "pitch": 28, "fov": 40},
+        "LargeEndCameraGame": {"distance": 22},
+        "CloseEndCameraGame": {"pitch": 33}
+      }
+    }
+  }
+}
+```
+
+| Group | Individual profile names |
+| --- | --- |
+| `side` | `SideCameraGame`, `LargeSideCameraGame` |
+| `end` | `EndCameraGame`, `LargeEndCameraGame`, `CloseEndCameraGame` |
+
+Individual settings override the group one field at a time. Here the large end view starts at 22 m with 28° pitch and 40° vertical FOV. Omitted values come from the base track, including any global adjustments from enabled mods.
+
+- `distance` sets the starting distance in metres (0.1–1000). The game keeps the original viewing side and scales event distances proportionally. A zoom from 15 m to 7.5 m becomes 10 m to 5 m if you set 10 m.
+- `distance_scale` multiplies each profile's original distances by 0.5–2. Use this instead of `distance` to preserve the spacing between normal, large and close views.
+- `pitch` sets the downward angle (0–89°) and `fov` the vertical field of view (1–178°). Setting pitch replaces event-specific pitch values too.
+
+The game still chooses the target, smooths movement and triggers camera events. Test all views near corners and goals. These settings don't detect walls automatically. Choose either `cameras` for native tracking or `camera` for a single custom view.
+
+### Set a stadium camera
+
+For a fixed match view, set `camera` in the stadium entry in `content.json` to the name of a perspective camera in the converted GLB. This example uses the starter's overhead camera.
+
+```json
+{
+  "stadiums": {
+    "heights": {
+      "like": "westway",
+      "name": "HEIGHTS",
+      "model": "models/stadium.glb",
+      "camera": "Overhead"
+    }
+  }
+}
+```
+
+The game uses the camera's position, orientation and vertical field of view. Check the framing in a match. The native 4:3 view can crop the sides of a widescreen composition. The game reflects the model's X axis, including its camera. Use `--mirror-x` on import to keep the original scene's left and right in game. Orthographic cameras work only for previews. Camera animation and custom clipping planes don't carry over to gameplay.
+
+You can also put either of these objects in place of `"Overhead"`.
+
+| Match view | Value of `camera` |
+| --- | --- |
+| Fixed sideline | `{"eye":[0,12,23], "target":[0,0,0], "fov":56, "roll":0}` |
+| Follow play | `{"offset":[0,10,14], "fov":60}` |
+
+Use metres in the converted GLB's coordinates. The centre of the pitch is `[0,0,0]`, Y points up and the goals lie along X. The follow view adds a constant offset to the game's moving, smoothed target. It keeps looking at that target. Vertical `fov` defaults to 50° (1–178°) and `roll` defaults to 0° (−180–180°).
+
+For an existing pitch, use its file key from `./restreet sdk list stadiums` and either object in a top-level `venue_cameras` map. No stadium model is needed.
+
+```json
+{
+  "venue_cameras": {
+    "westway": {"offset": [0, 10, 14], "fov": 60}
+  }
+}
+```
+
+One override per pitch covers both side and end views during ordinary play. Replays and Gamebreakers keep their own cameras. Two added stadiums can share a base and use different cameras. Remove the override to restore the usual tracking views. Keep roofs and stands out of the camera's path.
+
+### Tune the tracking cameras
+
+Run `./restreet sdk list cameras` to inspect the disc's five gameplay profiles for each pitch. Filter by track or profile with e.g. `./restreet sdk list cameras WestCt`. The output gives the initial distance in metres, angles in degrees and the IDs of events that can change the camera.
+
+To change the native tracking views across **all venues**, add a top-level `cameras` entry in `content.json`. This also works in a camera-only mod.
+
+```json
+{
+  "cameras": {
+    "end": {"distance_scale": 1.25, "pitch": 27},
+    "side": {"fov": 46}
+  }
+}
+```
+
+Each view and setting is optional. Scale the original distance by 0.5–2, set the downward pitch to 0–89° or set the vertical field of view to 1–178°. Only one enabled pack may set each view. These settings preserve the game's tracking and transitions. A per-pitch camera takes precedence during ordinary play.
 
 ### Python API
 
@@ -87,6 +202,7 @@ With `tools` on the module path, import `sdk_stadium`. The generated script sets
 | Light a surface | Append `Light(position, rgb, power, reach=30)` to `world.lights` on a `World()`. Register shadow boxes with `world.occluder(low, high)`. Pass `world=world, div=(8, 4)` to a quad for a grid of vertex colours. Use an integer subdivision for a box. |
 | Bake a picture | `to_image(bake(world, albedo, origin, right_vector, up_vector))` takes an H×W×3 float array with colours in 0..1. Use the same vectors for the quad. |
 | Move a part | Draw on `s.mover("sign")` at its first waypoint. Use `s.path(points)` to convert waypoints for [content.json movers](sdk.md#moving-parts). Imported nodes named `mover:sign` retain the group. Supply the route in the exported GLB's axes. |
+| Set a view | `s.camera("Stand", (0, 7, 12), (0, 0, 0), fov=55)` and `preview(s, camera="Stand")`. For an overhead shot pass `up=(0, 0, -1)` to `s.camera`. |
 | Inspect and save | `s.stats()` estimates usage. `preview(s, eye, target, size=(960, 540), fov=60)` returns a Pillow image in authored coordinates. `s.save(path)` writes a self-contained GLB. The CLI preview uses the saved GLB's axes. |
 
 Offline previews approximate perspective, depth, cutouts and vertex colours. The game also quantizes pictures and applies its own camera settings. Check the converted pack for triangle count, picture count, texture bytes and archive bytes relative to the base venue. Budget warnings are estimates. Reduce texture dimensions or simplify distant geometry first.
@@ -102,7 +218,7 @@ Offline previews approximate perspective, depth, cutouts and vertex colours. The
 
 A successful run requires a clean engine exit, the requested frame limit, a final PNG and match mode. A requested stadium must also have its archive read. Inspect `proof` in `result.json` and read `game.log` if a condition fails. Check the **team visually**. The standard script navigates to the requested team in the merged order. A custom scenario supplies its own team inputs, so omit `--team`.
 
-Use `--picker --stadium heights` for the real Friendly menu. With `--picker`, both built-in and replayed routes start at the first venue. The built-in route counts locked slots as it scrolls and verifies the selected ID. Choose a venue unlocked on a fresh card. It captures the lineup and the picker as well as gameplay. Friendly can choose starters by rating. A custom scenario must supply its own venue navigation.
+Use `--picker --stadium heights` for the real Friendly menu. With `--picker`, both built-in and replayed routes start on venue ID 0 (Amsterdam). The built-in route follows the unlocked venues first and verifies the selected ID. Choose a venue unlocked on a fresh card. It captures the lineup and the picker as well as gameplay. Friendly can choose starters by rating. A custom scenario must supply its own venue navigation.
 
 Without `--picker`, `--stadium` forces the requested archive during Play Now. This is useful for a quick visual check or testing a replacement for a locked venue. A forced run alone cannot verify the picker. Keep captures, layers and states local.
 

@@ -22,7 +22,10 @@ building and lighting stadiums, checking a pack from a script or agent, and veri
 | add one player to a team | same | `new player` |
 | a whole new body | [fit a rigged GLB or glTF](sdk-tools.md#fit-a-player) or use `sdk rig` | `new model`, `sdk import player` |
 | a new shirt on a human player | `"shirt"`, a picture | `new shirt` |
-| a new stadium | [editable pitch, lights and offline preview](sdk-tools.md#make-a-stadium) | `new stadium`, `sdk import stadium`, `sdk preview` |
+| a new stadium | [Blender scenes, collision meshes and cameras](sdk-tools.md#make-a-stadium) | `new stadium`, `sdk import stadium`, `sdk preview` |
+| native tracking for one pitch | [per-stadium profiles](sdk-tools.md#tune-tracking-for-one-stadium) | `stadiums.KEY.cameras` |
+| a fixed or following view for one pitch | [stadium cameras](sdk-tools.md#set-a-stadium-camera) | `stadiums.KEY.camera`, `venue_cameras` |
+| distance, pitch or field of view across venues | [tracking cameras](sdk-tools.md#tune-the-tracking-cameras) | `sdk list cameras`, `content.json` → `cameras` |
 | repaint menus, kits, pitches, faces | `textures/` | `new texture` |
 | a radio station with your music | `content.json` radios | below |
 | change a number in a game table (rules, stats, prices) | `tables` | `new rules` |
@@ -68,7 +71,7 @@ s.save("stadium.glb")
 
 Limits: a body is at most 14 bones and 30 weightings; a stadium about 10,000 quads, one texture per material; picture sides become powers of two up to 1024
 (the game's venues use one 1024x512 ground and mostly 64 to 256 pictures), in 256 colours, and pixel art of 32 or less is enlarged to 64 without blur.
-The ball's walls, light and cameras of a stadium are those of the venue it is `like`; `"files": {"wall.dat": "...", "lit.dat": "..."}` replaces them.
+By default a stadium inherits walls, lighting and match cameras from its base venue. Use [collision meshes](sdk-tools.md#author-collision-walls) or supply `"files": {"wall.dat": "...", "lit.dat": "..."}` to replace the walls and lighting.
 The venue's crowd is left out with the rest of what it draws; a pack's own `crowds.dat` in `files` brings it back, drawn with the venue's crowd pictures.
 A complete example is the Minecraft mod (a repository of its own): it fits Minecraft's boxes onto the skeleton and makes everything from
 Mojang's jar on the player's computer. `sdk new model` is a smaller one.
@@ -170,6 +173,10 @@ teams 320 to 499, added stadiums 101 to 132. A full range is an error that says 
 `./restreet mod-remove FOLDER` uninstalls a mod and frees its ids. The card is copied to `DATA/backups` first. To move a pack that had
 no `id` to an `id`, give it one in place: the next game moves its record to the id.
 
+**Saves.** The game's save on the card keeps 362 players' stats; `card.restreet` beside it keeps all of them, a block per mod named by
+the mod's `id` (else its folder) and version, each player by its key. A mod's upgraded players therefore keep their stats across saves,
+turning the mod off and on again, and other mods coming and going; `mod-remove` drops the mod's block with its ids.
+
 **Resources.** Two packs that are on together may not change the same:
 
 | What | Two packs | Allowed when |
@@ -188,7 +195,7 @@ never reach a save and turning one pack off undoes them. Whole texture packs (HD
 
 **What the game keeps.** Ids outside those ranges, a recorded id that the disc uses, names equal to one of the game's own teams or players,
 names starting with `~` (the game reads those as its own text keys), `tables` edits of rows a pack added (their ids are only known once
-the mods are put together; change them with `stat_columns`, `look_columns` or `columns`), and `memory` at 0x8f000 to 0x8f6c7 (ReStreet's
+the mods are put together; change them with `stat_columns`, `look_columns` or `columns`), and `memory` at 0x8f000 to 0x8f203, 0x8f300 to 0x8ffcf or 0x90000 to 0x903c7 (ReStreet's
 own, `game/hooks.inc`) are refused. Two installed folders that are the same mod (same `id`, or `NAME` and `NAME.off`) are refused too.
 
 ## Sharing

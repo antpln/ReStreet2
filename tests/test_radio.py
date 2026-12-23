@@ -171,8 +171,8 @@ class Pack(unittest.TestCase):
 
         patches = (self.out / "layer.patches").read_text().splitlines()
         heads = [s.head for s in songs[1:]]
-        self.assertEqual(patches[-6:], [f"1 8f300 4 2", "1 8f304 4 1", "1 8f308 4 c8", f"1 8f30c 4 {heads[0]:x}", "1 8f310 4 c9",
-                                         f"1 8f314 4 {heads[1]:x}"])
+        self.assertEqual(patches[-6:], [f"1 90000 4 2", "1 90004 4 1", "1 90008 4 c8", f"1 9000c 4 {heads[0]:x}", "1 90010 4 c9",
+                                         f"1 90014 4 {heads[1]:x}"])
 
     def test_bad_radios(self):
         for radios, words in (({"x": {"tracks": []}}, "1 to 25"), ({"x": {"tracks": ["music/a.wav"], "name": "~kX"}}, "not starting"),

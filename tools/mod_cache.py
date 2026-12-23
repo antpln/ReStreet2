@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 # The converters: a change to one of them makes every converted asset again (tools/install_state.py reports it as reconvert_mods).
-MODULES = ("mod_content", "mod_model", "eagl_model", "stadium_model", "disc_layer", "refpack", "ssh_pack", "ssh_decode", "rig", "mod_cache")
+MODULES = ("mod_content", "mod_camera", "mod_model", "eagl_model", "stadium_model", "disc_layer", "refpack", "ssh_pack", "ssh_decode", "rig", "mod_cache")
 
 
 def fingerprint(folder=None):

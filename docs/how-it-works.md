@@ -94,10 +94,48 @@ MTAPMAN drives a multitap in port 2: device 0x21 on SIO2 ports 2 and 3, `12` ask
 - `DATA/AUDIO/PATHSONG.MPF` is EA PathFinder 5.1 (`tools/pathfinder.py`): one track, 47 songs, each a head node, an end node, about 2.3 s
   segments and two DJ marker nodes. `PRIME.MUS` holds the segments as SCHl streams of EA-XA R2, 32000 Hz stereo (`tools/ea_audio.py`).
 - Mods' stations are the game's own (`tools/radio_content.py`): songs added to the map, streams after PRIME.MUS, rows after the 47, and their
-  ids and first nodes at 0x8f300 for the two places in the code that knew 47 (`radio_tracks`, `radio_head` in `game/hooks.inc`).
+  ids and first nodes at 0x90000 for the two places in the code that knew 47 (`radio_tracks`, `radio_head` in `game/hooks.inc`).
 - A file can be longer than its place on the disc: `disc_layer.Layer.extend` moves it past the end of the disc as two spans of the manifest,
   the player's file and the bytes after it, and the game's table says where. A file that must move and finds no gap goes there too.
 
+
+### Collision and camera data
+
+Counting the lines of `wall.dat` in the ten PAL venue archives gives one triangle count followed by three
+`x,y,z,surface` rows per face. The largest is Roma with 156 faces. Westway's long wall at positive z faces
+towards negative z. The GLB conversion reflects x, so the wall writer reverses winding to keep the normal.
+
+Match camera data lives outside the stadium. Decode the RefPack members `initstay.big` in `DATA/INITSTAZ.BIG`
+and then `cameras.viv`. Each of the 11 PAL `*Ct.bin` tracks has two side profiles
+(`SideCameraGame`, `LargeSideCameraGame`) and three end profiles
+(`EndCameraGame`, `LargeEndCameraGame`, `CloseEndCameraGame`). The game computes name IDs
+at 0x246658 and 0x42c668. Start with 5381 and for each uppercase ASCII letter multiply by 33
+and add the byte, keeping the low 32 bits.
+
+`tools/mod_camera.py` reads these little-endian fields. Offsets are in bytes.
+
+- A profile starts with 768 and its name ID. The `SideCamera` or `EndCamera` label is at +104.
+- Relative to the label, +116 and +120 hold horizontal FOV in radians. The SDK converts vertical degrees using 4:3.
+  The event count is at +156. From +164 each event has an ID, a count and that many 16-byte updates
+  (property ID, index, component, value).
+- Relative to the end of the events, +8 holds 513 and +12 gives the number of tracking subjects.
+  Initial settings start at +68 plus 20 bytes per subject. Signed distance in inches comes first,
+  then current and desired pitch in radians. Heading is 16 bytes into the settings.
+  The converter updates the starting values and scalar event assignments for `BaseDistance`,
+  `PitchCurrent` and `PitchDesired`. It keeps all other properties and special profiles intact.
+
+For per-pitch overrides, `venue_pick` saves the selected ID at 0x8f004 before substituting the base venue.
+0x8f300 holds the camera count and 0x8f304 the optional forced venue for SDK shots. Up to 48 rows at
+0x8f310 contain the ID, mode and 15 floats (68 bytes per row). Modes 1 and 2 use the first eight floats
+for eye or offset, target, FOV and roll. Mode 3 stores distance, pitch and FOV for each profile in
+`mod_camera.PROFILES` order. Positive distance means inches, negative means a multiplier, zero inherits.
+Pitch −1 and FOV zero inherit. At 0x24ec18 the loader has populated each profile and resolved its event
+properties into destination pointers. The hook changes the initial values and matching event values in this
+instance. It scales signed distances relative to the loaded profile, leaving the shared archive unchanged.
+
+The render hooks check the sequence ID and active profile at +0x288. For a matching gameplay profile
+they change the temporary look-at vectors at 0x251620, roll at 0x251740 and 0x25288c, and FOV at
+0x252594. The tracking state keeps updating underneath the override.
 
 ## Checking custom squads and venues in game
 
@@ -119,3 +157,22 @@ walks every heap of a memory dump: each block header, the chain of blocks and th
 For a running game, `PS2_DUMP_EVERY=300 PS2_DUMP_DIR=dir` writes main memory every 300 frames and
 `python3 tools/heap_check.py --watch dir --keep` checks each dump as it comes and stops at the first bad one. With the crowd table
 overrun it reports the broken block 250 frames into the match that caused it.
+
+## The save extension
+
+The game's save keeps 362 player stat records (0x2798 bytes) and its count; with mods the table holds more (375 with every mod of
+2026-12), and a save dropped the players with the highest ids: the newest mod players and created players, with their upgrades.
+`card.restreet` beside the card (`card.ps2`) keeps the whole table, written in the same flush as the card:
+
+- `game/hooks.inc` copies the table at the end of the game's save routine (0x12d460, which also runs at boot and when nothing
+  changed; the latest copy goes out with the next card write) and hands it to `engine/runtime/src/save_extension.cpp`.
+- Each player goes into the block of its owner: `GAME` for the disc's players (`game:<id>`) and any id with no known owner
+  (`id:<n>`), one `MOD` block per mod with the mod's id and version (`player:<KEY>`, `squad:<TEAM>:<SOURCE>`). The launcher says who
+  owns each id in `PS2_SAVE_KEYS` (`DATA/layers/save-keys.txt`, from `DATA/mod-ids.json`).
+- After a load (0x12d3d8) the extension is used only when it belongs to that save: the count and the CRC of the 362 records the game
+  read must be the ones written with it. Then every player whose current owner has a record gets it, a new mod's players start at
+  their base stats, and the blocks of mods that are off stay in the file until the mod is back. Without it, the players the save does
+  not have get their stats as built.
+- Card backups (`card.backups`, `DATA/backups`) copy the extension with the card; `mod-remove` drops the mod's block.
+  `python3 tools/save_extension.py show DATA/card.restreet` lists the blocks.
+

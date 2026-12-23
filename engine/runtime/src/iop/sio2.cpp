@@ -4,6 +4,7 @@
 #include "hw.hpp"
 #include "iop.hpp"
 #include "ps2/os.hpp"
+#include "ps2/save_extension.hpp"
 #include "ps2/system.hpp"
 
 #include "ps2/state.hpp"
@@ -18,6 +19,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <system_error>
@@ -458,6 +460,13 @@ std::vector<std::filesystem::path> list_backups(const std::string &card) {
     return paths;
 }
 
+[[maybe_unused]] bool read_whole(const std::string &file, std::vector<std::uint8_t> &out) {
+    std::ifstream in(os::path(file), std::ios::binary);
+    if (!in) return false;
+    out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return true;
+}
+
 // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
 // about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
 // file is replaced; a copy that cannot be made is said once and does not stop the card write.
@@ -492,8 +501,14 @@ void back_up(Card &c, bool must) {
         return;
     }
     std::fprintf(stderr, "[mc] backup of the card file before it is replaced: %s\n", os::utf8(target).c_str());
+    std::vector<std::uint8_t> extension;  // the save extension goes with its card (runtime/src/save_extension.cpp)
+    if (read_whole(saveext::path_for(c.file), extension))
+        os::replace_file(saveext::path_for(os::utf8(target)), extension.data(), extension.size());
     const std::vector<fs::path> all = list_backups(c.file);
-    for (std::size_t i = kKeepBackups; i < all.size(); ++i) fs::remove(all[i], error);
+    for (std::size_t i = kKeepBackups; i < all.size(); ++i) {
+        fs::remove(all[i], error);
+        fs::remove(os::path(saveext::path_for(os::utf8(all[i]))), error);
+    }
 #endif
 }
 
@@ -526,6 +541,9 @@ bool restore_backup(const std::string &named, bool empty, std::vector<std::uint8
             std::fprintf(stderr, "[mc] warning: the backup cannot be copied to %s (%s); it is used from memory and written there on the next save\n",
                          named.c_str(), why.c_str());
         std::fprintf(stderr, "[mc]          The card was restored from the backup %s.\n", os::utf8(backup).c_str());
+        std::vector<std::uint8_t> extension;  // and its save extension, if it had one (another one does not pair with this card)
+        if (read_whole(saveext::path_for(os::utf8(backup)), extension))
+            os::replace_file(saveext::path_for(named), extension.data(), extension.size());
         data.swap(got);
         return true;
     }
@@ -600,6 +618,7 @@ void load_card() {
     if (got == CardFile::good) c.data.swap(data);
     else c.data.assign(kCardBytes, 0xFF);
     c.present = true;
+    saveext::use_card(c.file);
     std::fprintf(stderr, "[mc] card in slot 1: %s%s\n", c.file.c_str(), got == CardFile::good ? "" : " (new, unformatted)");
 }
 
@@ -916,6 +935,7 @@ void write_card(bool hurry) {
         return;
     }
     std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+    saveext::card_written(c.file);
     if (g_options.on_memcard_saved) g_options.on_memcard_saved();
 }
 
