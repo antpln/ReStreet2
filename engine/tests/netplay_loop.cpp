@@ -207,6 +207,106 @@ static void adaptive_match(const char *profile, int start_delay, int frames, int
     CHECK(cs.delay == hs.delay);
 }
 
+using Bytes = std::vector<std::uint8_t>;
+static void put32(Bytes &b, std::size_t at, std::uint32_t v) { for (int i = 0; i < 4; ++i) b[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i)); }
+
+// Complete protocol-3 datagrams, with one client seat and unchanged pads.
+static Bytes packet(bool to_host, std::uint32_t ack, std::uint32_t first = 0, std::uint8_t count = 0) {
+    Bytes b(to_host ? 44 : 36);
+    put32(b, 0, 0x4F325352);
+    put32(b, 4, 77);
+    b[8] = to_host ? 1 : 2;
+    b[9] = to_host ? 1 : 0;
+    put32(b, 12, 1);
+    put32(b, 22, ack);
+    put32(b, 26, first);
+    b[30] = count;
+    if (to_host) b[31] = 1;
+    b.resize(b.size() + count * (to_host ? 1 : kPorts));
+    return b;
+}
+
+static void change(Bytes &b, std::uint32_t from, std::uint8_t delay) {
+    const auto at = 36 + 5 * b[35]++;
+    b.insert(b.begin() + at, {0, 0, 0, 0, delay});
+    put32(b, at, from);
+}
+
+static void packet_cases() {
+    const int before = g_failures.load();
+    const auto host = config(0, 2, 0, {0, 1, -1, -1}, 2);
+    const auto client = config(1, 2, 0, host.owner, 2);
+    Frame out;
+    std::string why;
+    auto play_frame = [&](PacketTest &p, int f) {
+        CHECK(p.session.exchange(f, {pressed(0, f)}, out, [] { return true; }, why) == Wait::ready);
+    };
+
+    // Starting at 58 makes 59 the last neutral frame. Even a plausible-looking 60
+    // must not take effect before validation, or after the first input targets 60.
+    for (bool to_host : {true, false}) {
+        PacketTest p(to_host ? host : client);
+        auto bad = packet(to_host, 60);
+        bad[10] = 1;
+        p.receive(bad);
+        bad = packet(to_host, 59, to_host ? 62 : 60, 1);
+        bad[10] = 1;
+        p.receive(bad);
+        if (to_host) {
+            bad = packet(true, 59);
+            put32(bad, 32, 60);
+            bad[10] = 1;
+            p.receive(bad);
+        } else {
+            bad = packet(false, 0);
+            bad[10] = 2;  // no digest frame for the claimed desync
+            p.receive(bad);
+        }
+        CHECK(!p.heard() && !p.session.ended(why));
+        play_frame(p, 58);
+        CHECK(!p.heard() && !p.session.ended(why));
+
+        PacketTest good(to_host ? host : client);
+        auto bye = to_host ? packet(true, 59, 60, 1) : packet(false, 59, 58, 2);
+        bye[10] = 1;
+        good.receive(bye);
+        play_frame(good, 58);
+        CHECK(good.heard() && good.session.ended(why));
+        if (to_host) {
+            play_frame(good, 59);
+            play_frame(good, 60);  // the early input survived with the goodbye
+        }
+    }
+
+    PacketTest p(client);
+    play_frame(p, 17);
+    play_frame(p, 18);  // pending 19 and 20
+    p.receive(packet(false, 21));
+    CHECK(!p.heard() && p.pending() == 2);
+    auto beyond = packet(false, 24);
+    change(beyond, 19, 5);  // only 21 through 23 are gaps
+    p.receive(beyond);
+    CHECK(!p.heard() && p.pending() == 2 && p.session.stats().delay_changes == 0);
+    auto gap = packet(false, 23, 19, 5);
+    change(gap, 19, 5);
+    p.receive(gap);
+    CHECK(p.heard() && p.pending() == 0);
+    play_frame(p, 19);
+    CHECK(p.session.delay() == 5);
+
+    PacketTest q(client);
+    play_frame(q, 17);
+    for (int n : {9, 3, 2}) {
+        auto b = packet(false, 19);
+        for (int i = 0; i < n; ++i) change(b, 19 + i, 3 + i);
+        q.receive(b);
+        CHECK(q.session.delay() == 2);
+        CHECK(q.session.stats().delay_changes == (n == 2 ? 2 : 0));
+        CHECK(q.heard() == (n == 2) && q.pending() == (n == 2 ? 0 : 1));
+    }
+    std::printf("deterministic packet cases: %s\n", g_failures == before ? "passed" : "failed");
+}
+
 // Between a client and the host: passes the real packets on, with broken copies before them and old ones after them. Which ones come
 // from a fixed seed. The numbers are offsets in the packets of netplay.cpp (header, then each type's body).
 class Relay {
@@ -228,7 +328,6 @@ public:
     void run() { thread_ = std::thread([this] { loop(); }); }
 
 private:
-    using Bytes = std::vector<std::uint8_t>;
     static sockaddr_in local(int port) {
         sockaddr_in a{};
         a.sin_family = AF_INET;
@@ -239,7 +338,6 @@ private:
     static void send(Socket s, const Bytes &b, const sockaddr_in &to) {
         sendto(s, reinterpret_cast<const char *>(b.data()), static_cast<int>(b.size()), 0, reinterpret_cast<const sockaddr *>(&to), sizeof to);
     }
-    static void put32(Bytes &b, std::size_t at, std::uint32_t v) { for (int i = 0; i < 4; ++i) b[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i)); }
 
     Bytes broken_copy(Bytes b, bool to_host, unsigned kind) {
         const std::uint32_t far = 1000000 + static_cast<std::uint32_t>(rng_() % 0xFFF00000u);
@@ -374,6 +472,7 @@ static void dead_client(int port) {
 }
 
 static void packets() {
+    packet_cases();
 #ifdef _WIN32
     WSADATA d;
     CHECK(WSAStartup(MAKEWORD(2, 2), &d) == 0);
