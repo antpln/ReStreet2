@@ -5,7 +5,7 @@
 //! the `restreet` events to it in the command's own shape (`{"event": "stage", ...}`).
 
 use crate::platform::{Host, HostInfo, Restreet};
-use crate::protocol::{self, Current, Event, LogRing, Outcome, Runner, VersionInfo};
+use crate::protocol::{self, Event, Jobs, LogRing, Outcome, Runner, Ticket, VersionInfo};
 use crate::runtime;
 use crate::settings::Settings;
 use crate::update::{self, UpdateInfo};
@@ -23,7 +23,7 @@ use tauri_plugin_dialog::DialogExt;
 pub struct AppState {
     pub host: Arc<dyn Host>,
     pub ring: Mutex<LogRing>,
-    pub current: Mutex<Option<Current>>,
+    pub jobs: Mutex<Jobs>,
     pub last_log: Mutex<Option<PathBuf>>,
     /// One `restreet` run at a time; others wait their turn.
     pub job: tokio::sync::Mutex<()>,
@@ -41,7 +41,7 @@ impl AppState {
         AppState {
             host,
             ring: Mutex::new(LogRing::new(2000)),
-            current: Mutex::new(None),
+            jobs: Mutex::new(Jobs::default()),
             last_log: Mutex::new(None),
             job: tokio::sync::Mutex::new(()),
             settings: Arc::new(Mutex::new(settings)),
@@ -52,7 +52,7 @@ impl AppState {
     }
 
     fn runner(&self) -> Runner<'_> {
-        Runner { host: self.host.as_ref(), ring: &self.ring, current: &self.current, last_log: &self.last_log }
+        Runner { host: self.host.as_ref(), ring: &self.ring, jobs: &self.jobs, last_log: &self.last_log }
     }
 
     /// The `restreet` to run: the active runtime (runtime.rs), else the bundled copy.
@@ -65,17 +65,20 @@ impl AppState {
         let manager = runtime::manager(self.host.restreet()?);
         let mut args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         args.push("--json".into());
+        let ticket = channel.map(|_| Ticket::new(&self.jobs));
         let _turn = self.job.lock().await;
         let sink = |e: Event| {
             if let Some(c) = channel {
                 let _ = c.send(e);
             }
         };
-        self.runner().run(&manager, &args, &sink).await
+        self.runner().run(&manager, &args, ticket.as_ref(), &sink).await
     }
 
-    /// Runs `restreet <args>` (waiting for any other run to end first).
+    /// Runs `restreet <args>` (waiting for any other run to end first). With a `channel` it is a run the player follows and
+    /// can cancel, also before its turn.
     async fn run(&self, args: &[&str], channel: Option<&Channel<Event>>) -> Result<Outcome, String> {
+        let ticket = channel.map(|_| Ticket::new(&self.jobs));
         let _turn = self.job.lock().await;
         let restreet = self.restreet()?;
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
@@ -84,7 +87,7 @@ impl AppState {
                 let _ = c.send(e);
             }
         };
-        self.runner().run(&restreet, &args, &sink).await
+        self.runner().run(&restreet, &args, ticket.as_ref(), &sink).await
     }
 
     fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> Result<(), String> {
@@ -138,25 +141,98 @@ impl AppState {
         })
     }
 
+    /// The page's Quit: stops what runs. Returns whether there was something to stop.
+    pub fn stop_job(&self) -> bool {
+        self.stop_waiting.store(true, Ordering::SeqCst);
+        protocol::cancel(self.host.as_ref(), &self.jobs)
+    }
+
     /// When the launcher quits: stop setup, build and the rest (setup resumes later), but leave a game
     /// that is being played running.
     pub fn kill_running(&self) {
         self.stop_waiting.store(true, Ordering::SeqCst);
-        // a match in its window outlives the launcher; the save card and warm-up before it do not
-        let playing = self.current.lock().unwrap().as_ref().is_some_and(|c| c.cmd == "play" && c.game_open.load(Ordering::SeqCst));
-        if !playing {
-            protocol::cancel(self.host.as_ref(), &self.current);
-        }
+        protocol::close(self.host.as_ref(), &self.jobs);
     }
 }
 
 type Res<T> = Result<T, String>;
 
-fn home_relative(path: &str) -> String {
-    match std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
-        Ok(home) if !home.is_empty() && path.starts_with(&home) => format!("~{}", &path[home.len()..]),
-        _ => path.to_string(),
+fn home() -> String {
+    let names = if cfg!(windows) { ["USERPROFILE", "HOME"] } else { ["HOME", "USERPROFILE"] };
+    names.iter().find_map(|n| std::env::var(n).ok()).unwrap_or_default()
+}
+
+/// Replaces the path `from` by `to` wherever it stands, in any case (Windows writes both), but not where it only starts
+/// another name ("/Users/al" in "/Users/alice").
+fn replace_path(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if rest.get(..from.len()).is_some_and(|s| s.eq_ignore_ascii_case(from)) {
+            let after = &rest[from.len()..];
+            let mut next = after.chars();
+            let ends = match next.next() {
+                Some('.') => !next.next().is_some_and(char::is_alphanumeric), // the end of a sentence, or "al.b"
+                Some(c) => !(c.is_alphanumeric() || c == '_' || c == '-'),
+                None => true,
+            };
+            if ends {
+                out.push_str(to);
+                rest = after;
+                continue;
+            }
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
     }
+    out
+}
+
+/// What the player pastes in a public issue: the home folder as `~` anywhere in the text (a compiler's command names it many
+/// times), and their name out of the other places it is part of a path (/run/media/NAME, a home folder on another disk).
+fn private_text(text: &str, home: &str) -> String {
+    let home = home.trim_end_matches(['/', '\\']);
+    let Some(user) = home.rsplit(['/', '\\']).next().filter(|u| !u.is_empty()) else { return text.to_string() };
+    let mut t = text.to_string();
+    // as it is, as JSON writes a backslash, and as cmake writes a Windows path
+    for form in [home.to_string(), home.replace('\\', r"\\"), home.replace('\\', "/")] {
+        t = replace_path(&t, &form, "~");
+    }
+    for parent in ["Users", "home", "media"] {
+        for sep in ["/", r"\", r"\\"] {
+            let dir = format!("{sep}{parent}{sep}");
+            t = replace_path(&t, &format!("{dir}{user}"), &format!("{dir}<user>"));
+        }
+    }
+    t
+}
+
+const DIAGNOSTIC_LINE: usize = 2000;
+
+/// A line of output as the issue shows it: `log` events as the text they carry, other events as JSON without the \u escapes that
+/// Python writes (they would hide an accented name from `private_text`), and only the start of a huge one.
+fn diagnostic_line(line: String) -> String {
+    let line = match protocol::parse_line(&line) {
+        Some(protocol::Event::Log { text, .. }) => text,
+        _ => serde_json::from_str::<Value>(&line).map(|v| v.to_string()).unwrap_or(line),
+    };
+    match line.char_indices().nth(DIAGNOSTIC_LINE) {
+        Some((end, _)) => format!("{}... ({} bytes)", &line[..end], line.len()),
+        None => line,
+    }
+}
+
+/// The data folder or a folder in it, never one outside (an absolute path would replace the data folder).
+fn data_folder(data: PathBuf, sub: Option<&str>) -> Res<PathBuf> {
+    let Some(sub) = sub else { return Ok(data) };
+    if !std::path::Path::new(sub).components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+        return Err(format!("{sub} is not a folder of the data folder"));
+    }
+    Ok(data.join(sub))
+}
+
+fn mod_folder_name(folder: &str) -> bool {
+    !(folder.is_empty() || folder.contains(['/', '\\']) || folder.starts_with('.'))
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -425,8 +501,7 @@ pub async fn repair(state: State<'_, AppState>, on_event: Channel<Event>) -> Res
 /// Stops whatever is running (setup, build, play, a wait for the installer). Setup resumes where it was.
 #[tauri::command]
 pub fn cancel(state: State<'_, AppState>) -> bool {
-    state.stop_waiting.store(true, Ordering::SeqCst);
-    protocol::cancel(state.host.as_ref(), &state.current)
+    state.stop_job()
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -450,6 +525,7 @@ pub async fn play(state: State<'_, AppState>, on_event: Channel<Event>, without_
     if without_mods.unwrap_or(false) {
         args.push("--no-mods");
     }
+    let ticket = Ticket::new(&state.jobs);
     let (id, mut out) = {
         let _turn = state.job.lock().await;
         let mut runtime = state.restreet()?;
@@ -458,8 +534,9 @@ pub async fn play(state: State<'_, AppState>, on_event: Channel<Event>, without_
         let id = runtime.env.iter().rev().find(|(k, _)| k == "RESTREET_RUNTIME_ID").ok_or("Missing runtime ID")?.1.clone();
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let sink = |e: Event| { let _ = on_event.send(e); };
-        (id, state.runner().run(&runtime, &args, &sink).await?)
+        (id, state.runner().run(&runtime, &args, Some(&ticket), &sink).await?)
     };
+    drop(ticket); // the game is over: nothing left to cancel
     if out.mentioned_log.is_none() {
         out.mentioned_log = out.log_path.clone();
     }
@@ -559,7 +636,7 @@ pub async fn add_mod(app: AppHandle, state: State<'_, AppState>, kind: String, n
 /// `folder` is the mod's folder name in `<data>/mods` (`mods --json`: `folder`, else the last part of `path`).
 #[tauri::command]
 pub async fn toggle_mod(state: State<'_, AppState>, folder: String, enabled: bool) -> Res<Outcome> {
-    if folder.is_empty() || folder.contains('/') || folder.starts_with('.') {
+    if !mod_folder_name(&folder) {
         return Err(format!("{folder} is not a mod folder name"));
     }
     state.run(&["mod-switch", folder.as_str(), if enabled { "on" } else { "off" }, "--json"], None).await
@@ -569,7 +646,7 @@ pub async fn toggle_mod(state: State<'_, AppState>, folder: String, enabled: boo
 // Diagnostics and logs
 
 /// System version, chip, launcher version, `restreet` tag, mods and the last 200 log lines, to the clipboard.
-/// Paths under the home folder are shown as `~/...`. Returns the text too.
+/// The home folder is shown as `~` and the player's name is left out of paths. Returns the text too.
 #[tauri::command]
 pub async fn copy_diagnostics(app: AppHandle, state: State<'_, AppState>) -> Res<String> {
     let info = state.host.info();
@@ -586,11 +663,11 @@ pub async fn copy_diagnostics(app: AppHandle, state: State<'_, AppState>) -> Res
         t += &format!("restreet components: {}\n", VersionInfo::from_result(v).summary());
     }
     match &restreet {
-        Ok(r) => t += &format!("restreet files: {} (bundled: {})\n", home_relative(&r.source.display().to_string()), r.bundled),
+        Ok(r) => t += &format!("restreet files: {} (bundled: {})\n", r.source.display(), r.bundled),
         Err(e) => t += &format!("restreet files: {e}\n"),
     }
     t += &format!("Runtime: {} (channel {})\n", runtime::active(&state.host.data_dir()), runtime::channel(&state.host.data_dir()));
-    t += &format!("Data folder: {}\n", home_relative(&state.host.data_dir().display().to_string()));
+    t += &format!("Data folder: {}\n", state.host.data_dir().display());
     t += &format!("Setup done: {}, built with: {}\n", settings.setup_done, settings.restreet_tag.as_deref().unwrap_or("-"));
     t += &format!("Compiler: {}\n", if state.host.compiler_ready() { "ready" } else { "missing" });
     t += "Mods:\n";
@@ -608,14 +685,10 @@ pub async fn copy_diagnostics(app: AppHandle, state: State<'_, AppState>) -> Res
     }
     t += "Last log lines:\n";
     for line in state.ring.lock().unwrap().tail(200) {
-        // event lines as the text they carry, so the issue reads like a log
-        let line = match protocol::parse_line(&line) {
-            Some(protocol::Event::Log { text, .. }) => text,
-            _ => line,
-        };
-        t += &home_relative(&line);
+        t += &diagnostic_line(line);
         t.push('\n');
     }
+    let t = private_text(&t, &home());
     app.clipboard().write_text(t.clone()).map_err(|e| e.to_string())?;
     Ok(t)
 }
@@ -637,10 +710,7 @@ pub fn show_log(state: State<'_, AppState>, path: Option<String>, console: Optio
 /// Shows the data folder (disc, card, mods) in the file manager.
 #[tauri::command]
 pub fn show_data_folder(state: State<'_, AppState>, sub: Option<String>) -> Res<()> {
-    let mut dir = state.host.data_dir();
-    if let Some(sub) = sub.filter(|s| !s.contains("..")) {
-        dir = dir.join(sub);
-    }
+    let dir = data_folder(state.host.data_dir(), sub.as_deref())?;
     let _ = std::fs::create_dir_all(&dir);
     state.host.reveal(&dir)
 }
@@ -778,10 +848,207 @@ mod tests {
     }
 
     #[test]
-    fn home_is_hidden() {
-        if let Ok(home) = std::env::var("HOME") {
-            assert_eq!(home_relative(&format!("{home}/Library/x")), "~/Library/x");
+    fn diagnostics_hide_the_home_folder_and_name() {
+        let hide = |t: &str| private_text(t, "/Users/zoé");
+        assert_eq!(hide("+ clang++ -c /Users/zoé/a b/x.cpp -o /Users/ZOÉ/x.o".replace('É', "é").as_str()), "+ clang++ -c ~/a b/x.cpp -o ~/x.o");
+        assert_eq!(hide("Data: /Users/zoé\nnext"), "Data: ~\nnext");
+        assert_eq!(hide("/Users/zoélie/x /opt/zoé/x"), "/Users/zoélie/x /opt/zoé/x"); // someone else's, and no home
+        // a card or disc mounted under the player's name
+        assert_eq!(private_text("/run/media/deck/SD/x.iso /home/deck/y", "/home/deck"), "/run/media/<user>/SD/x.iso ~/y");
+        let windows = |t: &str| private_text(t, r"C:\Users\Zoe");
+        assert_eq!(windows(r"c:\users\zoe\x C:/Users/Zoe/y D:\Users\Zoe\z"), r"~\x ~/y D:\Users\<user>\z");
+        assert_eq!(windows(r#"{"log":"C:\\Users\\Zoe\\x.log"}"#), r#"{"log":"~\\x.log"}"#);
+        assert_eq!(private_text("/x", "/"), "/x"); // no home folder of its own: nothing to hide
+        // Python's --json writes é as an escape; results are shown as the JSON they came as
+        let line = diagnostic_line(r#"{"event":"result","log":"/Users/zo\u00e9/x.log"}"#.into());
+        assert!(hide(&line).contains(r#""log":"~/x.log""#), "{line}");
+        assert!(diagnostic_line("é".repeat(100_000)).len() < 10_000);
+    }
+
+    /// `restreet` played by a shell script, in a data folder with a space and an accent in its name.
+    #[cfg(unix)]
+    struct Fake {
+        data: PathBuf,
+        native: Box<dyn Host>,
+    }
+
+    #[cfg(unix)]
+    impl Host for Fake {
+        fn data_dir(&self) -> PathBuf {
+            self.data.clone()
         }
-        assert_eq!(home_relative("/opt/x"), "/opt/x");
+        fn restreet(&self) -> Result<Restreet, String> {
+            let script = self.data.join("restreet");
+            Ok(Restreet { python: "/bin/sh".into(), script, source: self.data.clone(), bundled: true, env: vec![], env_remove: vec![] })
+        }
+        fn info(&self) -> HostInfo {
+            HostInfo::default()
+        }
+        fn compiler_ready(&self) -> bool {
+            true
+        }
+        fn start_compiler_install(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn reveal(&self, _: &std::path::Path) -> Result<(), String> {
+            Ok(())
+        }
+        fn open_log_viewer(&self, _: &std::path::Path) -> Result<(), String> {
+            Ok(())
+        }
+        fn open_url(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn prepare_child(&self, cmd: &mut std::process::Command) {
+            self.native.prepare_child(cmd)
+        }
+        fn kill_tree(&self, pid: u32) {
+            self.native.kill_tree(pid)
+        }
+        fn kill_tree_and_wait(&self, pid: u32) {
+            self.native.kill_tree_and_wait(pid)
+        }
+    }
+
+    #[cfg(unix)]
+    fn fake(name: &str, script: &str) -> (Arc<AppState>, PathBuf) {
+        let data = std::env::temp_dir().join(format!("restreet launcher é {name} {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("restreet"), script).unwrap();
+        let host = Fake { data: data.clone(), native: crate::platform::native(None) };
+        (Arc::new(AppState::new(Arc::new(host))), data)
+    }
+
+    #[cfg(unix)]
+    fn alive(pid: &str) -> bool {
+        std::process::Command::new("kill").args(["-0", pid.trim()]).stderr(std::process::Stdio::null()).status().unwrap().success()
+    }
+
+    #[cfg(unix)]
+    async fn wait_for(path: &std::path::Path) -> String {
+        for _ in 0..200 {
+            match std::fs::read_to_string(path) {
+                Ok(text) if text.ends_with('\n') => return text,
+                _ => tokio::time::sleep(Duration::from_millis(25)).await,
+            }
+        }
+        panic!("{} was never written", path.display());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn odd_output_is_read_to_the_end() {
+        // much on both pipes at once, bytes that are not UTF-8, half an event, a last line without its newline
+        let (state, data) = fake("odd", r#"
+i=0; while [ $i -lt 3000 ]; do echo "a line of the compiler's own words, on stderr $i" >&2; echo "and on stdout $i"; i=$((i+1)); done
+printf 'caf\351 \377\n{"event": "resu\n'
+printf '{"event": "result", "n": 1}\n{"event": "done", "ok": true}'
+"#);
+        let out = tokio::time::timeout(Duration::from_secs(30), state.run(&["build"], None)).await.expect("stuck").unwrap();
+        assert!(out.ok);
+        assert_eq!(out.result, Some(json!({"n": 1})));
+        assert!(out.tail.iter().any(|l| l.starts_with("caf")));
+        assert_eq!(std::fs::read_to_string(out.log_path.unwrap()).unwrap().lines().filter(|l| l.contains("on std")).count(), 6000);
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_run_ends_with_its_command_and_leaves_nothing_behind() {
+        // `restreet` dies and a program it started lives on, holding the pipes
+        let (state, data) = fake("leftover", "sleep 60 &\necho $! > left\necho last words\nkill -9 $$\n");
+        let out = tokio::time::timeout(Duration::from_secs(10), state.run(&["build"], None)).await.expect("the launcher waits for the leftover").unwrap();
+        assert!(!out.ok && !out.cancelled);
+        assert_eq!(out.tail, ["last words"]);
+        let left = std::fs::read_to_string(data.join("left")).unwrap();
+        for _ in 0..40 {
+            if !alive(&left) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!alive(&left), "still running");
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_game_that_outlives_its_command_is_left_alone() {
+        let (state, data) = fake("orphan game", "echo '{\"event\":\"stage\",\"name\":\"game\"}'\n(sleep 4; echo over) &\nkill -9 $$\n");
+        let out = tokio::time::timeout(Duration::from_secs(15), state.run(&["play"], None)).await.unwrap().unwrap();
+        assert_eq!(out.tail, ["over"]);
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn quit_also_stops_a_run_that_waits_its_turn() {
+        let (state, data) = fake("queued", "echo ran > ran\n");
+        let channel = Channel::new(|_| Ok(()));
+        let turn = state.job.lock().await;
+        let (out, stopped) = tokio::join!(state.run(&["setup"], Some(&channel)), async {
+            tokio::task::yield_now().await;
+            let stopped = state.stop_job();
+            drop(turn);
+            stopped
+        });
+        assert!(stopped);
+        assert!(out.unwrap().cancelled);
+        assert!(!data.join("ran").exists());
+        // that was that run only: the next one starts
+        assert!(state.run(&["setup"], Some(&channel)).await.unwrap().ok);
+        assert!(!state.stop_job());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn quitting_the_launcher_leaves_no_process() {
+        // a command that ignores SIGTERM, as SDL makes a game that is still starting do
+        let (state, data) = fake("quit", "trap '' TERM\necho $$ > pid\nwhile :; do sleep 0.1; done\n");
+        let theirs = state.clone();
+        let run = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            runtime.block_on(theirs.run(&["setup"], None))
+        });
+        let pid = wait_for(&data.join("pid")).await;
+        state.kill_running();
+        // the process ends right after this: what is alive now stays
+        std::thread::sleep(Duration::from_millis(200));
+        let left = alive(&pid);
+        assert!(run.join().unwrap().unwrap().cancelled);
+        assert!(!left, "still running after the launcher quit");
+        // and what was waiting for its turn must not start now
+        std::fs::remove_file(data.join("pid")).unwrap();
+        std::fs::write(data.join("restreet"), "echo again > again\n").unwrap();
+        let _ = state.run(&["version"], None).await;
+        assert!(!data.join("again").exists());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn every_run_keeps_its_own_log() {
+        let (state, data) = fake("logs", "echo $2\n");
+        let mut logs = Vec::new();
+        for n in ["1", "2", "3"] {
+            let out = state.run(&["mod-switch", n], None).await.unwrap();
+            logs.push((n, out.log_path.unwrap()));
+        }
+        for (n, log) in logs {
+            assert!(std::fs::read_to_string(&log).unwrap().contains(&format!("\n{n}\n")), "{log} was overwritten");
+        }
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn page_arguments_stay_in_their_folder() {
+        assert_eq!(data_folder("/data".into(), None), Ok("/data".into()));
+        assert_eq!(data_folder("/data".into(), Some("mods")), Ok("/data/mods".into()));
+        for bad in ["/etc", "../x", "mods/../../x", "./mods/.."] {
+            assert!(data_folder("/data".into(), Some(bad)).is_err(), "{bad}");
+        }
+        assert!(mod_folder_name("my mod é") && !mod_folder_name(r"..\x") && !mod_folder_name(r"a\b") && !mod_folder_name("a/b") && !mod_folder_name(""));
     }
 }
