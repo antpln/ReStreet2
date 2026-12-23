@@ -16,6 +16,7 @@
 #include <cstring>
 #include <deque>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -564,6 +565,10 @@ void render_input(int core, const Routing &route, std::int32_t *dry, std::int32_
     --k.input_count;
 }
 
+// sample * volume / 32768. The sum of many loud voices is wider than 16 bits, and its product with a volume wider than 32: cut to 32 bits
+// it changed sign, a loud click where the sound should be at its limit (the clamp comes after).
+std::int32_t scale15(std::int32_t sample, std::int32_t volume) { return static_cast<std::int32_t>(static_cast<std::int64_t>(sample) * volume >> 15); }
+
 std::int32_t master(std::uint16_t reg) { return reg & 0x8000u ? 0x7FFF : static_cast<std::int16_t>(reg << 1); }
 
 // The reverb. The chip's reverb is the one of the first PlayStation's sound chip, written about in the public PlayStation hardware
@@ -581,7 +586,7 @@ enum { kApf1Size, kApf2Size, kSameLDst, kSameRDst, kComb1L, kComb1R, kComb2L, kC
        kComb4L, kComb4R, kDiffLSrc, kDiffRSrc, kApf1LDst, kApf1RDst, kApf2LDst, kApf2RDst };
 enum { kVolIir, kVolComb1, kVolComb2, kVolComb3, kVolComb4, kVolWall, kVolApf1, kVolApf2, kVolInL, kVolInR };
 
-std::int32_t mul15(std::int32_t sample, std::uint16_t volume) { return sample * static_cast<std::int16_t>(volume) >> 15; }
+std::int32_t mul15(std::int32_t sample, std::uint16_t volume) { return scale15(sample, static_cast<std::int16_t>(volume)); }
 
 // The 'out' of 32 samples for the 32 samples of the wet side 'in'. step_base counts the reverb steps from the start of the run.
 void run_reverb(Core &k, std::uint64_t step_base, const std::int32_t (*in)[2], std::int32_t (*out)[2], std::int32_t (&last)[2]) {
@@ -749,8 +754,8 @@ void tick() {
             for (unsigned n = 0; n < kBatch; ++n) {
                 rings[c][6][n] = clamp16(wet[c][n][0]);
                 rings[c][7][n] = clamp16(wet[c][n][1]);
-                sum[c][n][0] += echo[c][n][0] * master(g_cores[c].evol[0]) >> 15;
-                sum[c][n][1] += echo[c][n][1] * master(g_cores[c].evol[1]) >> 15;
+                sum[c][n][0] += scale15(echo[c][n][0], master(g_cores[c].evol[0]));
+                sum[c][n][1] += scale15(echo[c][n][1], master(g_cores[c].evol[1]));
             }
         }
     }
@@ -759,7 +764,7 @@ void tick() {
         std::int32_t mix[2] = {};
         for (int c = 0; c < 2; ++c) {
             peak_pre[c] = std::max({peak_pre[c], std::abs(sum[c][n][0]), std::abs(sum[c][n][1])});
-            const std::int32_t l = sum[c][n][0] * master(g_cores[c].mvol[0]) >> 15, r = sum[c][n][1] * master(g_cores[c].mvol[1]) >> 15;
+            const std::int32_t l = scale15(sum[c][n][0], master(g_cores[c].mvol[0])), r = scale15(sum[c][n][1], master(g_cores[c].mvol[1]));
             if (!c) {
                 rings[1][0][n] = clamp16(l);
                 rings[1][1][n] = clamp16(r);
@@ -1180,7 +1185,10 @@ namespace ps2::iop::spu2 {
 
 void state(ps2::state::Stream &s) {
     s.tag("spu2");
-    s.vec(g_ram);
+    // The same bytes as s.vec(g_ram). The sound memory has one size and everything indexes it with kRamMask: a damaged state's other
+    // size is refused before it can shrink (or fill the host's memory with) the vector.
+    if (s.count(g_ram.size()) != kRamWords) throw std::runtime_error("the state's sound memory has the wrong size");
+    s.bytes(g_ram.data(), g_ram.size() * sizeof g_ram[0]);
     for (Core &k : g_cores) {
         s.pod(k.voices);
         if (s.loading())
@@ -1190,6 +1198,7 @@ void state(ps2::state::Stream &s) {
         s.pod(k.admas);
         s.pod(k.irqa);
         s.pod(k.tsa);
+        k.tsa &= kRamMask;
         s.pod(k.mvol);
         s.pod(k.bvol);
         s.pod(k.avol);
@@ -1198,6 +1207,8 @@ void state(ps2::state::Stream &s) {
         s.pod(k.input);
         s.pod(k.input_read);
         s.pod(k.input_count);
+        k.input_read %= kInputFrames;  // both stay in range in a good state
+        k.input_count = std::min(k.input_count, kInputFrames);
         s.deque(k.transfers, [&s](Transfer &t) {
             s.pod(t.madr);
             s.pod(t.bytes);

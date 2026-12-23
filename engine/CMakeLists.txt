@@ -437,6 +437,13 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2spu2summarytest PRIVATE synchronization)
     endif()
+    # the sound chip's part of a save state: damaged ones refused or brought back into range, no game needed: ninja ps2spu2statetest
+    add_executable(ps2spu2statetest EXCLUDE_FROM_ALL tests/spu2_state.cpp)
+    target_include_directories(ps2spu2statetest PRIVATE runtime/src)
+    target_link_libraries(ps2spu2statetest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2spu2statetest PRIVATE synchronization)
+    endif()
     # Sample-reader progress and silent output after ADSR stops, no game needed.
     add_executable(ps2spustoppedtest EXCLUDE_FROM_ALL tests/spu2_stopped_voice.cpp)
     target_include_directories(ps2spustoppedtest PRIVATE runtime/src)
@@ -697,8 +704,8 @@ if(NOT EMSCRIPTEN)
         list(APPEND PS2_TEST_ENV UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1)
     endif()
     set_tests_properties(${PS2_TESTS} ps2vifdefertest-off PROPERTIES TIMEOUT 300 ENVIRONMENT "${PS2_TEST_ENV}")
-    # these compare times or keep a real-time pace: nothing else runs beside them
-    set_tests_properties(ps2netplaytest ps2queuestresstest ps2lobbylinktest PROPERTIES RUN_SERIAL ON)
+    # these compare times, or two of their threads hand work over thousands of times (minutes on a busy machine): nothing runs beside them
+    set_tests_properties(ps2netplaytest ps2queuestresstest ps2lobbylinktest ps2tilelisttest ps2striplisttest PROPERTIES RUN_SERIAL ON TIMEOUT 900)
 endif()
 
 if(PS2_GENERATED)
