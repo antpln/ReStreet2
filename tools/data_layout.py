@@ -208,7 +208,7 @@ def save_keys(path: Path, ids: dict, versions: dict) -> None:
             if id_space(entity) == "player": lines.append(f"player {i} {save_extension.mod_name(mod)} {entity}")
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text("\n".join(lines) + "\n"); os.replace(tmp, path)
+    tmp.write_bytes(("\n".join(lines) + "\n").encode("utf-8")); os.replace(tmp, path)
 
 
 def describe(changes: list[dict], backup: Path | None) -> str:
@@ -218,4 +218,4 @@ def describe(changes: list[dict], backup: Path | None) -> str:
     more = f" (and {len(changes) - 1} more)" if len(changes) > 1 else ""
     saved = f"Your save card was copied to {backup} first" if backup else "There was no save card to copy"
     return (f"The mods' players, teams or stadiums have other ids than at the last game ({what}{more}): saved squads or seasons that use "
-            f"them may now show other ones. {saved}; to go back, put that copy in place of card.ps2.")
+            f"them may now show other ones. {saved}; to go back, put that copy in place of card.ps2, and the .restreet file beside it in place of card.restreet.")

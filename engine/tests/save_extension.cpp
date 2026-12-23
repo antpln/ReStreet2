@@ -218,6 +218,40 @@ void load_clears_the_boot_copy() {
     fs::remove_all(dir);
 }
 
+// An extension that cannot be written is kept, given to loads and quick saves in the meantime, and written when it can be.
+void failed_write_is_tried_again() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "ps2saveexttest-retry";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const std::string card = (dir / "card.ps2").string();
+    reset_run();
+    use_card(card);
+    const std::vector<Chunk> old = {Chunk{"XTRA", 1, {1, 0, 0, 0}}}, saved = {Chunk{"XTRA", 1, {2, 0, 0, 0}}}, next = {Chunk{"XTRA", 1, {3, 0, 0, 0}}};
+    stage(old);
+    card_written(card);
+    fs::create_directories(path_for(card) + ".tmp");  // nothing can be written
+    stage(saved);
+    card_written(card);
+    std::vector<Chunk> got;
+    check(load(got) && got == saved, "failed write: a load gets what belongs to the card");
+    stage(next);  // the game saved again; the card file is not written yet
+    std::vector<std::uint8_t> bytes;
+    check(image(card, false, bytes) && bytes == serialize(saved), "failed write: a copy of the card as it is on the disk gets it too");
+    check(image(card, true, bytes) && bytes == serialize(next), "failed write: a copy of a card that changed gets the staged one");
+    check(!retry(true), "failed write: still not possible");
+    fs::remove_all(path_for(card) + ".tmp");
+    check(retry(true) && !retry(true), "failed write: written once");
+    std::ifstream in(path_for(card), std::ios::binary);
+    const std::vector<std::uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    check(file == serialize(saved), "failed write: it is written when it can be, not the save the card does not have yet");
+    card_written(card);
+    check(load(got) && got == next, "failed write: the next card write goes on as usual");
+    use_card("");
+    reset_run();
+    fs::remove_all(dir);
+}
+
 // A run that began from a quick save never loads the card; its first save still keeps the blocks of mods that are off.
 void quick_save_run_keeps_mods_that_are_off() {
     namespace fs = std::filesystem;
@@ -259,6 +293,7 @@ int main(int argc, char **argv) {
     hooks();
     load_clears_the_boot_copy();
     quick_save_run_keeps_mods_that_are_off();
+    failed_write_is_tried_again();
     std::printf("save extension: %d of %d checks passed, %d failed\n", checks - failed, checks, failed);
     return failed ? 1 : 0;
 }

@@ -58,8 +58,14 @@ void stage(std::vector<Chunk> chunks);
 // The extension of the card in use: false when there is none or it cannot be used (a bad one is copied aside first, once).
 bool load(std::vector<Chunk> &out);
 // sio2.cpp, right after the card file was written: the staged chunks go to its extension. A write that fails is said once and
-// tried again with the next card write.
+// kept for retry(); until it succeeds, load() and image() give what should have been written.
 void card_written(const std::string &card);
+// sio2.cpp, every frame: tries a failed write again every 300 calls, or at once with `now` (the end of the run). true when it was
+// written by this call.
+bool retry(bool now);
+// The bytes of the extension that belongs to the card as the game sees it. card_changed: the card file is behind the card, so what the
+// next card write takes is meant. false when there is none.
+bool image(const std::string &card, bool card_changed, std::vector<std::uint8_t> &out);
 // Forgets what this run loaded, staged and wrote, as at the start of a run (for tests).
 void reset_run();
 // The ids' owners in this build, from the file named by PS2_SAVE_KEYS (read once).

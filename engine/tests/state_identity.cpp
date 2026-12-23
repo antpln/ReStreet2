@@ -78,6 +78,11 @@ void parse() {
     check(ps2::state_identity_refusal({}, kMade).empty(), "a state without an identity is not refused");
     const std::string none = ps2::state_identity_refusal({"0.1.0", "0.1.0", "aa11", "Street Team 1.3.0"}, {"0.1.0", "0.1.0", "none", ""});
     check(contains(none, "other mods: Street Team 1.3.0 (now: no mods)"), "mods against none: " + none);
+    const auto mods = [](const char *saved, const char *running) { return ps2::state_identity_refusal({"0.1.0", "0.1.0", saved, "A"}, {"0.1.0", "0.1.0", running, "A"}); };
+    check(mods("aa11+01", "aa11+01").empty(), "the same mods with the same ids");
+    check(contains(mods("aa11+01", "aa11+02"), "other ids"), "the same mods with other ids");
+    check(mods("aa11", "aa11+02").empty(), "a state from before the ids were recorded is not refused");
+    check(contains(mods("aa11+01", "bb22+01"), "other mods"), "other mods with the same ids");
 }
 
 void round_trip(const fs::path &dir) {

@@ -946,6 +946,7 @@ void flush_cards() {
     trace_checkpoint();
     Card &c = g_card;
     test_hook(c);
+    if (saveext::retry(false) && g_options.on_memcard_saved) g_options.on_memcard_saved();
     if (!c.dirty || c.quiet.fetch_add(1) + 1 < 50) return;
     write_card(false);
 }
@@ -954,6 +955,7 @@ void flush_cards() {
 // if the card changed after the last write
 void flush_cards_now(bool hurry) {
     write_card(hurry);
+    if (saveext::retry(true) && g_options.on_memcard_saved) g_options.on_memcard_saved();
     Card &c = g_card;
     const std::uint64_t used = c.reads + c.writes + c.erases;
     if (!hurry && used != c.reported) {  // what the game did with the card, so a log tells at a glance whether it ever saved
@@ -983,7 +985,7 @@ int save_card_after_crash(const char **where) {
 
 // A copy of the card as the game sees it now: the file is written 50 frames after a change, so it can be behind. With wait false the
 // card is given up after a moment when a card command holds it (the report of a hanging game must not hang too).
-bool card_image(std::vector<std::uint8_t> &out, bool wait) {
+bool card_image(std::vector<std::uint8_t> &out, bool wait, std::vector<std::uint8_t> *extension) {
     Card &c = g_card;
     if (!c.present) return false;
     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
@@ -992,6 +994,7 @@ bool card_image(std::vector<std::uint8_t> &out, bool wait) {
         for (int i = 0; i < 40 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (!hold.owns_lock()) return false;
     out = c.data;
+    if (extension && !saveext::image(c.file, c.dirty, *extension)) extension->clear();
     return true;
 }
 
@@ -1115,7 +1118,7 @@ namespace ps2 {
 // (after the emulation returns, when the window is closed, on Ctrl+C or a crash with hurry set) so that a save is never lost.
 void flush_memory_card(bool hurry) { iop::sio2::flush_cards_now(hurry); }
 
-bool memory_card_image(std::vector<std::uint8_t> &out, bool wait) { return iop::sio2::card_image(out, wait); }
+bool memory_card_image(std::vector<std::uint8_t> &out, bool wait, std::vector<std::uint8_t> *extension) { return iop::sio2::card_image(out, wait, extension); }
 
 std::uint64_t memory_card_operations() { return iop::sio2::g_card_operations.load(std::memory_order_relaxed); }
 

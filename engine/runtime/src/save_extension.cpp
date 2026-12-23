@@ -371,6 +371,9 @@ std::mutex g_lock;
 std::string g_card;
 std::vector<Chunk> g_staged;
 bool g_has_staged = false;
+// The extension of the card file as it is on the disk, when its own write failed: it is tried again until it is written or a newer one is.
+std::vector<std::uint8_t> g_unwritten;
+std::string g_unwritten_path;
 // The hooks' memory: the chunks of the last load or save (unknown chunks and mods that are off live on in them), and whether
 // this run's history is the file's (a paired load, or a file this run wrote), which lets the blocks of mods that are off stay.
 std::vector<Chunk> g_previous;
@@ -381,6 +384,28 @@ bool read_bytes(const std::string &path, std::vector<std::uint8_t> &out) {
     std::ifstream in(os::path(path), std::ios::binary);
     if (!in) return false;
     out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return true;
+}
+
+// The extension file's bytes: the one still to be written, if there is one (g_lock is held).
+bool newest(const std::string &path, std::vector<std::uint8_t> &out) {
+    if (g_unwritten.empty() || g_unwritten_path != path) return read_bytes(path, out);
+    out = g_unwritten;
+    return true;
+}
+
+bool write_out() {
+    std::string why;
+    static bool complained = false;
+    if (!os::replace_file(g_unwritten_path, g_unwritten.data(), g_unwritten.size(), &why)) {
+        if (!complained) std::fprintf(stderr, "[save-ext] cannot write %s (%s); it is tried again\n", g_unwritten_path.c_str(), why.c_str());
+        complained = true;
+        return false;
+    }
+    if (complained) std::fprintf(stderr, "[save-ext] %s is written now\n", g_unwritten_path.c_str());
+    complained = false;
+    g_unwritten.clear();
+    g_ours = true;
     return true;
 }
 }
@@ -397,16 +422,15 @@ void stage(std::vector<Chunk> chunks) {
 }
 
 bool load(std::vector<Chunk> &out) {
-    std::string card;
+    out.clear();
+    std::string path;
+    std::vector<std::uint8_t> file;
     {
         std::lock_guard<std::mutex> hold(g_lock);
-        card = g_card;
+        if (g_card.empty()) return false;
+        path = path_for(g_card);
+        if (!newest(path, file)) return false;
     }
-    out.clear();
-    if (card.empty()) return false;
-    const std::string path = path_for(card);
-    std::vector<std::uint8_t> file;
-    if (!read_bytes(path, file)) return false;
     std::string why;
     if (parse(file, out, why)) return true;
     static bool said = false;
@@ -425,22 +449,33 @@ bool load(std::vector<Chunk> &out) {
 void card_written(const std::string &card) {
     std::lock_guard<std::mutex> hold(g_lock);
     if (!g_has_staged) return;
-    const std::vector<std::uint8_t> file = serialize(g_staged);
-    std::string why;
-    if (!os::replace_file(path_for(card), file.data(), file.size(), &why)) {
-        static bool complained = false;
-        if (!complained) std::fprintf(stderr, "[save-ext] cannot write %s (%s); tried again with the next save\n", path_for(card).c_str(), why.c_str());
-        complained = true;
-        return;
-    }
+    g_unwritten = serialize(g_staged);
+    g_unwritten_path = path_for(card);
     g_has_staged = false;
-    g_ours = true;
+    write_out();
+}
+
+bool retry(bool now) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    static int calls = 0;
+    if (g_unwritten.empty() || (!now && ++calls % 300)) return false;
+    return write_out();
+}
+
+bool image(const std::string &card, bool card_changed, std::vector<std::uint8_t> &out) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    if (card_changed && g_has_staged) {
+        out = serialize(g_staged);
+        return true;
+    }
+    return newest(path_for(card), out);
 }
 
 void reset_run() {
     std::lock_guard<std::mutex> hold(g_lock);
     g_staged.clear();
     g_has_staged = false;
+    g_unwritten.clear();
     g_previous.clear();
     g_ours = false;
     g_known = false;

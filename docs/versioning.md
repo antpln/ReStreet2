@@ -46,13 +46,15 @@ Whole numbers, raised by one only when a contract between two programs changes, 
 A quick save from format 12 on records what it was made with, right after its version: the `engine` and `game` versions, the id of
 the mod set and a label naming the mods. `tools/restreet_play.py` hands the engine these in `PS2_STATE_IDENTITY`
 (`engine=0.1.0;game=0.1.0;mods=<id>;label=<names>`, label last); the mod-set id is the sha256 of the enabled packs' folders, versions
-and content, pictures under `textures/` left out, or `none` (`tools/snapshot_identity.py`).
+and content, pictures under `textures/` left out, or `none` (`tools/snapshot_identity.py`). When mods add players, teams or stadiums, `+` and a hash of the ids they have
+follow it.
 
 | Loading a quick save | |
 |---|---|
 | format 4 to 11 | loads as before: it records nothing to check |
 | 12, other `game` | refused: "this quick save was made with game integration X, this is Y" |
 | 12, other mod set | refused: "this quick save was made with other mods: A 1.0 (now: B 2.0)" |
+| 12, same mods, other ids | refused: "this quick save was made when the mods' players, teams or stadiums had other ids" |
 | 12, other `engine` only | loads; the log notes it (the format is the contract) |
 | a run without `PS2_STATE_IDENTITY` | loads; nothing is compared (a field one side does not know is never compared) |
 
