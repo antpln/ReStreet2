@@ -19,6 +19,7 @@ switches.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import functools
 import hashlib
 import http.client
@@ -262,8 +263,7 @@ class Runtimes:
             for i in self.installed():
                 archive = (self.receipt(i) or {}).get("archive")
                 if isinstance(archive, dict) and isinstance(archive.get("sha256"), str): s["archives"][i] = archive["sha256"]
-                exe = self.build(i) / "game" / EXE
-                if exe.is_file(): built[i] = exe.stat().st_mtime
+                if (self.build(i) / "game" / EXE).is_file(): built[i] = self.prepared(i)
             if built: s["previous"] = max(built, key=built.get)
         return s
 
@@ -307,6 +307,17 @@ class Runtimes:
     def receipt(self, ident):
         r = data_layout.read_json(self.path(ident) / SOURCE_RECEIPT)
         return r if isinstance(r, dict) else None
+
+    def prepared(self, ident):
+        """When ident's build was made, to compare with others: its install record says it (a reused program keeps the time of the build
+        it was copied from). Without a record that can be read, the program's own time."""
+        build = self.build(ident)
+        written = (build / "game" / EXE).stat().st_mtime
+        try:
+            at = datetime.datetime.strptime(data_layout.read_json(build / "install.json")["prepared_at"], "%Y-%m-%dT%H:%M:%SZ")
+            # two in the same second: the record written last
+            return at.replace(tzinfo=datetime.timezone.utc).timestamp(), (build / "install.json").stat().st_mtime
+        except (OSError, KeyError, TypeError, ValueError): return written, written
 
     def versions_of(self, ident):
         v = data_layout.read_json(self.path(ident) / "versions.json")
@@ -476,21 +487,27 @@ class Runtimes:
         active = self.effective(s)
         if active != BUNDLED and not s["confirmed_start"].get(active): return []
         keep = {active, s["previous"], s["pinned"], s["active"]}
-        unwanted = lambda p: valid_id(p.name) and p.name != BUNDLED and p.name not in keep and p.is_dir()
-        trees = [p for p in self.dir.iterdir() if unwanted(p)] if self.dir.is_dir() else []  # half-removed ones too
+        unwanted = lambda p: valid_id(p.name) and p.name != BUNDLED and p.name not in keep and (p.is_dir() or is_link(p))
+        # a runtimes or build folder that is itself a link may be a checkout's: nothing is removed through it
+        inside = lambda folder: folder.is_dir() and not is_link(folder)
+        trees = [p for p in self.dir.iterdir() if unwanted(p)] if inside(self.dir) else []  # half-removed ones too
         builds = self.data / "build"
         old = [p for p in builds.iterdir() if unwanted(p)
-               and not any((p / d).exists() for d in ("game/states", "game/reports", "states", "reports"))] if builds.is_dir() else []
+               and not any((p / d).exists() for d in ("game/states", "game/reports", "states", "reports"))] if inside(builds) else []
         if trees or old:  # first: an id installed again later has not started yet, even when this stops half-way
             s["confirmed_start"] = {i: v for i, v in s["confirmed_start"].items() if i in keep or i == BUNDLED}
             self.save(s)
         # What makes a tree or a build count as whole goes first: a removal stopped half-way never leaves one that looks usable.
+        # Of a link only the link goes, never a file through it.
         for p in trees:
+            if is_link(p): p.unlink(); continue
             (p / "restreet").unlink(missing_ok=True)
             shutil.rmtree(p)
         for p in old:
+            if is_link(p): p.unlink(); continue
+            if is_link(p / "game"): (p / "game").unlink()
             (p / "game" / EXE).unlink(missing_ok=True)
-            data_layout.remove_regenerable(self.data, f"build/{p.name}")
+            shutil.rmtree(p)
         return [p.name for p in trees] + [f"build/{p.name}" for p in old]
 
     def channel(self, name, ident=None):
@@ -684,6 +701,11 @@ class Runtimes:
 
 
 # --- helpers ---
+
+def is_link(path: Path):
+    """A symbolic link, or a Windows junction (Python 3.12 and later can tell)."""
+    return path.is_symlink() or bool(getattr(path, "is_junction", bool)())
+
 
 def recorded_archive(state, ident, digest):
     return state["archives"].get(ident) == digest

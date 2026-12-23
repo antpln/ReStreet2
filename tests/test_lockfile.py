@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 import install_state, mod_releases, restreet_mods, versions  # noqa: E402
-from fault_injection import Fault  # noqa: E402
+from fault_injection import MOST_STEPS, Fault  # noqa: E402
 
 
 class Lockfile(unittest.TestCase):
@@ -74,13 +74,12 @@ class Lockfile(unittest.TestCase):
             rows = [l.split("\t") for l in listing.read_text().splitlines()]
             listing.write_text("".join("\t".join([str(int(on)) if r[1] == folder else r[0], *r[1:]]) + "\n" for r in rows))
         for kind in ("kill", "full"):
-            step = 0
-            while True:
-                step += 1
+            for step in range(1, MOST_STEPS):
+                fault = Fault(self.data, step, kind)
                 shutil.rmtree(self.data); shutil.copytree(start, self.data)
                 with self.subTest(kind=kind, step=step):
                     failed = None
-                    with Fault(self.data, step, kind) as fault:
+                    with fault:
                         try: install_state.import_lock(ROOT, self.data, lock, switch)
                         except OSError as e: failed = e
                     if fault.fired:
@@ -91,6 +90,7 @@ class Lockfile(unittest.TestCase):
                     self.assertEqual(self.enabled(), {"gamma"})
                     self.assertFalse((self.data / "mod-versions/pending.json").exists())
                 if not fault.fired: break
+            else: self.fail("the import never ended on its own")
             self.assertIsNone(failed); self.assertGreater(step, 5)
 
     def test_import_reports_missing_and_other_versions(self):

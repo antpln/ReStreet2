@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 import data_layout, install_state, restreet_mods, save_extension  # noqa: E402
 from tests import test_mod_content  # noqa: E402  (its synthetic game tables)
-from fault_injection import Fault  # noqa: E402
+from fault_injection import MOST_STEPS, Fault  # noqa: E402
 
 
 def tree(folder: Path) -> dict:
@@ -239,41 +239,44 @@ class FakeInstall(unittest.TestCase):
         build = self.build / "v0.1.1"
         target = install_state.Install(ROOT, self.data, build, src.disc, build / "game/ps2run")
         for kind in ("kill", "full"):
-            step = 0
-            while True:
-                step += 1
+            for step in range(1, MOST_STEPS):
+                fault = Fault(build, step, kind)
                 shutil.rmtree(build, ignore_errors=True)
                 (build / "generated").mkdir(parents=True); (build / "generated/old.cpp").write_text("an older translation")
                 with self.subTest(kind=kind, step=step):
-                    with Fault(build, step, kind) as fault:
+                    with fault:
                         try: target.reuse(src)
                         except OSError: pass
                     if target.stamp.is_file(): self.assertEqual({k: v for k, v in tree(target.stamp.parent).items() if k != "stamp.part"}, wanted)
                     self.assertEqual(target.exe.is_file(), not fault.fired)
-                    if not fault.fired: break
-                    self.assertFalse(target.status()["playable"])
-                    self.assertTrue(target.reuse(src))
+                    if fault.fired:
+                        self.assertFalse(target.status()["playable"])
+                        self.assertTrue(target.reuse(src))
                     self.assertEqual(tree(target.stamp.parent), wanted); self.assertEqual(target.exe.read_bytes(), b"program")
                     self.assertEqual(target.manifest()["fingerprints"], target.fingerprints())
+                if not fault.fired: break
+            else: self.fail("the copy never ended on its own")
             self.assertGreater(step, 5)
 
     def test_repair_stopped_at_every_step_can_be_run_again(self):
         start = self.tmp / "start"
         kept = self.program_folder()
         shutil.copytree(self.data, start)
-        step = 0
-        while True:
-            step += 1
+        for step in range(1, MOST_STEPS):
+            fault = Fault(self.data, step)
             shutil.rmtree(self.data); shutil.copytree(start, self.data)
             with self.subTest(step=step):
-                with Fault(self.data, step) as fault:
-                    self.install.repair(self.install.status("clang 18")["operations"], lambda: None)
-                if not fault.fired: break
                 rebuilt = []
-                self.install.repair(self.install.status("clang 18")["operations"], lambda: rebuilt.append(True))
+                with fault:
+                    self.install.repair(self.install.status("clang 18")["operations"], lambda: rebuilt.append(True))
+                if fault.fired:
+                    self.assertEqual(rebuilt, [])
+                    self.install.repair(self.install.status("clang 18")["operations"], lambda: rebuilt.append(True))
                 self.assertEqual(rebuilt, [True])
                 self.assertFalse((self.build / "game/CMakeCache.txt").exists())
                 self.assertEqual({rel: (self.build / "game" / rel).read_bytes() for rel in kept}, kept)
+            if not fault.fired: break
+        else: self.fail("the repair never ended on its own")
         self.assertGreater(step, 5)
 
     def test_repair_after_a_first_configure_stopped_half_way(self):

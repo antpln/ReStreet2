@@ -12,7 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 import runtimes  # noqa: E402
-from fault_injection import Fault  # noqa: E402
+from fault_injection import MOST_STEPS, Fault  # noqa: E402
 
 R = runtimes.REPO
 SHA = {"v0.1.0": "1" * 40, "v0.2.0-beta.1": "2" * 40, "main": "3" * 40, "red": "4" * 40, "side": "5" * 40}
@@ -560,27 +560,27 @@ class Interrupted(Base):
         import mod_releases
         start = Path(self.tmp.name) / "start"; shutil.copytree(self.data, start)
         for kind in kinds:
-            steps = 0
-            while True:
+            for steps in range(1, MOST_STEPS):
                 shutil.rmtree(self.data); shutil.copytree(start, self.data)
-                steps += 1
+                fault = Fault(self.data, steps, kind)
                 with self.subTest(kind=kind, step=steps):
                     failed = None
-                    with Fault(self.data, steps, kind) as fault:
+                    with fault:
                         try: operation()
                         except (OSError, runtimes.Refused) as e: failed = e
-                    if not fault.fired:
-                        self.assertIsNone(failed)
-                        break
+                    if not fault.fired: self.assertIsNone(failed)
                     for ident in self.rt.installed(): self.assertTrue(self.whole(ident), f"{ident} is installed but not whole")
                     running = self.rt.effective()
                     self.assertTrue(self.rt.valid(running))
                     self.assertTrue((self.rt.build(running) / "game" / runtimes.EXE).is_file(), f"{running} has no program")
                     self.assertFalse(self.rt.damaged())
                     mod_releases.recover(self.data)  # what every command does first
-                    check(self.rt.effective(), False)
-                    operation()
-                    check(self.rt.effective(), True)
+                    check(self.rt.effective(), not fault.fired)
+                    if fault.fired:
+                        operation()
+                        check(self.rt.effective(), True)
+                if not fault.fired: break  # outside subTest, which would swallow a failure and with it the way out
+            else: self.fail("the operation never ended on its own")
             self.assertGreater(steps, 3)
 
     def program(self):
@@ -687,6 +687,44 @@ class Interrupted(Base):
                 self.assertFalse(self.rt.report()["damaged"])
                 self.assertTrue(self.whole(ident))
                 self.assertEqual(self.rt.rollback()["active"], ident)
+
+    def test_damaged_state_goes_back_to_the_build_prepared_last(self):
+        """A reused build is a copy with the program's own time: only its install record says which was prepared last."""
+        self.program()
+        old, new = "v0.2.0-beta.1", "v0.1.0"
+        def record(ident, at): runtimes.data_layout.write_json(self.rt.build(ident) / "install.json", {"schema": 1, "prepared_at": at, "fingerprints": {}})
+        for ident in (old, new):
+            self.make(ident); os.utime(self.rt.build(ident) / "game" / runtimes.EXE, (1_700_000_000,) * 2)
+        self.rt.file.write_text("{half")
+        for first, last in ((old, new), (new, old)):
+            record(first, "2026-12-01T00:00:00Z"); record(last, "2026-12-02T00:00:00Z")
+            self.assertEqual(self.rt.state()["previous"], last)
+        record(new, None)  # no usable record: the program's time, which is older here
+        self.assertEqual(self.rt.state()["previous"], old)
+        os.utime(self.rt.build(new) / "game" / runtimes.EXE, (1_900_000_000,) * 2)
+        self.assertEqual(self.rt.state()["previous"], new)
+
+    @unittest.skipIf(os.name == "nt", "links need a privilege on Windows")
+    def test_cleanup_never_follows_links(self):
+        """A runtime, a build or a part of one may be a link to a checkout someone works in: the link goes, what it names stays."""
+        checkout = Path(self.tmp.name) / "checkout"
+        files = [checkout / rel for rel in ("restreet", "versions.json", f"game/{runtimes.EXE}")]
+        for f in files: f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b"mine")
+        runs, builds = self.data / "runtimes", self.data / "build"
+        def tidy():
+            runtimes.Runtimes(self.data, self.bundled).gc()
+            for f in files: self.assertEqual(f.read_bytes() if f.is_file() else None, b"mine", f)
+        runs.mkdir(); (builds / "v0.3.0").mkdir(parents=True)
+        (runs / "v0.1.0").symlink_to(checkout); (builds / "v0.2.0").symlink_to(checkout); (builds / "v0.3.0/game").symlink_to(checkout / "game")
+        (runs / "v0.4.0").symlink_to(checkout / "gone")
+        tidy()
+        self.assertEqual([p.name for p in (*runs.iterdir(), *builds.iterdir())], [])
+        # the whole folder kept elsewhere: nothing through it is removed
+        for folder in (runs, builds): folder.rmdir()
+        elsewhere = Path(self.tmp.name) / "elsewhere"; elsewhere.mkdir(); (elsewhere / "v0.1.0").mkdir()
+        files += [elsewhere / "v0.1.0/restreet"]; files[-1].write_bytes(b"mine")
+        for folder in (runs, builds): folder.symlink_to(elsewhere)
+        tidy()
 
     def test_state_answers_while_a_switch_is_going_on(self):
         journal = self.data / "mod-versions/pending.json"

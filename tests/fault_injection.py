@@ -5,6 +5,7 @@ from pathlib import Path
 
 CHANGES = ("os.rename", "os.remove", "os.rmdir", "os.mkdir", "os.link", "os.symlink")
 _active = None
+MOST_STEPS = 400  # a loop over the steps ends here at the latest: an operation that never succeeds fails its test instead of hanging
 
 
 class Killed(BaseException):
