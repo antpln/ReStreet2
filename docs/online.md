@@ -72,7 +72,7 @@ every run (`docs/how-it-works.md`; recordings replay with all checkpoints equal)
 1. **Lobby** (`tools/restreet_party.py`, TCP, kept by each computer's launcher while its game starts again). Each joining computer sends the protocol version, a hash of the game program and of the layer files
    the game reads (pictures excluded) and its number of players; the host pings every computer every 2 s. At a start the host
    chooses the delay from the slowest round trip and sends everyone the session number, the ports of each computer, the delay, the
-   console clock (`--rtc`) and its card; each launcher starts its game again with them (`tools/restreet_games.py`). The game shows
+   console clock (`--rtc`) and its card, and starts its own game when the others have the card; each launcher starts its game again with them (`tools/restreet_games.py`). The game shows
    the lobby and sends the page's choices through the launcher's control port (`tools/restreet_control.py`,
    `engine/host/lobby_link.cpp`).
 2. **Lockstep** (`engine/runtime/src/netplay.cpp`, UDP). At every frame the runtime takes the local players' pads once
@@ -110,5 +110,7 @@ waited (2026-12-04: at most 0.1 % on lan, wifi, far and slow; 4-5 % on bad-wifi 
 bursts, runs at about a third of the speed but stays the same match).
 
 Codes and the router's port opening: `python3 -m unittest tests.test_lobby` (with a pretend router).
+
+Two real copies of the game on one Mac (24 December 2026): joining, playing, a killed game, leaving while the game starts, joining again and closing the lobby.
 
 Not tested yet: two real computers, the internet, a real router's port opening (UPnP), Windows and macOS (the netplay test is in the CI's macOS job).

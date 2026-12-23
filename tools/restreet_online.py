@@ -100,6 +100,8 @@ class Line:
             if not chunk:
                 raise MeetingError("the other computer closed the connection")
             self.buf += chunk
+        if end > self.limit:
+            raise ValueError("message too long")
         line = bytes(self.buf[:end])
         del self.buf[:end + 1]
         try:
@@ -210,7 +212,7 @@ def split_address(address: str) -> tuple[str, int]:
         port = rest[1:] if rest else None
     elif address.count(":") == 1:
         host, port = address.split(":")
-    if not host or (port is not None and not (port.isascii() and port.isdigit() and 1 <= int(port[:6]) <= 65535)):
+    if not host or (port is not None and not (port.isascii() and port.isdigit() and len(port) <= 5 and 1 <= int(port) <= 65535)):
         raise ValueError(f"not an address: {address}")
     return host, DEFAULT_PORT if port is None else int(port)
 

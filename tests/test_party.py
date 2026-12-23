@@ -1,6 +1,7 @@
 """The lobby between launchers (tools/restreet_party.py) over 127.0.0.1, without the router."""
 import base64
 import json
+import os
 import socket
 import sys
 import tempfile
@@ -253,6 +254,47 @@ class HostilePeers(LobbyCase):
             pass
         self.assertLess(sent, 8 << 20)
 
+    def test_long_message_with_its_end_is_refused(self):
+        a, b = socket.socketpair()
+        with a, b:
+            b.sendall(b'{"x": "' + b"y" * 200 + b'"}\n')
+            with self.assertRaises(ValueError):
+                ro.Line(a, limit=100).recv(timeout=2)
+
+    def test_the_host_starts_when_the_card_arrived(self):
+        with tempfile.TemporaryDirectory() as td:
+            card = Path(td, "card.ps2"); card.write_bytes(os.urandom(300_000))
+            h = self.hosted(card=card)
+            s = self.raw()
+            self.assertTrue(wait(lambda: len(h.members()) == 2))
+            line = ro.Line(s)
+            self.assertIsNone(h.party.start())
+            time.sleep(0.4)  # the card is still on its way: this computer has not read it
+            self.assertEqual(h.starts, [])
+            got_card = False
+            while not h.starts:  # reads on and answers the pings, as a launcher does
+                msg = line.recv(timeout=5)
+                got_card = got_card or "start" in msg
+                if "ping" in msg:
+                    s.sendall(json.dumps({"pong": msg["ping"]}).encode() + b"\n")
+                    wait(lambda: h.starts, 0.2)
+            self.assertTrue(got_card)
+
+    def test_a_computer_of_a_closed_lobby_does_not_end_the_next_game(self):
+        h = self.hosted()
+        self.raw()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        old = h.party.members[0]
+        h.party.start()
+        h.party.leave()
+        h.party.host(0, 1, upnp=False, public_ip=None)
+        self.port = h.party.port
+        self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        h.party.start()
+        h.party._from_member(old, {"ended": {"why": "late"}})
+        self.assertEqual((h.ends, h.party.state()["role"]), ([], "online"))
+
     def test_slow_drip_is_closed(self):
         h = self.hosted()
         h.party.hello_within = 0.6
@@ -405,7 +447,7 @@ class HostileHost(unittest.TestCase):
         self.assertIn("did not answer", self.c.party.state()["status"])
 
     def test_addresses_that_cannot_be(self):
-        for bad in ("127.0.0.1:70000", "127.0.0.1:", "127.0.0.1:x", "[::1", "[::1]7", "a..b:5", "1.2.3.4:-1", "."):
+        for bad in ("127.0.0.1:70000", "127.0.0.1:0100000", "127.0.0.1:", "127.0.0.1:x", "[::1", "[::1]7", "a..b:5", "1.2.3.4:-1", "."):
             with self.subTest(bad=bad):
                 self.c.party.join(bad, 1)
                 self.assertTrue(wait(lambda: self.c.party.state()["role"] == "none"))

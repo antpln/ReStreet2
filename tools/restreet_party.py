@@ -96,6 +96,7 @@ class Member:
         self.playing = False  # in the online game that is on (not one who came later)
         self.stuck = False
         self.card_sent = self.card_until = 0.0  # while the card is on its way the answers to pings wait behind it
+        self.measured_from = 0.0  # ... so the pings sent until it arrived do not say how far the computer is
         self.messages: collections.deque[float] = collections.deque(maxlen=FLOOD[0])
         self.out: queue.SimpleQueue = queue.SimpleQueue()
         self.out_sock = line.sock.dup()  # its own timeout, apart from the reader's
@@ -136,14 +137,19 @@ class Member:
         if sent not in self.pings:
             return False
         del self.pings[sent]
-        self.rtts = (self.rtts + [(time.perf_counter() - sent) * 1000])[-5:]
-        if sent > self.card_sent:
-            self.card_until = 0.0  # it has the card
+        now = time.perf_counter()
+        if self.card_until and sent > self.card_sent:  # it has the card
+            self.card_until, self.measured_from = 0.0, now
+        elif not self.card_until and sent >= self.measured_from:
+            self.rtts = (self.rtts + [(now - sent) * 1000])[-5:]
         return True
 
     def expects_card(self, size: int):
         self.card_sent = time.perf_counter()
         self.card_until = self.card_sent + size / SLOWEST
+
+    def has_card(self) -> bool:
+        return time.perf_counter() >= self.card_until  # 0: it said so; else it had the time it gets
 
     def floods(self) -> bool:
         now = time.monotonic()
@@ -175,6 +181,7 @@ class Party:
         self.role = "none"          # none | joining | host | member
         self.status = "Not in a lobby"
         self.players = 1
+        self.game_on = 0  # the token of the last online game this computer started
         self.in_game = False
         self.codes = {"internet": "", "local": ""}
         self.port = 0
@@ -408,7 +415,7 @@ class Party:
         elif "ended" in msg:
             why = plain(msg["ended"].get("why", "the game ended"))
             if m.playing:
-                self._end_game(f"{m.name}: {why}")
+                self._end_game(f"{m.name}: {why}", by=m)
         elif "bye" in msg:
             return False
         return True
@@ -429,9 +436,9 @@ class Party:
         else:
             self._changed()
 
-    def _end_game(self, why: str, tell_launcher: bool = True):
+    def _end_game(self, why: str, tell_launcher: bool = True, by: Member | None = None):
         with self.lock:
-            if not self.in_game:
+            if not self.in_game or (by and not (by in self.members and by.playing)):  # (`by` may be of a lobby closed since)
                 return
             self.in_game = False
             self.status = f"{why}. Back in the lobby"
@@ -478,14 +485,29 @@ class Party:
                 m.playing = True
                 m.expects_card(len(packed or ""))
                 m.send(start=dict(common, peer=i), card=packed)
-            self.in_game = True
+                m.ping()  # its answer says that the card arrived
+            self.in_game, self.game_on = True, token
+            playing = list(self.members)
             self.status = f"Playing online: {len(self.members) + 1} computers, delay {delay} frames"
             self._send_roster()
             start = {"env": ro.net_env("host", 0, common, ""), "card": data, "rtc": rtc}
         self.say(f"Starting: {common['computers']} computers, ports {common['owners']}, delay {delay} frames")
-        self.on_start(start)
+        if all(m.has_card() for m in playing):
+            self.on_start(start)
+        else:  # the host's game waits for the others only so long: not while a slow connection still brings them the card
+            threading.Thread(target=self._start_after_cards, args=(playing, token, start), daemon=True).start()
         self._changed()
         return None
+
+    def _start_after_cards(self, playing: list[Member], token: int, start: dict):
+        while True:
+            with self.lock:
+                if not self.in_game or self.game_on != token:
+                    return
+                if all(m.has_card() for m in playing):
+                    break
+            time.sleep(0.01)
+        self.on_start(start)
 
     # --- member ---
 
