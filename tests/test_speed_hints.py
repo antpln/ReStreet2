@@ -24,8 +24,8 @@ def test_xe_power_saving_profile(tmp_path):
     put(tmp_path, "sys/class/drm/card0/device/tile0/gt1/freq0/power_profile", "[base]    power_saving\n")
     h = speed_hints.hints(tmp_path)
     assert len(h) == 1
-    assert "power_saving" in h[0].what and "/sys/class/drm/card0/device/tile0/gt0/freq0/power_profile" in h[0].fix
-    assert h[0].fix.startswith("echo base | sudo tee ")
+    assert "power_saving" in h[0].what
+    assert h[0].fix == "echo base | sudo tee /sys/class/drm/card0/device/tile0/gt0/freq0/power_profile"
 
 
 def test_xe_base_profile_is_fine(tmp_path):

@@ -79,11 +79,16 @@ def graphics_env(choice: str) -> dict:
 GPU_RENDERER_ENV = {"PS2_GPU_HW": "1", "PS2_GPU_HW_INDEP_MAX": "all", "PS2_GPU_HW_SWITCH_MIN": "0"}
 
 
+# The player edits these files with any editor: a comment in another encoding than this computer's must not stop the game from starting,
+# and is written back as it was.
+INI_TEXT = {"encoding": "utf-8", "errors": "surrogateescape"}
+
+
 def renderer_from_ini(path: Path) -> str:
     """The renderer the in-game Graphics page chose ("renderer = 1" in graphics.ini): "gpu" or "classic". Without a choice: "gpu", the
     graphics card's own rasterizer; the classic renderer draws every pixel in compute shaders and is several times slower on small GPUs."""
     try:
-        for line in path.read_text().splitlines():
+        for line in path.read_text(**INI_TEXT).splitlines():
             key, _, value = line.partition("=")
             if key.strip() == "renderer":
                 return "gpu" if value.strip() == "1" else "classic"
@@ -202,15 +207,15 @@ def default_scale_in_keys(keys: Path) -> bool:
     The runtime writes keys.ini with `# scale = 1` commented out and does not store PS2_SCALE."""
     if not keys.exists():
         return False
-    lines = keys.read_text().splitlines(keepends=True)
+    lines = keys.read_text(**INI_TEXT).splitlines(keepends=True)
     if any(l.lstrip().startswith("scale") and "=" in l for l in lines):
         return False
     for i, l in enumerate(lines):
         if l.strip().startswith("# scale ="):
             lines[i] = f"scale = {DEFAULT_SCALE}\n"
-            keys.write_text("".join(lines))
+            keys.write_text("".join(lines), **INI_TEXT)
             return True
-    keys.write_text("".join(lines) + f"\nscale = {DEFAULT_SCALE}\n")
+    keys.write_text("".join(lines) + f"\nscale = {DEFAULT_SCALE}\n", **INI_TEXT)
     return True
 
 
