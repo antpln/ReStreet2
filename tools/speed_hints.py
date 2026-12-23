@@ -38,7 +38,7 @@ def hints(root=Path("/")):
     for prof in sorted(root.glob("sys/class/drm/card*/device/tile*/gt*/freq0/power_profile")):
         text = _read(prof)
         if text and _chosen(text) == "power_saving":
-            path = "/" + str(prof.relative_to(root))
+            path = "/" + prof.relative_to(root).as_posix()
             out.append(Hint("the GPU's power profile is power_saving",
                             "the xe driver then keeps the graphics clock low under load (about 1,150 MHz instead of 1,800 on a Core Ultra 7 155H), "
                             "where the GPU renderer at 3x ran at about 56 frames a second",
