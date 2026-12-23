@@ -23,7 +23,7 @@
   ./restreet lock import FILE    turn mods on and off as FILE says; says which ones are missing or another version
   ./restreet report [FILE]       write a bug report zip locally. Status may hash the extracted executable.
                                  Game files and saves are never included. Nothing is sent.
-  ./restreet test                the tests that need no game
+  ./restreet test [--serial]     the tests that need no game, several files at a time (one after the other with --serial)
 
 --json (doctor, setup, build, mods, mod-add, mod-releases, mod-switch, check-disc, version, play, status, repair, lock, report): one JSON object per line on stdout, for the
 launcher (docs/json-protocol.md).
@@ -851,7 +851,7 @@ def dispatch(cmd, args):
     if cmd == "report" and len(args) <= 1: return report_command(*args)
     if cmd == "sdk": return script("sdk.py")
     if cmd == "remaster": return script("restreet_remaster.py", "--disc", paths.DISC / "layer0", "--data-dir", paths.HOME)
-    if cmd == "test": return subprocess.run([*PY, "-B", "-m", "unittest", "discover", "-s", str(ROOT / "tests"), *args], cwd=ROOT).returncode
+    if cmd == "test": return script("run_tests.py")
     if JSON: raise Failure("usage", f"unknown command or arguments: {' '.join([cmd, *args])}")
     print(__doc__); return 2
 
