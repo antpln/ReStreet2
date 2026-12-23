@@ -108,6 +108,8 @@ test("setup moves the keyboard to each new screen and to Resume", async t => {
   await page.keyboard.press("Enter");
   await page.waitForSelector("#setup-resume");
   await focused(page, "#setup-resume");
+  await page.keyboard.press("Enter");
+  await focused(page, "#setup-title");
 });
 
 test("a failed game update can be left for repair and rollback", async t => {

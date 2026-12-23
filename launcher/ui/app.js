@@ -486,6 +486,7 @@ async function quitJob() {
 }
 
 function resumeJob() {
+  $("setup-title").focus({ preventScroll: true });  // same screen, but this button goes away
   if (job.kind === "build") runBuild(null);
   else startSetup(job.disc);
 }
