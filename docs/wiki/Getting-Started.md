@@ -13,7 +13,7 @@ Download the file for your system from the GitHub releases page.
   2. Open **System Settings > Privacy & Security**, scroll to **Security**, and click **Open Anyway** next to the ReStreet line. Enter your password or use Touch ID.
   3. Double-click ReStreet again and click **Open**. From then on it opens normally.
   
-  Full guide with screenshots: [open-anyway.md](https://github.com/antpln/ReStreet2/blob/main/launcher/docs/open-anyway.md). If Apple's developer tools are missing, the launcher shows an **Install** button; Apple's installer takes 10 to 30 minutes, once.
+  Full guide: [open-anyway.md](https://github.com/antpln/ReStreet2/blob/main/launcher/docs/open-anyway.md). If Apple's developer tools are missing, the launcher shows an **Install** button; Apple's installer takes 10 to 30 minutes, once.
 
   Intel Macs are not supported: the app does not open there, and macOS says it is not supported on this Mac. To check, open the Apple menu > **About This Mac**: a supported Mac lists an Apple **M**-series chip (M1 or newer).
 
@@ -30,7 +30,7 @@ Once installed, **Play** is selected when you open the launcher. Press **A** or 
 1. The launcher checks your computer.
 2. Choose **Browse** or paste the path to your ISO.
 3. Optionally add mods (from a folder, a ZIP or the list) and switch off any you do not want.
-4. Click **Start**. ReStreet checks the ISO, downloads the build tools it needs, builds the game locally and opens it.
+4. Click **Start**. ReStreet checks the ISO, downloads the build tools it needs, builds the game locally and opens it. The first start also makes a save card (about a minute) and prepares game code, which can take 15 minutes more.
 
 During setup, **Pause** saves the finished steps; reopen the launcher and choose **Resume & play**. After setup, use **Play**. Once extraction has finished, the ISO can be moved.
 
@@ -60,6 +60,9 @@ Install what the build needs: clang, cmake, ninja, curl, unzip, SDL2 development
 - Debian / Ubuntu: `clang cmake ninja-build curl unzip libsdl2-dev python3-numpy python3-pil`
 - macOS: `xcode-select --install`, `brew install cmake ninja sdl2 pkg-config python`, then create a virtual environment (`python3 -m venv .venv && . .venv/bin/activate && pip install numpy pillow`) and activate it in each new terminal.
 - Windows: install Python 3.11+ and Git for Windows, then in PowerShell `py -m pip install --user cmake ninja numpy pillow`, `python restreet setup YOUR_GAME.iso`, `python restreet play`. Setup downloads the compiler, SDL2 and wgpu-native and checks each against a pinned SHA-256.
+
+`doctor` and `setup` ask for numpy and Pillow: they make the game's menus at the first start and convert what mods add. Once the menus are made, `./restreet build` and
+`./restreet play` without mods work without them.
 
 A graphics chip with Vulkan (Metal on a Mac) is required. For an integrated GPU, start at 2x resolution with the GPU renderer (**Options > Graphics**). `./restreet check-disc YOUR_GAME.iso` tells you whether an ISO is the supported disc.
 

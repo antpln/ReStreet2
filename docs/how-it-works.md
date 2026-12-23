@@ -2,12 +2,14 @@
 
 ## From disc to program
 
-1. `./restreet setup` checks the disc image (`game/discs.json`), takes its files with `engine/tools/ps2_disc_toolkit` and keeps them in `RESTREET_HOME/disc`.
+1. `./restreet setup` checks the disc image (`game/discs.json`), takes its files with `engine/tools/ps2_disc_toolkit` and keeps them in `disc` in the data folder.
 2. `engine/recomp` (eerecomp) turns the game's program into C++: 896,481 instructions, 9,015 functions, 222 files, with a check after every store that can start
    DMA (`PS2_TRANSLATED_FBRST_RETURN`). `tools/game_edits.py` applies `game/code-edits.json`.
 3. CMake compiles that with `engine/runtime` (kernel, DMA, VIF, vector units, the second processor, GS on the GPU through wgpu) and `engine/host` (window, sound, input).
 4. `./restreet play` makes a menu layer (edited FE.VIV screens, the RE Street 2 title), creates an autosave card on first start, prepares vector unit code once, merges the
    installed mods into a layer of their own, and starts the game. The disc files are never changed.
+
+Only the title picture and converting what mods add need numpy and Pillow; `build` and `play` load without them (`tests/test_imports.py`).
 
 The program is the PAL release; its code addresses are used throughout. Code the analysis cannot see ahead is compiled while playing, which needs clang then too.
 

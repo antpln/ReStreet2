@@ -13,7 +13,7 @@ Commands: `doctor`, `setup ISO`, `build`, `mods`, `mod-add SOURCE`, `mod-release
 ## Events
 
 ```json
-{"event": "stage", "name": "translate", "index": 4, "count": 5}
+{"event": "stage", "name": "translate", "label": "Translating the game", "index": 5, "count": 6}
 {"event": "progress", "done": 120, "total": 400}
 {"event": "log", "level": "info", "text": "..."}
 {"event": "error", "code": "wrong_disc", "text": "..."}
@@ -38,14 +38,15 @@ Error codes: `missing_requirements`, `no_file` (the ISO is not there), `wrong_di
 ## Results
 
 `doctor`: `ok` false also sends `missing_requirements`. `fix` is `"xcode-select"` (the Command Line Tools: the compiler on macOS),
-`"bundled"` (on macOS, something the launcher ships) or null. `hints` (speed settings, Linux only for now) has `what`, `why`, `fix` (a command, in words).
+`"bundled"` (something the launcher ships), `"download"` (setup downloads it; `ok` is true, it stops nothing) or null. `hints` (speed settings, Linux only for now) has `what`, `why`, `fix` (a command, in words).
 
 ```json
 {"event": "result", "ok": false, "items": [{"id": "python", "ok": true, "label": "Python 3.11 or newer", "fix": "bundled"},
   {"id": "compiler", "ok": false, "label": "clang++: compiler (also used while playing)", "fix": "xcode-select"}, ...], "hints": []}
 ```
 
-Item ids: `python`, `compiler`, `cmake`, `ninja`, `curl`, `unzip`, `numpy`, `pillow`, `sdl2`, `platform`.
+Item ids: `python`, `compiler`, `cmake`, `ninja`, `curl`, `unzip`, `numpy`, `pillow`, `sdl2`, `platform`. Where setup downloads the compiler
+(Windows, and Linux with `RESTREET_TOOLCHAIN=own` or without clang++ or SDL2) there is `wgpu` instead of `curl`, `unzip` and `platform`.
 
 `version`: `commit` is null outside a Git checkout; `version` is `git describe --tags --always --dirty`, else the `VERSION` file, else `"dev"`.
 `components` and `formats` are those of `versions.json` (docs/versioning.md); `protocol` is the version of this protocol (the
@@ -173,8 +174,8 @@ tools/data_layout.py's persistent list: card, saves, settings, mods, disc), then
 The result has `removed` (paths), `operations` and `playable` as `status` gives them afterwards. Quick saves and reports the engine keeps
 beside the program stay; a program folder without CMakeCache.txt, or not below build/, is refused (`failed`) before anything is removed.
 
-`lock export [FILE]`: the lockfile, also kept as DATA/restreet.lock.json after each build, `mod-add` and
-`mod-switch`: `runtime` (`version`, `commit`, `engine`, `sdk`) and `mods` by folder (`version`, `source`: `owner/repo`, a Git address or
+`lock export [FILE]`: the lockfile, also kept as DATA/restreet.lock.json after each build, `mod-add`, `mod-releases install`,
+`mod-switch`, `mod-remove` and `lock import`: `runtime` (`version`, `commit`, `engine`, `sdk`) and `mods` by folder (`version`, `source`: `owner/repo`, a Git address or
 `local`; `sha256` of the folder's files; `enabled`). Managed packs also record `tag` and `archive_sha256`. The result is `{"lock": {...}, "file": FILE or null}`.
 
 `lock import FILE`: turns mods on and off as FILE says (mods it does not name are turned off). Nothing is downloaded yet: `missing`
@@ -188,13 +189,13 @@ whether FILE was made with this runtime version. A file that is not a lockfile: 
 
 ## The data folder
 
-`RESTREET_DATA` (else `RESTREET_HOME`, else `~/Library/Application Support/ReStreet` on macOS, `~/.local/share/restreet` elsewhere)
+`RESTREET_DATA` (else `RESTREET_HOME`, else `~/Library/Application Support/ReStreet` on macOS, `%LOCALAPPDATA%\ReStreetData` on Windows, `~/.local/share/restreet` elsewhere)
 holds the disc, card, mods, logs. On macOS `~/.local/share/restreet` is moved to the new place once, when the new one does not exist.
 With `RESTREET_DATA` set nothing is written in the source folder (it may be inside a read-only app): the build goes to DATA/build
 (`RESTREET_BUILD` overrides it), wgpu-native to DATA/third_party/wgpu-native (`RESTREET_WGPU`; `fetch_wgpu.sh` takes `WGPU_DIR`,
 the CMake build `PS2_WGPU_DIR`), a wgpu-native zip saved by hand is looked for in DATA/downloads, and Python writes no `__pycache__`.
 
-What is the player's and what can be made again is one list in tools/data_layout.py: card, card backups, quick saves (`states/`),
+What is the player's and what can be made again is one list in tools/data_layout.py: card and `card.restreet`, card backups, quick saves (`states/`),
 problem reports, keys, controllers, graphics settings, mods, logs, the disc, install.json, restreet.lock.json and mod-ids.json are
 persistent; build/, layers/, cache/, live/, online/, third_party/ and downloads/ are regenerable. Repair and updates only remove the second kind.
 
