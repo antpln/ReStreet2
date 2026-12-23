@@ -340,7 +340,7 @@ private:
     }
 
     Bytes broken_copy(Bytes b, bool to_host, unsigned kind) {
-        const std::uint32_t far = 1000000 + static_cast<std::uint32_t>(rng_() % 0xFFF00000u);
+        const std::uint32_t ahead = 1000000 + static_cast<std::uint32_t>(rng_() % 0xFFF00000u);
         b[10] = 1;  // each also says goodbye: the match goes on only if nothing of the packet is used
         switch (kind) {
         case 0: b.resize(rng_() % b.size()); break;                                          // cut short, down to nothing
@@ -350,8 +350,8 @@ private:
         case 4: b[8 + rng_() % 2] ^= static_cast<std::uint8_t>(1 + rng_() % 255); break;     // another type or sender
         case 5: b.push_back(static_cast<std::uint8_t>(rng_())); break;                       // more than it says
         case 6: b[30] = static_cast<std::uint8_t>(b[30] + 1 + rng_() % 200); break;          // more frames than it holds
-        case 7: put32(b, 22, far); break;                                                    // confirms frames nobody made
-        case 8: put32(b, 26, rng_() % 2 ? far : 0xFFFFFFFFu); if (!b[30]) b[30] = 1, b.insert(b.end(), to_host ? 1 : 4, 0); break;  // far frames
+        case 7: put32(b, 22, ahead); break;                                                    // confirms frames nobody made
+        case 8: put32(b, 26, rng_() % 2 ? ahead : 0xFFFFFFFFu); if (!b[30]) b[30] = 1, b.insert(b.end(), to_host ? 1 : 4, 0); break;  // far frames
         case 9:
             if (to_host) b[31] = static_cast<std::uint8_t>(rng_() % 2 ? 0 : 200);            // another number of players
             else {                                                                           // an impossible delay
@@ -360,11 +360,11 @@ private:
             }
             break;
         default:
-            if (to_host) put32(b, 32, far / 60 * 60);                                        // a digest of a frame to come
+            if (to_host) put32(b, 32, ahead / 60 * 60);                                        // a digest of a frame to come
             else {                                                                           // a delay change to come
                 ++b[35];
                 b.insert(b.begin() + 36, 5, 9);
-                put32(b, 36, far);
+                put32(b, 36, ahead);
             }
         }
         return b;
