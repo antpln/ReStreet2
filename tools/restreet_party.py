@@ -41,6 +41,7 @@ MAX_WAITING = 16           # connections that have not said hello yet
 MEMBER_MESSAGE = 64 << 10  # bytes; what a member sends is short
 MAX_CARD = 72 << 20        # bytes; the largest PS2 card images are 64 MB and their error correction
 SLOWEST = 16 << 10         # bytes a second: a slower connection cannot get the card
+SEND_BUFFER = 256 << 10    # bytes the system may hold for a member: Windows takes a whole card, and one that does not read goes unnoticed
 FLOOD = (300, 10.0)        # messages in seconds; a member sends one every two seconds and one for each change of players
 
 
@@ -101,6 +102,7 @@ class Member:
         self.out: queue.SimpleQueue = queue.SimpleQueue()
         self.out_sock = line.sock.dup()  # its own timeout, apart from the reader's
         self.out_sock.settimeout(patience)
+        self.out_sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SEND_BUFFER)
         self.writer = threading.Thread(target=self._write, daemon=True)
         self.writer.start()
 

@@ -193,8 +193,12 @@ class Lobby(LobbyCase):
 class HostilePeers(LobbyCase):
     """The port is open to the internet: whatever one connection sends or leaves out, the host and the others go on."""
 
-    def raw(self, *messages, hello=True):
-        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+    def raw(self, *messages, hello=True, receive_buffer=0):
+        s = socket.socket()
+        s.settimeout(5)
+        if receive_buffer:  # before connecting: the system then does not make it larger by itself
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, receive_buffer)
+        s.connect(("127.0.0.1", self.port))
         self.addCleanup(s.close)
         if hello:
             s.sendall(json.dumps(dict(protocol=ro.PROTOCOL, game="g", engine="e", players=1)).encode() + b"\n")
@@ -359,11 +363,10 @@ class HostilePeers(LobbyCase):
 
     def test_member_that_stops_reading_does_not_hold_the_others(self):
         with tempfile.TemporaryDirectory() as td:
-            import os
             card = Path(td, "card.ps2"); card.write_bytes(os.urandom(8 << 20))  # does not compress: more than the socket buffers
             h = self.hosted(card=card)
             h.party.silent_after = 3.0
-            self.raw()  # never reads
+            self.raw(receive_buffer=64 << 10)  # never reads
             self.assertTrue(wait(lambda: len(h.members()) == 2))
             a = self.joined()
             self.assertTrue(wait(lambda: len(h.members()) == 3))
