@@ -82,6 +82,21 @@ class SaveExtension(unittest.TestCase):
         self.assertFalse(se.drop_mod(self.path, "pack.a"))
         self.assertFalse(se.drop_mod(Path(self.dir.name) / "none.restreet", "pack.a"))
 
+    def test_mods_with_alike_names_stay_apart(self):
+        import data_layout
+        names = ["Street Team", "Street_Team", "Street  Team", "Street%20Team", "Équipe"]
+        self.assertEqual(len({se.mod_name(n) for n in names}), len(names))
+        self.assertFalse([n for n in names if len(se.mod_name(n).split()) != 1])
+        self.assertEqual(se.mod_name("pack.a"), "pack.a")
+        keys = Path(self.dir.name) / "keys.txt"
+        data_layout.save_keys(keys, {n: {"player:A B": 616 + i} for i, n in enumerate(names)}, {n: "1" for n in names})
+        lines = keys.read_text(encoding="utf-8").splitlines()
+        self.assertIn("player 616 Street%20Team player:A B", lines)
+        self.assertIn("player 617 Street_Team player:A B", lines)
+        se.write(self.path, [se.mod_chunk(se.mod_name(n), "1", []) for n in names])
+        self.assertTrue(se.drop_mod(self.path, "Street Team"))
+        self.assertEqual([se.parse_mod(c)[0] for c in se.read(self.path)], [se.mod_name(n) for n in names[1:]])
+
     def test_damaged_file_is_left_alone(self):
         se.write(self.path, sample_chunks())
         data = self.path.read_bytes()

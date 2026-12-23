@@ -21,6 +21,7 @@
 #include "ps2/memory.hpp"
 #include "ps2/os.hpp"
 #include "ps2/pace.hpp"
+#include "ps2/save_extension.hpp"
 #include "ps2/state.hpp"
 #include "ps2/state_request.hpp"
 #include "ps2/system.hpp"
@@ -638,7 +639,12 @@ std::string state_identity_refusal(const StateIdentity &saved, const StateIdenti
     const auto add = [&why](const std::string &text) { why += (why.empty() ? "" : "; ") + text; };
     if (!saved.game.empty() && !running.game.empty() && saved.game != running.game)
         add("this quick save was made with game integration " + saved.game + ", this is " + running.game);
-    if (!saved.mods.empty() && !running.mods.empty() && saved.mods != running.mods)
+    // "SET+IDS": the set of mods, and the ids their players, teams and stadiums have (tools/snapshot_identity.py)
+    const std::size_t a = saved.mods.find('+'), b = running.mods.find('+');
+    if (!saved.mods.empty() && !running.mods.empty() && saved.mods.substr(0, a) == running.mods.substr(0, b)) {
+        if (a != std::string::npos && b != std::string::npos && saved.mods != running.mods)
+            add("this quick save was made when the mods' players, teams or stadiums had other ids");
+    } else if (!saved.mods.empty() && !running.mods.empty())
         add("this quick save was made with other mods: " + mods_text(saved) + " (now: " + mods_text(running) + ")");
     return why;
 }

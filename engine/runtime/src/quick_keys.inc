@@ -540,6 +540,7 @@ void prune() {
     for (std::size_t i = 0; i + kKeepQuick < all.size(); ++i) {
         fs::remove(all[i], error);
         fs::remove(with_suffix(all[i], ".ps2"), error);
+        fs::remove(with_suffix(all[i], ".restreet"), error);
         fs::remove(with_suffix(all[i], ".inputs"), error);
         fs::remove(with_suffix(all[i], ".prev.inputs"), error);
         fs::remove(with_suffix(all[i], ".inputs.ps2"), error);
@@ -570,18 +571,23 @@ bool looks_like_state(const std::vector<std::uint8_t> &data) {
     return version >= 4 && version <= kStateVersion && std::memcmp(data.data() + data.size() - 8, kEnd, 8) == 0;
 }
 
-// A state does not hold the memory card, so a quick save has a copy of the card beside it (<state>.ps2). Loading a state never
+// A state does not hold the memory card, so a quick save has a copy of the card and its save extension beside it (<state>.ps2, <state>.restreet). Loading a state never
 // changes the card: a player who goes back to an older state must keep the saves made since. This says so in the log when the
 // card in use differs from the copy, and returns a short text for the window (empty when they are the same or there is no copy).
 std::string card_note(const fs::path &state_file) {
     if (g_options.memcard_path.empty()) return {};
     const fs::path copy = with_suffix(state_file, ".ps2");
-    std::vector<std::uint8_t> saved, current;
-    if (!read_whole(copy, saved) || !memory_card_image(current, true)) return {};
-    if (saved == current) return {};
+    const fs::path extension = with_suffix(state_file, ".restreet");  // not there in quick saves from before it, or without one
+    std::vector<std::uint8_t> saved, current, saved_extension, current_extension;
+    if (!read_whole(copy, saved) || !memory_card_image(current, true, &current_extension)) return {};
+    const bool has_extension = read_whole(extension, saved_extension);
+    if (saved == current && (!has_extension || saved_extension == current_extension)) return {};
     std::fprintf(stderr, "[state] note: the memory card is not the one that was in use when %s was saved.\n", os::utf8(state_file.filename()).c_str());
     std::fprintf(stderr, "[state]       The card was not changed, so saves made since then stay on it. To go back to the card of that\n");
     std::fprintf(stderr, "[state]       moment, close the game and copy %s over %s.\n", os::utf8(copy).c_str(), g_options.memcard_path.c_str());
+    if (has_extension)
+        std::fprintf(stderr, "[state]       Copy %s over %s too: it holds the stats of the players the card has no room for.\n", os::utf8(extension).c_str(),
+                     saveext::path_for(g_options.memcard_path).c_str());
     return "memory card left as it is";
 }
 
@@ -607,17 +613,19 @@ void save() {
     }
     g_tries[0] = 0;
     const std::string name = unique_name(dir, "quick_" + stamp() + "_" + frame_text());
-    std::vector<std::uint8_t> card;
-    const bool has_card = memory_card_image(card, true);
+    std::vector<std::uint8_t> card, extension;
+    const bool has_card = memory_card_image(card, true, &extension);
     const fs::path file = dir / (name + ".state");
     record_for_state(file, CardAt::state);  // the pad recording of the time after this save; its card is the copy beside the save
-    worker().post([file, bytes = std::move(w.out), card = std::move(card), has_card]() {
+    worker().post([file, bytes = std::move(w.out), card = std::move(card), extension = std::move(extension), has_card]() {
         std::string why;
         if (!write_whole(file, bytes.data(), bytes.size(), why)) {
             notice(4, "Could not save (F5): " + why);
             return;
         }
         if (has_card && !write_whole(with_suffix(file, ".ps2"), card.data(), card.size(), why)) std::fprintf(stderr, "[keys] the card copy was not written: %s\n", why.c_str());
+        if (!extension.empty() && !write_whole(with_suffix(file, ".restreet"), extension.data(), extension.size(), why))
+            std::fprintf(stderr, "[keys] the copy of the save extension was not written: %s\n", why.c_str());
         prune();
         std::fprintf(stderr, "[state] quick save %s (%s)\n", os::utf8(file).c_str(), megabytes(bytes.size()).c_str());
         notice(1, "Saved (F5)");
