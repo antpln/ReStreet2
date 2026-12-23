@@ -38,7 +38,65 @@ def read_scene(path: Path):
     return [(image, parts) for image, parts in read_groups(path).get(None, {}).values()]
 
 
-def read_groups(path: Path) -> dict:
+def wall_surface(name):
+    match = re.fullmatch(r"wall:([0-9]{1,2})(?:[.:].+)?", name)
+    if not match or int(match[1]) > 32:
+        raise ValueError(f"{name}: use wall:0 through wall:32 for collision meshes")
+    return int(match[1])
+
+
+def validate_walls(walls):
+    count = sum(len(points) for _, points in walls)
+    if not 1 <= count <= 156:
+        raise ValueError("use 1 to 156 wall triangles (the largest original venue is Roma)")
+    for surface, points in walls:
+        a, b, c = points.transpose(1, 0, 2)
+        if not np.isfinite(points).all() or np.any(np.linalg.norm(np.cross(b - a, c - a), axis=1) < 1e-6):
+            raise ValueError(f"wall:{surface}: invalid or degenerate collision triangle")
+    return count
+
+
+def wall_data(walls):
+    """Write wall.dat from indexed GLB triangles already transformed to game inches."""
+    lines = [str(validate_walls(walls))]
+    for surface, points in walls:
+        # Undo the winding reversal caused by the GLB-to-game reflection.
+        for x, y, z in points[:, [0, 2, 1]].reshape(-1, 3):
+            lines.append(f"{x:.6f},{y:.6f},{z:.6f},{surface}")
+    return ("\r\n".join(lines) + "\r\n").encode("ascii")
+
+
+def court_size(wall_dat):
+    """Half the court's length and width in inches, from a base venue's own wall.dat: where its side walls end. The game keeps this
+    size apart from the walls and, while the ball is inside it, does not look at them (0x15c3d8)."""
+    rows = [line.replace(b",", b" ").split() for line in wall_dat.splitlines()[1:] if line.strip()]
+    x, z = np.abs(np.array([[float(row[0]), float(row[2])] for row in rows])).T
+    width = z.max()
+    return x[z > width * 0.95].max(), width
+
+
+def walls_inside(walls, court, margin=4.0):
+    """How many triangles reach into the court seen from above, by more than `margin` inches (about the ball's radius)."""
+    count = 0
+    for _, points in walls:
+        for triangle in points:
+            shape = [np.asarray(p)[[0, 2]] for p in triangle]
+            for axis, limit in enumerate(court):
+                for sign in (1, -1):  # cut away what lies beyond this side of the court
+                    room = [limit - margin - sign * p[axis] for p in shape]
+                    cut = []
+                    for i, p in enumerate(shape):
+                        if room[i] > 0:
+                            cut.append(p)
+                        j = (i + 1) % len(shape)
+                        if room[i] * room[j] < 0:
+                            cut.append(p + (shape[j] - p) * room[i] / (room[i] - room[j]))
+                    shape = cut
+            count += bool(shape)
+    return count
+
+
+def read_groups(path: Path, *, walls=None) -> dict:
     """{mover name or None: {texture key: (image, parts)}} in game units. A node named `mover:NAME` and everything below it
     belong to mover NAME; the rest is the still scene."""
     from PIL import Image
@@ -96,10 +154,25 @@ def read_groups(path: Path) -> dict:
         nodes += [(c, world, mover) for c in node.get("children", [])]
         for p in g["meshes"][node["mesh"]]["primitives"] if "mesh" in node else []:
             at = p["attributes"]
-            if p.get("mode", 4) != 4 or not {"POSITION", "TEXCOORD_0"} <= set(at) or "indices" not in p:
-                raise ValueError(f"{path.name}: {node.get('name')} needs indexed triangles with UVs")
+            if p.get("mode", 4) != 4:
+                raise ValueError(f"{path.name}: export triangles")
             pos = array(at["POSITION"]).astype(float) @ world[:3, :3].T + world[:3, 3]
             pos = pos * (-INCHES, INCHES, INCHES)
+            if node.get("name", "").startswith("wall:"):
+                if mover is not None:
+                    raise ValueError("collision walls cannot move")
+                surface = wall_surface(node["name"])
+                idx = array(p["indices"]) if "indices" in p else np.arange(len(pos))
+                if idx.dtype.kind not in "iu" or not idx.size or idx.min() < 0 or idx.max() >= len(pos):
+                    raise ValueError("invalid wall indices")
+                if walls is not None:
+                    triangles = pos[idx.reshape(-1, 3)]
+                    if np.linalg.det(world[:3, :3]) < 0:
+                        triangles = triangles[:, [0, 2, 1]]
+                    walls.append((surface, triangles))
+                continue
+            if "TEXCOORD_0" not in at or "indices" not in p:
+                raise ValueError(f"{path.name}: {node.get('name')} needs indexed triangles with UVs")
             colours = np.full((len(pos), 4), 128.0)
             if "COLOR_0" in at:
                 c = array(at["COLOR_0"]).astype(float) / {"u1": 255, "u2": 65535}.get(array(at["COLOR_0"]).dtype.str[1:], 1)
@@ -443,7 +516,12 @@ def package(archive: bytes, glb: Path, extra: dict[str, bytes], movers: dict | N
     are modelled where the mover is at its first point; each takes one of the frame's moving zones, in the order given."""
     import disc_layer
     files = {n: archive[o:o + s] for n, o, s in disc_layer.big_index(archive)}
-    groups = read_groups(glb)
+    walls = []
+    groups = read_groups(glb, walls=walls)
+    if walls:
+        if "wall.dat" in extra:
+            raise ValueError("choose either wall: meshes or files.wall.dat")
+        files["wall.dat"] = wall_data(walls)
     if movers is not None and not isinstance(movers, dict):
         raise ValueError("movers must be an object")
     movers = movers or {}
@@ -528,7 +606,8 @@ def budget(archive, scene, path):
     """Report empirical load budgets. A larger archive is a risk, not a proven hard limit."""
     import disc_layer
     import ssh_decode
-    groups = read_groups(path)
+    walls = []
+    groups = read_groups(path, walls=walls)
     triangles = sum(len(t) for g in groups.values() for _, parts in g.values() for *_, t in parts)
     base_size = sum(n for _, _, n in disc_layer.big_index(archive))
     at, size = next((o, n) for name, o, n in disc_layer.big_index(scene) if name == "pitch.ssh")
@@ -538,7 +617,15 @@ def budget(archive, scene, path):
         warnings.append(f"archive {len(scene)} bytes exceeds the base payload {base_size}, reduce geometry or textures")
     if size > 1_712_480 * 1.1:
         warnings.append(f"pitch.ssh {size} bytes exceeds 110% of the largest original texture set")
+    base = next((archive[o:o + n] for name, o, n in disc_layer.big_index(archive) if name == "wall.dat"), None)
+    if walls and base:
+        court = court_size(base)
+        inside = walls_inside(walls, court)
+        if inside:
+            length, width = (v / INCHES for v in court)
+            warnings.append(f"{inside} wall triangles are inside the base stadium's court ({length:.2f} m by {width:.2f} m from the centre): "
+                            "the ball goes through walls there")
     if triangles > 20_000:
         warnings.append(f"{triangles} triangles exceeds the approximate 10,000 quad guideline")
     return dict(archive_bytes=len(scene), base_bytes=base_size, texture_bytes=size, pictures=len(pictures),
-                triangles=triangles, movers=sorted(set(groups) - {None}), warnings=warnings)
+                triangles=triangles, wall_triangles=sum(len(points) for _, points in walls), movers=sorted(set(groups) - {None}), warnings=warnings)

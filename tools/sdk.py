@@ -6,13 +6,13 @@
   ./restreet sdk check [MOD] [--json] [--target ID] [--installed]   validate packs and report compiled asset budgets; --installed: with the mods that are on
   ./restreet sdk import player IN OUT   fit a skinned glTF/GLB to the game (--config JSON, --atlas PNG, --bones)
   ./restreet sdk import stadium IN OUT  convert a scene (--center X Y Z, --scale, --rotate-y, --mirror-x)
-  ./restreet sdk preview IN --out PNG   offline stadium camera (--eye X Y Z, --target X Y Z, --fov)
+  ./restreet sdk preview IN --out PNG   offline stadium camera (--camera NAME or --eye X Y Z, --target X Y Z, --fov)
   ./restreet sdk tidy-textures MOD      list obsolete HD outputs (--apply moves them into a backup)
   ./restreet sdk version                SDK and pack compatibility version (docs/sdk-tools.md)
   ./restreet sdk versions [--remote]    list local or published runtime and SDK pairs
   ./restreet sdk compatibility MOD [--target ID] [--json]   check declared requirements without a disc
   ./restreet sdk shot MOD --out DIR     plays a match without a window and writes pictures of it (--team NAME, --stadium NAME, --frames N)
-  ./restreet sdk list players|teams|stadiums|tables|files|textures [WORD]
+  ./restreet sdk list players|teams|stadiums|cameras|tables|files|textures [WORD]
   ./restreet sdk show TABLE [ID]        rows of a game table as JSON
   ./restreet sdk find TEXT              where a name or number is in the tables
   ./restreet sdk picture MOD KEY        puts a picture of the game (KEY from `list textures`) into the mod, to repaint
@@ -161,6 +161,14 @@ def new(kind, name, into):
 
 def list_(what, word):
     word = (word or "").lower()
+    if what == "cameras":
+        import disc_layer, mod_camera
+        big = disc_layer.Layer(play_layer()).read(mod_camera.ARCHIVE)
+        for profile in mod_camera.describe(big):
+            line = json.dumps(profile)
+            if word in line.lower():
+                print(line)
+        return
     if what == "textures":
         tsv = paths.HOME / "texture-catalog" / "catalog.tsv"
         if not tsv.is_file():
@@ -315,7 +323,10 @@ def author(a):
         import sdk_stadium
         if a.cmd == "preview":
             scene = sdk_stadium.load(a.input)
-            sdk_stadium.preview(scene, a.eye, a.target, fov=a.fov).save(a.out)
+            if a.camera is not None and any(x is not None for x in (a.eye, a.target, a.fov)):
+                raise ValueError("use --camera alone or specify --eye, --target and --fov")
+            sdk_stadium.preview(scene, a.eye or (10, 6, 8), a.target or (0, 1, 0),
+                                fov=60 if a.fov is None else a.fov, camera=a.camera).save(a.out)
         else:
             scene = sdk_stadium.load(a.input, scale=a.scale, rotate_y=a.rotate_y, center=a.center,
                                      mirror_x=a.mirror_x, max_side=a.max_side, drop=a.drop)
@@ -361,8 +372,9 @@ def route(added, team, scenario, *, venue_steps=None):
         presses += [f"{f + i * 400}:cross:12" for i in range(4)]
         menu = [f - 80, f + 600, f + 1000]
         f += 1600
-        for _ in range(venue_steps):
-            presses.append(f"{f}:right:12")
+        direction = "left" if venue_steps < 0 else "right"
+        for _ in range(abs(venue_steps)):
+            presses.append(f"{f}:{direction}:12")
             f += 80
         f += 180
         presses += [f"{f}:cross:12", f"{f + 400}:cross:12", f"{f + 800}:cross:12"]
@@ -386,11 +398,12 @@ def evidence(log, end, stadium=None, sector=None, picker=False):
 
 
 def venue_steps(db, venue_id, name):
-    """Count all visible slots. Friendly stops on locked venues too."""
+    """Friendly puts unlocked venues first. The SDK seeds venue ID 0 (Amsterdam)."""
     rows = sorted((r for r in db.table("xdbvenues").rows if r[15]), key=lambda r: r[18])
-    for step, row in enumerate(rows):
-        if row[1] == venue_id and not db.get("xdbvenues", row, "price"):
-            return step
+    unlocked = [r[1] for r in rows if not db.get("xdbvenues", r, "price")]
+    if venue_id in unlocked:
+        start = unlocked.index(0) if 0 in unlocked else 0
+        return unlocked.index(venue_id) - start
     raise ValueError(f"{name} is locked on a fresh card. Omit --picker to force its archive.")
 
 
@@ -482,9 +495,23 @@ def shot(mods, out, team, stadium, frames, every, keep, renderer="classic", extr
 
 
 def schema():
+    import mod_camera, mod_content
+    profile = {"type": "object", "minProperties": 1, "additionalProperties": False,
+               "not": {"required": ["distance", "distance_scale"]},
+               "properties": {key: {"type": "number", "minimum": low, "maximum": high}
+                              for key, (low, high) in mod_content.TRACKING_LIMITS.items()}}
+    profiles = [*mod_camera.PROFILES, *(name for group in mod_camera.PROFILES.values() for name in group)]
     text = {"type": "string", "minLength": 1, "maxLength": 20}; free = {"type": "object", "additionalProperties": {"type": ["integer", "string", "number"]}}
     who = {"type": ["string", "integer"], "description": "last name, FIRST LAST, or id; a player of a mod by its key"}
     stat = {"type": "integer", "minimum": 0, "maximum": 99}
+    position = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+    fov = {"type": "number", "minimum": 1, "maximum": 178}
+    camera = {"oneOf": [
+        {"type": "string", "minLength": 1, "description": "Perspective camera node in the stadium GLB"},
+        *[{"type": "object", "required": list(fields), "additionalProperties": False,
+           "properties": {**{field: position for field in fields}, "fov": fov,
+                          "roll": {"type": "number", "minimum": -180, "maximum": 180}}}
+          for fields in (("eye", "target"), ("offset",))]]}
     print(json.dumps({"$schema": "https://json-schema.org/draft/2020-12/schema", "title": "ReStreet 2 content.json", "type": "object", "additionalProperties": False, "properties": {
         "players": {"type": "object", "additionalProperties": {"type": "object", "required": ["like"], "not": {"required": ["model", "shirt"]}, "additionalProperties": False, "properties": {
             "like": who, "last_name": text, "first_name": text, "number": {"type": "integer", "minimum": 1, "maximum": 99}, "height": {"type": "integer", "minimum": 30, "maximum": 120},
@@ -494,9 +521,18 @@ def schema():
         "teams": {"type": "object", "additionalProperties": {"type": "object", "required": ["like", "players"], "additionalProperties": False, "properties": {
             "like": who, "name": text, "rating": {**stat, "minimum": 1}, "bench": {"type": "array", "items": who}, "players": {"type": "array", "minItems": 5, "maxItems": 5, "items": who, "description": "the fourth keeps goal"},
             "flag": {"type": "string"}, "columns": free}}},
-        "stadiums": {"type": "object", "additionalProperties": {"type": "object", "required": ["model"], "oneOf": [{"required": ["like"]}, {"required": ["replaces"]}], "additionalProperties": False, "properties": {
+        "venue_cameras": {"type": "object", "additionalProperties": {"oneOf": camera["oneOf"][1:]}},
+        "cameras": {"type": "object", "additionalProperties": False, "properties": {
+            view: {"type": "object", "minProperties": 1, "additionalProperties": False,
+                   "properties": {"distance_scale": {"type": "number", "minimum": 0.5, "maximum": 2},
+                                  "pitch": {"type": "number", "minimum": 0, "maximum": 89}, "fov": fov}}
+            for view in ("side", "end")}},
+        "stadiums": {"type": "object", "additionalProperties": {"type": "object", "required": ["model"], "not": {"required": ["camera", "cameras"]}, "oneOf": [{"required": ["like"]}, {"required": ["replaces"]}], "additionalProperties": False, "properties": {
             "like": {"type": "string"}, "replaces": {"type": "string"}, "name": {"type": "string", "minLength": 1, "maxLength": 24}, "country": {"type": "string", "minLength": 1, "maxLength": 24},
             "model": {"type": "string"}, "files": {"type": "object", "additionalProperties": {"type": "string"}}, "columns": free,
+            "camera": camera,
+            "cameras": {"type": "object", "minProperties": 1, "additionalProperties": False,
+                        "properties": {key: profile for key in profiles}},
             "preview": {"type": "string", "description": "landscape picture for the venue picker (approximately 16:9)"},
             "movers": {"type": "object", "description": "scene parts that travel: GLB nodes named mover:NAME, modelled at the first point; at most the frame's moving zones (Westway 3)",
                        "additionalProperties": {"type": "object", "required": ["path", "speed"], "additionalProperties": False, "properties": {
@@ -548,16 +584,17 @@ def main(argv=None):
     p = sub.add_parser("preview")
     p.add_argument("input", type=Path, help="stadium GLB or glTF")
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--eye", type=float, nargs=3, default=(10, 6, 8))
-    p.add_argument("--target", type=float, nargs=3, default=(0, 1, 0))
-    p.add_argument("--fov", type=float, default=60, help="vertical field of view, degrees")
+    p.add_argument("--camera", help="use a named camera node from the scene")
+    p.add_argument("--eye", type=float, nargs=3)
+    p.add_argument("--target", type=float, nargs=3)
+    p.add_argument("--fov", type=float, help="vertical field of view, degrees")
     p = sub.add_parser("shot"); p.add_argument("mods", nargs="*"); p.add_argument("--out", required=True); p.add_argument("--team"); p.add_argument("--stadium")
     p.add_argument("--frames", type=int, default=600); p.add_argument("--every", type=int, default=100); p.add_argument("--keep-layer", action="store_true")
     p.add_argument("--scenario", type=Path, help="replay a shot scenario.json instead of the default menu script")
     p.add_argument("--picker", action="store_true", help="select --stadium through Friendly and verify its id")
     p.add_argument("--renderer", choices=("classic", "gpu"), default="classic")
     p.add_argument("--env", action="append", default=[], metavar="NAME=VALUE", help="an engine switch for this run (repeatable)")
-    p = sub.add_parser("list"); p.add_argument("what", choices=("players", "teams", "stadiums", "tables", "files", "textures")); p.add_argument("word", nargs="?")
+    p = sub.add_parser("list"); p.add_argument("what", choices=("players", "teams", "stadiums", "cameras", "tables", "files", "textures")); p.add_argument("word", nargs="?")
     p = sub.add_parser("show"); p.add_argument("table"); p.add_argument("id", nargs="?")
     p = sub.add_parser("find"); p.add_argument("text")
     p = sub.add_parser("get"); p.add_argument("file"); p.add_argument("out")

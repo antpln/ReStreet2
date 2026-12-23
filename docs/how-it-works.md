@@ -86,6 +86,50 @@ MTAPMAN drives a multitap in port 2: device 0x21 on SIO2 ports 2 and 3, `12` ask
 - Minecraft stadium: 10,097 quads, 52 textures.
 
 
+### Collision and camera data
+
+Counting the lines of `wall.dat` in the ten PAL venue archives gives one triangle count followed by three
+`x,y,z,surface` rows per face. The largest is Roma with 156 faces. Westway's long wall at positive z faces
+towards negative z. The GLB conversion reflects x, so the wall writer reverses winding to keep the normal.
+
+The court's half length and half width are separate numbers in the court object (+0x14, +0x18: 662.6 and 368.11 inches on Westway).
+The ball's path is worked out ahead a step at a time (loop at 0x199368) and 0x15c3d8 says whether a step is inside the court. If it is,
+the walls are not looked at. Seen on 2026-12-23 by logging every write to the ball's position (`PS2_WATCH`) on a Westway-based stadium:
+with side walls at 5 m a loose ball kept its speed through them and rolled to 25 m, at the original 9.35 m it turned at 9.24 m, and at
+10.5 m it turned at 10.39 m, each time the wall less the ball's radius.
+
+Match camera data lives outside the stadium. Decode the RefPack members `initstay.big` in `DATA/INITSTAZ.BIG`
+and then `cameras.viv`. Each of the 11 PAL `*Ct.bin` tracks has two side profiles
+(`SideCameraGame`, `LargeSideCameraGame`) and three end profiles
+(`EndCameraGame`, `LargeEndCameraGame`, `CloseEndCameraGame`). The game computes name IDs
+at 0x246658 and 0x42c668. Start with 5381 and for each uppercase ASCII letter multiply by 33
+and add the byte, keeping the low 32 bits.
+
+`tools/mod_camera.py` reads these little-endian fields. Offsets are in bytes.
+
+- A profile starts with 768 and its name ID. The `SideCamera` or `EndCamera` label is at +104.
+- Relative to the label, +116 and +120 hold horizontal FOV in radians. The SDK converts vertical degrees using 4:3.
+  The event count is at +156. From +164 each event has an ID, a count and that many 16-byte updates
+  (property ID, index, component, value).
+- Relative to the end of the events, +8 holds 513 and +12 gives the number of tracking subjects.
+  Initial settings start at +68 plus 20 bytes per subject. Signed distance in inches comes first,
+  then current and desired pitch in radians. Heading is 16 bytes into the settings.
+  The converter updates the starting values and scalar event assignments for `BaseDistance`,
+  `PitchCurrent` and `PitchDesired`. It keeps all other properties and special profiles intact.
+
+For per-pitch overrides, `venue_pick` saves the selected ID at 0x8f004 before substituting the base venue.
+0x8f300 holds the camera count and 0x8f304 the optional forced venue for SDK shots. Up to 48 rows at
+0x8f310 contain the ID, mode and 15 floats (68 bytes per row). Modes 1 and 2 use the first eight floats
+for eye or offset, target, FOV and roll. Mode 3 stores distance, pitch and FOV for each profile in
+`mod_camera.PROFILES` order. Positive distance means inches, negative means a multiplier, zero inherits.
+Pitch −1 and FOV zero inherit. At 0x24ec18 the loader has populated each profile and resolved its event
+properties into destination pointers. The hook changes the initial values and matching event values in this
+instance. It scales signed distances relative to the loaded profile, leaving the shared archive unchanged.
+
+The render hooks check the sequence ID and active profile at +0x288. For a matching gameplay profile
+they change the temporary look-at vectors at 0x251620, roll at 0x251740 and 0x25288c, and FOV at
+0x252594. The tracking state keeps updating underneath the override.
+
 ## Checking custom squads and venues in game
 
 On a fresh card, Play Now reached a match with one fitted player and four players borrowed from the game.

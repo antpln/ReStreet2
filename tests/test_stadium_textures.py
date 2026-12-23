@@ -129,3 +129,33 @@ def test_a_packs_own_crowd_keeps_the_frames_pictures(tmp_path):
     assert "bk2d" in ssh_pack.names(files["pitch.ssh"])
     with pytest.raises(ValueError, match="nope"):
         stadium_model.package(frame, _floor(tmp_path), {"crowds.dat": mine.replace(b",bk2d,", b",nope,")})
+
+
+def test_collision_mesh_replaces_only_the_ball_walls(tmp_path):
+    import disc_layer
+    import numpy as np
+    import pytest
+    import sdk_stadium
+
+    frame = _frame("WESTWAY")
+    scene = sdk_stadium.Scene()
+    mat = scene.material("ground", Image.new("RGB", (16, 16), "white"))
+    scene.quad(mat, (-1, 0, 1), (2, 0, 0), (0, 0, -2))
+    path = tmp_path / "court.glb"
+
+    def files(data):
+        return {name: data[at:at + size] for name, at, size in disc_layer.big_index(data)}
+
+    scene.save(path)
+    inherited = files(stadium_model.package(frame, path, {}))
+    assert inherited["wall.dat"] == files(frame)["wall.dat"]
+    scene.walls.append((7, np.array([[[-1., 0, 1], [-1, 2, 1], [1, 0, 1]]])))
+    scene.save(path)
+    custom = files(stadium_model.package(frame, path, {}))
+    assert custom.pop("wall.dat").splitlines() == [
+        b"1", b"-39.370100,0.000000,39.370100,7", b"-39.370100,78.740200,39.370100,7", b"39.370100,0.000000,39.370100,7",
+    ]
+    inherited.pop("wall.dat")
+    assert custom == inherited
+    with pytest.raises(ValueError, match="wall.dat"):
+        stadium_model.package(frame, path, {"wall.dat": b"0"})

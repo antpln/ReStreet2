@@ -111,6 +111,51 @@ def tone(x, exposure=1.0):
 
 
 # ---------------------------------------------------------------- scene
+@dataclass
+class Camera:
+    eye: np.ndarray
+    forward: np.ndarray
+    up: np.ndarray
+    projection: dict
+
+    @classmethod
+    def from_node(cls, world, camera, turn, center, scale):
+        kind = camera["type"]
+        if kind not in ("perspective", "orthographic"):
+            raise ValueError(f"unknown camera type {kind}")
+        params = dict(camera[kind])
+        for key in ("znear", "zfar", "xmag", "ymag"):
+            if key in params:
+                params[key] *= scale
+        if not all(math.isfinite(params[k]) for k in ("znear", "zfar", "xmag", "ymag", "yfov") if k in params):
+            raise ValueError("non-finite camera parameter")
+        if kind == "perspective":
+            if not 0 < params["yfov"] < math.pi or params["znear"] <= 0:
+                raise ValueError("invalid camera field of view or near plane")
+            if not 0 < params.get("aspectRatio", 1) < math.inf:
+                raise ValueError("invalid camera aspect ratio")
+        elif min(params["xmag"], params["ymag"]) <= 0 or params["znear"] < 0 or "zfar" not in params:
+            raise ValueError("invalid orthographic camera")
+        if params.get("zfar", math.inf) <= params["znear"]:
+            raise ValueError("camera far plane must be beyond its near plane")
+        eye = turn @ (world[:3, 3] - center) * scale
+        forward = -turn @ world[:3, 2]
+        right = np.cross(forward, turn @ world[:3, 1])
+        if not np.isfinite([eye, forward, right]).all() or min(np.linalg.norm(forward), np.linalg.norm(right)) < 1e-12:
+            raise ValueError("invalid camera transform")
+        forward /= np.linalg.norm(forward)
+        up = np.cross(right / np.linalg.norm(right), forward)
+        return cls(eye, forward, up, {"type": kind, kind: params})
+
+    def matrix(self, mirror_x):
+        m = np.eye(4)
+        m[:3, :] = np.column_stack((np.cross(self.forward, self.up), self.up, -self.forward, self.eye))
+        if mirror_x:
+            m[0] *= -1
+            m[:, 0] *= -1  # rebuild a right-handed camera after reflecting the scene
+        return m.T.flatten().tolist()
+
+
 class Scene:
     """Build in pitch metres. mirror_x=True compensates for the game conversion, including winding and motion."""
 
@@ -118,7 +163,20 @@ class Scene:
         self.mirror_x = mirror_x
         self.mats: dict[str, Image.Image] = {}
         self.parts: dict[str, list] = {}
+        self.cameras: dict[str, Camera] = {}
+        self.walls = []
         self.movers: dict[str, "Scene"] = {}
+
+    def camera(self, name, eye, target, fov=60, up=(0, 1, 0)):
+        """Aim a perspective camera in authored coordinates. Supply a horizontal up vector for overhead shots."""
+        if not name or name in self.cameras:
+            raise ValueError("choose a unique, nonempty camera name")
+        world = np.eye(4)
+        world[:3, 3] = eye
+        world[:3, 2] = np.asarray(eye) - target
+        world[:3, 1] = up
+        projection = {"type": "perspective", "perspective": {"yfov": math.radians(fov), "znear": 0.02}}
+        self.cameras[name] = Camera.from_node(world, projection, np.eye(3), np.zeros(3), 1)
 
     def mover(self, name):
         """A part that travels (content.json movers[name]), modelled where it is at its path's first point. Shares the materials."""
@@ -278,6 +336,16 @@ class Scene:
                 meshes.append({"primitives": primitives})
             elif group is not self:
                 raise ValueError(f"{label} has no geometry")
+        for surface, points in self.walls:
+            p = points.copy()
+            if self.mirror_x:
+                p[:, :, 0] *= -1
+                p = p[:, [0, 2, 1]]
+            pos = buf.array(p.reshape(-1, 3), "f", 5126, "VEC3", True)
+            nodes.append({"name": f"wall:{surface}", "mesh": len(meshes)})
+            meshes.append({"primitives": [{"attributes": {"POSITION": pos}}]})
+        for i, (name, camera) in enumerate(self.cameras.items()):
+            nodes.append({"name": name, "camera": i, "matrix": camera.matrix(self.mirror_x)})
         glb._write(
             path,
             {
@@ -285,6 +353,7 @@ class Scene:
                 "scenes": [{"nodes": list(range(len(nodes)))}],
                 "nodes": nodes,
                 "meshes": meshes,
+                **({"cameras": [c.projection for c in self.cameras.values()]} if self.cameras else {}),
                 "materials": [
                     {"name": n, "pbrMetallicRoughness": {"baseColorTexture": {"index": i}}} for i, n in enumerate(names)
                 ],
@@ -302,12 +371,32 @@ class Scene:
             "triangles": triangles,
             "materials": len(tex),
             "movers": list(self.movers),
+            "cameras": list(self.cameras),
+            "wall_triangles": sum(len(points) for _, points in self.walls),
             "texture_bytes_8bit": sum(_pow2(w) * _pow2(h) for w, h in tex),
         }
 
 
+def camera_views(src, *, turn=None, center=(0, 0, 0), scale=1):
+    """The same names and world transforms for import, previews and match cameras."""
+    turn = np.eye(3) if turn is None else turn
+    views = {}
+    for i in src.scene_nodes():
+        node = src.g["nodes"][i]
+        if "camera" in node:
+            camera = src.g["cameras"][node["camera"]]
+            name = node.get("name") or camera.get("name") or f"Camera_{i}"
+            if name in views:
+                name = f"{name}_{i}"
+                while name in views:
+                    name += "_"
+            views[name] = Camera.from_node(src.world[i], camera, turn, center, scale)
+    return views
+
+
 def load(path, *, mirror_x=False, scale=1.0, rotate_y=0, center=(0, 0, 0), max_side=1024, drop=()):
-    """Read the default scene, applying transforms, materials, UVs and vertex colour. Preserve mover groups."""
+    """Flatten the active scene, keeping mover groups, collision meshes and named camera views."""
+    import stadium_model
     from sdk_gltf import Gltf, rot_y
 
     if not math.isfinite(scale) or scale <= 0 or not 1 <= max_side <= 1024:
@@ -317,6 +406,7 @@ def load(path, *, mirror_x=False, scale=1.0, rotate_y=0, center=(0, 0, 0), max_s
     scene = Scene(mirror_x)
     groups = {}
     turn = rot_y(rotate_y)
+    scene.cameras = camera_views(src, turn=turn, center=center, scale=scale)
     for i in src.scene_nodes():
         group = groups.get(src.parent.get(i), scene)
         node = doc["nodes"][i]
@@ -335,23 +425,32 @@ def load(path, *, mirror_x=False, scale=1.0, rotate_y=0, center=(0, 0, 0), max_s
             key = src.material_key(material)
             if key[2] in drop:
                 continue
+            attr = prim["attributes"]
+            p = src.array(attr["POSITION"]) @ world[:3, :3].T + world[:3, 3]
+            p = (p - center) @ turn.T * scale
+            idx = src.array(prim["indices"]).astype(int) if "indices" in prim else np.arange(len(p))
+            idx = idx.reshape(-1, 3)
+            if np.linalg.det(world[:3, :3]) < 0:
+                idx = idx[:, [0, 2, 1]]
+            if node.get("name", "").startswith("wall:"):
+                if group is not scene:
+                    raise ValueError("collision walls cannot move")
+                if not idx.size or idx.min() < 0 or idx.max() >= len(p):
+                    raise ValueError("invalid wall indices")
+                scene.walls.append((stadium_model.wall_surface(node["name"]), p[idx]))
+                continue
             name = f"{material}_{key[2]}"
             if name not in scene.mats:
                 image = src.tile(key).copy()
                 image.thumbnail((max_side, max_side), Image.LANCZOS)
                 scene.material(name, image)
-            attr = prim["attributes"]
-            p = src.array(attr["POSITION"]) @ world[:3, :3].T + world[:3, 3]
-            p = (p - center) @ turn.T * scale
             if key[0] is not None and "TEXCOORD_0" not in attr:
                 raise ValueError(f"{name}: textured geometry needs UVs")
             uv = src.array(attr["TEXCOORD_0"]) if "TEXCOORD_0" in attr else np.zeros((len(p), 2))
             col = src.array(attr["COLOR_0"])[:, :3] if "COLOR_0" in attr else 1
-            idx = src.array(prim["indices"]).astype(int) if "indices" in prim else np.arange(len(p))
-            idx = idx.reshape(-1, 3)
-            if np.linalg.det(world[:3, :3]) < 0:
-                idx = idx[:, [0, 2, 1]]
             group.mesh(name, p, uv, idx, col)
+    if scene.walls:
+        stadium_model.validate_walls([(surface, points * stadium_model.INCHES) for surface, points in scene.walls])
     if not scene.stats()["triangles"]:
         raise ValueError("no triangles in the selected scene")
     return scene
@@ -425,18 +524,40 @@ def _clip_near(points, uv, colours, triangles, depth, near=0.02):
     )
 
 
-def preview(scene, eye, target, size=(960, 540), fov=40.0, background=(8, 10, 18)):
+def preview(scene, eye=None, target=None, size=(960, 540), fov=40.0, background=(8, 10, 18), *, camera=None):
     """Software render of the scene (depth buffer, nearest texels, alpha test): a rough idea of the game's view."""
     W, H = size
-    eye, target = np.asarray(eye, float), np.asarray(target, float)
-    if not 0 < fov < 180 or np.linalg.norm(np.cross(target - eye, (0, 1, 0))) < 1e-8:
-        raise ValueError("camera needs a horizontal direction and a field of view between 0 and 180")
-    f = target - eye
-    f /= np.linalg.norm(f)
-    r = np.cross(f, (0, 1, 0))
-    r /= np.linalg.norm(r)
-    up = np.cross(r, f)
-    focal = 0.5 * H / math.tan(math.radians(fov) / 2)
+    near, far, ortho = 0.02, math.inf, None
+    aspect = W / H
+    if camera is not None:
+        if camera not in scene.cameras:
+            raise ValueError(f"unknown camera {camera!r}, available: {', '.join(scene.cameras) or 'none'}")
+        view = scene.cameras[camera]
+        eye, f, up = view.eye, view.forward, view.up
+        r = np.cross(f, up)
+        params = view.projection[view.projection["type"]]
+        near, far = params["znear"], params.get("zfar", math.inf)
+        if "yfov" in params:
+            aspect = params.get("aspectRatio", aspect)
+            fov = math.degrees(params["yfov"])
+        else:
+            aspect = params["xmag"] / params["ymag"]
+            ortho = min(W / (2 * params["xmag"]), H / (2 * params["ymag"]))
+    else:
+        if eye is None or target is None:
+            raise ValueError("give a camera name or both eye and target")
+        eye, target = np.asarray(eye, float), np.asarray(target, float)
+        if not 0 < fov < 180 or np.linalg.norm(np.cross(target - eye, (0, 1, 0))) < 1e-8:
+            raise ValueError("camera needs a horizontal direction and a field of view between 0 and 180")
+        f = target - eye
+        f /= np.linalg.norm(f)
+        r = np.cross(f, (0, 1, 0))
+        r /= np.linalg.norm(r)
+        up = np.cross(r, f)
+    # Fit the authored frame inside the requested image, with bars outside the camera gate.
+    height = min(H, W / aspect)
+    left, top = round((W - height * aspect) / 2), round((H - height) / 2)
+    focal = 0.5 * height / math.tan(math.radians(fov) / 2)
     img = np.zeros((H, W, 3), np.float32)
     img[:] = np.asarray(background, np.float32) / 255
     zbuf = np.full((H, W), np.inf, np.float32)
@@ -448,18 +569,18 @@ def preview(scene, eye, target, size=(960, 540), fov=40.0, background=(8, 10, 18
         for P, T, C, triangles in parts:
             rel = P - eye
             cz = rel @ f
-            rel, T, C, triangles, cz = _clip_near(rel, T, C, triangles, cz)
-            safe = np.maximum(cz, 0.01)
-            sx = W / 2 + focal * (rel @ r) / safe
-            sy = H / 2 - focal * (rel @ up) / safe
+            rel, T, C, triangles, cz = _clip_near(rel, T, C, triangles, cz, near)
+            scale = ortho or focal / np.maximum(cz, near)
+            sx = W / 2 + scale * (rel @ r)
+            sy = H / 2 - scale * (rel @ up)
             for tri in triangles:
                 a = np.array([[sx[i], sy[i]] for i in tri])
                 M = np.array([[a[1, 0] - a[0, 0], a[2, 0] - a[0, 0]], [a[1, 1] - a[0, 1], a[2, 1] - a[0, 1]]])
                 if abs(np.linalg.det(M)) < 1e-6:
                     continue
                 Mi = np.linalg.inv(M)
-                tx0, tx1 = int(max(0, np.floor(a[:, 0].min()))), int(min(W - 1, np.ceil(a[:, 0].max())))
-                ty0, ty1 = int(max(0, np.floor(a[:, 1].min()))), int(min(H - 1, np.ceil(a[:, 1].max())))
+                tx0, tx1 = int(max(left, np.floor(a[:, 0].min()))), int(min(W - left - 1, np.ceil(a[:, 0].max())))
+                ty0, ty1 = int(max(top, np.floor(a[:, 1].min()))), int(min(H - top - 1, np.ceil(a[:, 1].max())))
                 if tx0 > tx1 or ty0 > ty1:
                     continue
                 X, Y = np.meshgrid(np.arange(tx0, tx1 + 1) + 0.5, np.arange(ty0, ty1 + 1) + 0.5)
@@ -469,10 +590,14 @@ def preview(scene, eye, target, size=(960, 540), fov=40.0, background=(8, 10, 18
                 inside = (b0 >= -1e-3) & (b1 >= -1e-3) & (b2 >= -1e-3)
                 if not inside.any():
                     continue
-                iz = np.array([1 / cz[i] for i in tri])
-                w = np.stack([b0 * iz[0], b1 * iz[1], b2 * iz[2]], -1)
-                zz = 1 / np.maximum(w.sum(-1), 1e-10)
-                w = w * zz[..., None]
+                w = np.stack([b0, b1, b2], -1)
+                if ortho:
+                    zz = w @ cz[tri]
+                else:
+                    w /= cz[tri]
+                    zz = 1 / np.maximum(w.sum(-1), 1e-10)
+                    w *= zz[..., None]
+                inside &= zz <= far
                 uv = w @ T[list(tri)]
                 col = w @ C[list(tri)]
                 tu = (np.mod(uv[..., 0], 1) * tw).astype(int).clip(0, tw - 1)
