@@ -2,8 +2,7 @@
 import sys
 from pathlib import Path
 
-sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "tools"), str(Path(__file__).resolve().parent)]
-import plain_functions  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import restreet_bench  # noqa: E402
 
 
@@ -82,6 +81,3 @@ def test_separate_texture_benchmarks(tmp_path):
     (tmp_path / "2.json").write_text('{"scale": 3, "textures": true}')
     assert restreet_bench.previous_run(tmp_path, 3)["textures"] is False
     assert restreet_bench.previous_run(tmp_path, 3, True)["textures"] is True
-
-
-load_tests = plain_functions.loader(globals())

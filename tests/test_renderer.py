@@ -2,8 +2,7 @@
 import sys
 from pathlib import Path
 
-sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "tools"), str(Path(__file__).resolve().parent)]
-import plain_functions  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import restreet_play  # noqa: E402
 
 
@@ -47,6 +46,3 @@ def test_intro_env():
     assert restreet_play.intro_env(True, False, False) == {}
     assert restreet_play.intro_env(False, True, False) == {}
     assert restreet_play.intro_env(False, False, True) == {}
-
-
-load_tests = plain_functions.loader(globals())

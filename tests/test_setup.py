@@ -7,7 +7,6 @@ import io
 import json
 import os
 import runpy
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -263,9 +262,22 @@ class Doctor(unittest.TestCase):
             with mock.patch.object(toolchain.sys, "platform", "linux"), mock.patch.object(toolchain, "PINS", toolchain.LINUX["x86_64"]):
                 self.assertTrue(toolchain.wanted())  # Linux: setup downloads one that can
 
-    @unittest.skipUnless(shutil.which("clang++"), "needs clang++")
+    def test_missing_format_selects_zig_even_with_sdl2(self):
+        error = b"error: no member named 'format' in namespace 'std'"
+        with mock.patch.dict(os.environ, RESTREET_TOOLCHAIN=""), mock.patch.object(toolchain.sys, "platform", "linux"), \
+             mock.patch.object(toolchain, "PINS", toolchain.LINUX["x86_64"]), mock.patch("shutil.which", side_effect=lambda name: name), \
+             mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1, stderr=error)) as compiler:
+            self.assertTrue(toolchain.wanted())
+            source = compiler.call_args.kwargs["input"]
+            self.assertIn(b"#include <format>", source)
+            self.assertIn(b"std::format(", source)
+            self.assertIn("no member named 'format'", toolchain.compiler_problem())
+
     def test_a_compiler_that_works_passes(self):
-        self.assertEqual(toolchain.compiler_problem(), "")
+        with mock.patch("shutil.which", return_value="clang++"), \
+             mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as compiler:
+            self.assertEqual(toolchain.compiler_problem(), "")
+            compiler.assert_called_once()
 
     def test_build_without_cmake_says_so(self):
         with mock.patch.dict(os.environ, PATH=str(self.tmp)), self.assertRaisesRegex(self.cli["Failure"], "cmake is not on this computer"):

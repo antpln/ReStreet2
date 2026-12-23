@@ -84,7 +84,9 @@ def present(name):
 # What the engine and the game code compiled while playing ask of a compiler: C++20 headers, and the clang builtins of ps2/vu_ops.hpp.
 PROBE = """#include <bit>
 #include <filesystem>
+#include <format>
 #include <string>
+std::string hex(int value) { return std::format("0x{:08X}u", value); }
 typedef int v4 __attribute__((vector_size(16)));
 int f(v4 a, v4 b) { return __builtin_reduce_or(__builtin_elementwise_min(a, __builtin_elementwise_abs(b))); }
 """
