@@ -32,12 +32,12 @@ class Hooks(unittest.TestCase):
             src.write_text(text, encoding="utf-8")
             r = subprocess.run([CXX, "-std=gnu++20", "-I", str(ROOT / "engine/runtime/include"), "-c", str(src), "-o", str(obj)], capture_output=True, text=True)
             if r.returncode: return r.stderr
-            # the engine is not linked, so its own names (ps2::) are missing here; anything else missing is missing in the game too
+            # the engine is not linked, so its own names (ps2::, ps2_) are missing here; anything else missing is missing in the game too
             r = subprocess.run([CXX, str(obj), "-o", str(Path(t) / "unit.exe")], capture_output=True, text=True)
             missing = re.findall(r'undefined symbol: (.+)|undefined reference to [`\'"](.+?)[\'"]|^  "(.+?)", referenced from', r.stderr, re.M)
             missing = {next(filter(None, m)) for m in missing}
             if r.returncode and not missing: return r.stderr
-            return "\n".join(sorted(m for m in missing if not re.match(r"(thread-local \w+ routine for )?ps2::", m)))
+            return "\n".join(sorted(m for m in missing if not re.match(r"(thread-local \w+ routine for )?_?ps2(::|_)", m)))
 
     def test_compile_and_link(self):
         self.assertEqual(self.build((ROOT / "game/hooks.inc").read_text(encoding="utf-8")), "")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import data_layout, install_state, restreet_mods  # noqa: E402
+import data_layout, install_state, restreet_mods, save_extension  # noqa: E402
 from tests import test_mod_content  # noqa: E402  (its synthetic game tables)
 
 
@@ -52,6 +52,44 @@ class Layout(unittest.TestCase):
             self.assertEqual(len(kept), 10)
             self.assertEqual(kept[0].read_bytes(), bytes([2])); self.assertEqual(kept[-1].read_bytes(), bytes([11]))
             self.assertTrue(kept[-1].name.startswith("card-2026") and kept[-1].name.endswith("Z.ps2"))
+
+
+class SaveExtension(unittest.TestCase):
+    """card.restreet beside the card (tools/save_extension.py): named, copied with the card, a removed mod's block goes."""
+    def test_named(self):
+        self.assertEqual(data_layout.kind("card.restreet"), "persistent")
+
+    def test_save_keys(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = Path(t) / "save-keys.txt"
+            data_layout.save_keys(path, {"pack.a": {"player:ADA": 616, "squad:CODERS:RONALDO": 617, "team:CODERS": 320},
+                                         "folder b": {"stadium:paris": 101}}, {"pack.a": "1.2.0", "folder b": None})
+            self.assertEqual(path.read_text().splitlines(), ["mod folder%20b", "mod pack.a 1.2.0", "player 616 pack.a player:ADA",
+                                                             "player 617 pack.a squad:CODERS:RONALDO"])
+
+    def test_backup_copies_the_extension(self):
+        with tempfile.TemporaryDirectory() as t:
+            data = Path(t); card = data / "card.ps2"
+            card.write_bytes(b"card")
+            save_extension.write(data / "card.restreet", [save_extension.Chunk("XTRA", 1, b"x")])
+            at = data_layout.backup_card(data, card)
+            self.assertEqual(at.with_suffix(".restreet").read_bytes(), (data / "card.restreet").read_bytes())
+            (data / "card.restreet").unlink()
+            later = data_layout.backup_card(data, card, datetime.datetime(2030, 1, 1, tzinfo=datetime.timezone.utc))
+            self.assertFalse(later.with_suffix(".restreet").exists())
+
+    def test_forget_mod_drops_its_block(self):
+        with tempfile.TemporaryDirectory() as t:
+            data = Path(t); card = data / "card.ps2"
+            card.write_bytes(b"card")
+            data_layout.write_json(data / "mod-ids.json", {"schema": 1, "mods": {"pack.a": {"player:ADA": 616}}})
+            save_extension.write(data / "card.restreet", [save_extension.game_chunk(1, 0, []),
+                                                          save_extension.mod_chunk("pack.a", "1", []), save_extension.mod_chunk("pack.b", "1", [])])
+            data_layout.forget_mod(data, "pack.a", card)
+            self.assertEqual(save_extension.show(data / "card.restreet"), ["GAME count=1 crc=00000000 players=0", "MOD pack.b 1 players=0"])
+            (data / "card.restreet").unlink()
+            data_layout.write_json(data / "mod-ids.json", {"schema": 1, "mods": {"pack.b": {"player:B": 617}}})
+            data_layout.forget_mod(data, "pack.b", card)  # no extension: nothing else to do
 
 
 class ModIds(unittest.TestCase):

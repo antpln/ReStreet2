@@ -4,6 +4,7 @@
 #include "hw.hpp"
 #include "iop.hpp"
 #include "ps2/os.hpp"
+#include "ps2/save_extension.hpp"
 #include "ps2/system.hpp"
 
 #include "ps2/state.hpp"
@@ -18,6 +19,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <system_error>
@@ -69,6 +71,7 @@ struct Card {
     bool looked = false;  // the card file was looked at (once per run: a game resets the IOP several times while it boots)
     std::string file;     // the file this run reads and writes: the one given with --memcard, or the fresh card beside it
     std::string crash_file;  // where the card goes after a crash (never over `file`)
+    std::string crash_extension;  // and its save extension
     os::FileLock owner;      // "<--memcard file>.lock", held for the whole run: no second run uses the same card
     bool backed_up = false;  // a copy of the card file went to its backups folder on this run (or the newest one there was the same)
     std::chrono::steady_clock::time_point backup_time{};
@@ -458,6 +461,13 @@ std::vector<std::filesystem::path> list_backups(const std::string &card) {
     return paths;
 }
 
+[[maybe_unused]] bool read_whole(const std::string &file, std::vector<std::uint8_t> &out) {
+    std::ifstream in(os::path(file), std::ios::binary);
+    if (!in) return false;
+    out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return true;
+}
+
 // Copies the card file as it is now into its backups folder (see above). `must`: whatever the time since the last copy (the card
 // about to be written fails the check, so the file there may be the last whole card). Called with the card lock held, before the
 // file is replaced; a copy that cannot be made is said once and does not stop the card write.
@@ -492,8 +502,14 @@ void back_up(Card &c, bool must) {
         return;
     }
     std::fprintf(stderr, "[mc] backup of the card file before it is replaced: %s\n", os::utf8(target).c_str());
+    std::vector<std::uint8_t> extension;  // the save extension goes with its card (runtime/src/save_extension.cpp)
+    if (read_whole(saveext::path_for(c.file), extension))
+        os::replace_file(saveext::path_for(os::utf8(target)), extension.data(), extension.size());
     const std::vector<fs::path> all = list_backups(c.file);
-    for (std::size_t i = kKeepBackups; i < all.size(); ++i) fs::remove(all[i], error);
+    for (std::size_t i = kKeepBackups; i < all.size(); ++i) {
+        fs::remove(all[i], error);
+        fs::remove(os::path(saveext::path_for(os::utf8(all[i]))), error);
+    }
 #endif
 }
 
@@ -526,6 +542,9 @@ bool restore_backup(const std::string &named, bool empty, std::vector<std::uint8
             std::fprintf(stderr, "[mc] warning: the backup cannot be copied to %s (%s); it is used from memory and written there on the next save\n",
                          named.c_str(), why.c_str());
         std::fprintf(stderr, "[mc]          The card was restored from the backup %s.\n", os::utf8(backup).c_str());
+        std::vector<std::uint8_t> extension;  // and its save extension, if it had one (another one does not pair with this card)
+        if (read_whole(saveext::path_for(os::utf8(backup)), extension))
+            os::replace_file(saveext::path_for(named), extension.data(), extension.size());
         data.swap(got);
         return true;
     }
@@ -594,12 +613,15 @@ void load_card() {
                      named.c_str());
     }
     c.crash_file = beside(c.file, "crash");
+    c.crash_extension = saveext::path_for(c.crash_file);
     if (exists(c.crash_file))
-        std::fprintf(stderr, "[mc] note: %s holds the card as it was when the program crashed on an earlier run; %s is the last card written normally.\n",
-                     c.crash_file.c_str(), c.file.c_str());
+        std::fprintf(stderr, "[mc] note: %s holds the card as it was when the program crashed on an earlier run%s%s; %s is the last card written normally.\n",
+                     c.crash_file.c_str(), exists(c.crash_extension) ? ", with its player stats in " : "",
+                     exists(c.crash_extension) ? c.crash_extension.c_str() : "", c.file.c_str());
     if (got == CardFile::good) c.data.swap(data);
     else c.data.assign(kCardBytes, 0xFF);
     c.present = true;
+    saveext::use_card(c.file);
     std::fprintf(stderr, "[mc] card in slot 1: %s%s\n", c.file.c_str(), got == CardFile::good ? "" : " (new, unformatted)");
 }
 
@@ -916,6 +938,7 @@ void write_card(bool hurry) {
         return;
     }
     std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+    saveext::card_written(c.file);
     if (g_options.on_memcard_saved) g_options.on_memcard_saved();
 }
 
@@ -926,6 +949,7 @@ void flush_cards() {
     trace_checkpoint();
     Card &c = g_card;
     test_hook(c);
+    if (saveext::retry(false) && g_options.on_memcard_saved) g_options.on_memcard_saved();
     if (!c.dirty || c.quiet.fetch_add(1) + 1 < 50) return;
     write_card(false);
 }
@@ -934,6 +958,7 @@ void flush_cards() {
 // if the card changed after the last write
 void flush_cards_now(bool hurry) {
     write_card(hurry);
+    if (saveext::retry(true) && g_options.on_memcard_saved) g_options.on_memcard_saved();
     Card &c = g_card;
     const std::uint64_t used = c.reads + c.writes + c.erases;
     if (!hurry && used != c.reported) {  // what the game did with the card, so a log tells at a glance whether it ever saved
@@ -946,24 +971,27 @@ void flush_cards_now(bool hurry) {
 // After a crash. The card file is written 50 frames (under a second) after the game's last card write, so a card that changed
 // since then may be half of a save, or damaged along with the rest of the program's memory: it never goes over the card file,
 // which keeps the last whole card. It goes to "<name>.crash.ps2" beside it instead, which a player can try (copy it over the
-// card file) if the newest save is missing. The card lock is waited for only a moment (the crashed thread may hold it, in the
+// card file) if the newest save is missing. Its save extension goes to "<name>.crash.restreet" (copied over "<name>.restreet" with it):
+// one that does not belong to the save in the copy is not used when the game loads it. The card lock is waited for only a moment (the crashed thread may hold it, in the
 // middle of a page), and nothing is written without it. Nothing is printed here (the crashed thread may hold the lock of stderr):
 // returns 0 when the card had not changed, 1 when the copy was written (`where` is its name), 2 when the card was busy, 3 when
-// the copy could not be written.
+// the copy could not be written, 4 when the copy and its extension were written.
 int save_card_after_crash(const char **where) {
     Card &c = g_card;
     if (!c.present || !c.dirty || c.crash_file.empty()) return 0;
     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
     for (int i = 0; i < 100 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (!hold.owns_lock()) return 2;
+    std::error_code ignored;  // first: the extension of an earlier crash must never be beside this card, however far this gets
+    std::filesystem::remove(os::path(c.crash_extension), ignored);
     if (!os::replace_file(c.crash_file, c.data.data(), c.data.size())) return 3;
     if (where) *where = c.crash_file.c_str();
-    return 1;
+    return saveext::write_after_crash(c.crash_extension) ? 4 : 1;
 }
 
 // A copy of the card as the game sees it now: the file is written 50 frames after a change, so it can be behind. With wait false the
 // card is given up after a moment when a card command holds it (the report of a hanging game must not hang too).
-bool card_image(std::vector<std::uint8_t> &out, bool wait) {
+bool card_image(std::vector<std::uint8_t> &out, bool wait, std::vector<std::uint8_t> *extension) {
     Card &c = g_card;
     if (!c.present) return false;
     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
@@ -972,6 +1000,7 @@ bool card_image(std::vector<std::uint8_t> &out, bool wait) {
         for (int i = 0; i < 40 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (!hold.owns_lock()) return false;
     out = c.data;
+    if (extension && !saveext::image(c.file, c.dirty, *extension)) extension->clear();
     return true;
 }
 
@@ -1095,7 +1124,7 @@ namespace ps2 {
 // (after the emulation returns, when the window is closed, on Ctrl+C or a crash with hurry set) so that a save is never lost.
 void flush_memory_card(bool hurry) { iop::sio2::flush_cards_now(hurry); }
 
-bool memory_card_image(std::vector<std::uint8_t> &out, bool wait) { return iop::sio2::card_image(out, wait); }
+bool memory_card_image(std::vector<std::uint8_t> &out, bool wait, std::vector<std::uint8_t> *extension) { return iop::sio2::card_image(out, wait, extension); }
 
 std::uint64_t memory_card_operations() { return iop::sio2::g_card_operations.load(std::memory_order_relaxed); }
 

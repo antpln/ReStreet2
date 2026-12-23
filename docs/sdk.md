@@ -153,6 +153,10 @@ teams 320 to 499, added stadiums 101 to 132. A full range is an error that says 
 `./restreet mod-remove FOLDER` uninstalls a mod and frees its ids. The card is copied to `DATA/backups` first. To move a pack that had
 no `id` to an `id`, give it one in place: the next game moves its record to the id.
 
+**Saves.** The game's save on the card keeps 362 players' stats; `card.restreet` beside it keeps all of them, a block per mod named by
+the mod's `id` (else its folder) and version, each player by its key. A mod's upgraded players therefore keep their stats across saves,
+turning the mod off and on again, and other mods coming and going; `mod-remove` drops the mod's block with its ids.
+
 **Resources.** Two packs that are on together may not change the same:
 
 | What | Two packs | Allowed when |

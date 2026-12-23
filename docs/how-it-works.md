@@ -106,3 +106,26 @@ walks every heap of a memory dump: each block header, the chain of blocks and th
 For a running game, `PS2_DUMP_EVERY=300 PS2_DUMP_DIR=dir` writes main memory every 300 frames and
 `python3 tools/heap_check.py --watch dir --keep` checks each dump as it comes and stops at the first bad one. With the crowd table
 overrun it reports the broken block 250 frames into the match that caused it.
+
+## The save extension
+
+The game's save keeps 362 player stat records (0x2798 bytes) and its count; with mods the table holds more (375 with every mod of
+2026-12), and a save dropped the players with the highest ids: the newest mod players and created players, with their upgrades.
+`card.restreet` beside the card (`card.ps2`) keeps the whole table, written in the same flush as the card:
+
+- `game/hooks.inc` copies the table at the end of the game's save routine (0x12d460, which also runs at boot and when nothing
+  changed; the latest copy goes out with the next card write) and hands it to `engine/runtime/src/save_extension.cpp`.
+- Each player goes into the block of its owner: `GAME` for the disc's players (`game:<id>`) and any id with no known owner
+  (`id:<n>`), one `MOD` block per mod with the mod's id and version (`player:<KEY>`, `squad:<TEAM>:<SOURCE>`). The launcher says who
+  owns each id in `PS2_SAVE_KEYS` (`DATA/layers/save-keys.txt`, from `DATA/mod-ids.json`).
+- After a load (0x12d3d8) the extension is used only when it belongs to that save: the count and the CRC of the 362 records the game
+  read must be the ones written with it. Then every player whose current owner has a record gets it, a new mod's players start at
+  their base stats, and the blocks of mods that are off stay in the file until the mod is back. Without it, the players the save does
+  not have get their stats as built.
+- After a crash less than a second after a save, the newest card goes to `card.crash.ps2` and its extension to `card.crash.restreet`. To
+  use them, copy both over `card.ps2` and `card.restreet`. The bytes are made ready when the game saves or loads and handed over by one
+  atomic pointer, so the crash handler takes no lock for them and builds nothing.
+- Card backups (`card.backups`, `DATA/backups`) copy the extension with the card, and so does a quick save (`<state>.ps2`, `<state>.restreet`);
+  `mod-remove` drops the mod's block. An extension that cannot be written is tried again every few seconds and when the game ends.
+  `python3 tools/save_extension.py show DATA/card.restreet` lists the blocks.
+

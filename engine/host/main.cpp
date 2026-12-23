@@ -400,6 +400,9 @@ int crash_card_line(char *line, std::size_t size) {
     case 1:
         length = std::snprintf(line, size, "[mc] the card changed less than a second before the crash; that newest card is kept in %s (the card file keeps the last card written normally)\n", where);
         break;
+    case 4:
+        length = std::snprintf(line, size, "[mc] the card changed less than a second before the crash; that newest card is kept in %s, with its player stats in the .restreet file beside it (the card file keeps the last card written normally)\n", where);
+        break;
     case 2: length = std::snprintf(line, size, "[mc] the card was being changed when the program crashed; the card file keeps the last card written normally\n"); break;
     case 3: length = std::snprintf(line, size, "[mc] the card changed before the crash, but no copy could be written; the card file keeps the last card written normally\n"); break;
     default: break;

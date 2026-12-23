@@ -201,6 +201,16 @@ def prepare(step, cmd):
     return child.returncode
 
 
+def online_card(session, image):
+    """The host's card for one online game. The save extension an earlier online game left beside it goes: it differs from computer to
+    computer, and the game would take players' stats from it that the others do not have."""
+    card = session / "card.ps2"
+    card.with_suffix(".restreet").unlink(missing_ok=True)
+    if image is not None: card.write_bytes(image)
+    else: card.unlink(missing_ok=True)
+    return card
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--exe", required=True); ap.add_argument("--elf", required=True)
@@ -310,6 +320,7 @@ def main(argv=None) -> int:
     elif not a.dry_run and default_scale_in_keys(keys):
         log(step="keys", scale=DEFAULT_SCALE)
     game_layer, mods = play, data / "mods"
+    ids = {}  # the ids of the mods' players, teams and stadiums in this build
     merged = []  # the packs in play: a quick save records them (tools/snapshot_identity.py)
     if not a.no_mods and mods.is_dir() and any(mods.iterdir()):
         try:
@@ -318,6 +329,10 @@ def main(argv=None) -> int:
             env["PS2_MODS_FILE"] = str(data / "mods.list")
             report = restreet_mods.build(play, mods, data / "layers" / "modded", off, packs_out=merged, record=data_layout.recorded_ids(data))
             ids, folders = report.pop("ids", {}), report.pop("id_folders", {})
+            if not a.dry_run:  # who owns each player id, so the save extension keeps a mod's players in its block
+                keys = data / "layers" / "save-keys.txt"
+                data_layout.save_keys(keys, ids, {p["key"]: p["version"] for p in merged})
+                env["PS2_SAVE_KEYS"] = str(keys)
             if not a.card and not a.dry_run:  # the card names mods' players, teams and stadiums by id: copied first when one changed
                 changes, backup = data_layout.guard_card(data, ids, card, folders)
                 if changes:
@@ -330,7 +345,7 @@ def main(argv=None) -> int:
             log(step="mods", errors=getattr(e, "errors", [str(e)]),
                 hint="fix the pack (docs/modding.md), add .off to its folder name, or use --no-mods")
             return 2
-    env["PS2_STATE_IDENTITY"] = snapshot_identity.env_value(snapshot_identity.describe(merged, data / "cache" / "pack-hashes.json"))
+    env["PS2_STATE_IDENTITY"] = snapshot_identity.env_value(snapshot_identity.describe(merged, data / "cache" / "pack-hashes.json"), ids=ids)
     if a.dump_textures:
         (data / "texture-dump").mkdir(exist_ok=True)
         env["PS2_TEX_DUMP"] = str(data / "texture-dump")
@@ -346,11 +361,7 @@ def main(argv=None) -> int:
             # every computer starts from the same card; the player's own card is not changed and online progress is not kept
             session = data / "online"
             session.mkdir(exist_ok=True)
-            c = session / "card.ps2"
-            if online["card"] is not None:
-                c.write_bytes(online["card"])
-            else:
-                c.unlink(missing_ok=True)
+            c = online_card(session, online["card"])
             e.pop("PS2_SKIP_INTRO", None)  # intro_env: online games keep the films
             e.update(online["env"])
             e["PS2_FAST_BOOT"] = str(FAST_BOOT_FRAMES)  # every computer boots together: as fast as the slowest can
