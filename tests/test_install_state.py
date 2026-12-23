@@ -1,12 +1,14 @@
 """Install state and data safety: the data folder's persistent and regenerable lists, install.json, `restreet status`
 and `repair`, an install from before install records, and the save card's backup when mods' ids change. Temporary folders only."""
-import datetime, hashlib, json, os, re, subprocess, sys, tempfile, unittest
+import datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 import data_layout, install_state, restreet_mods, save_extension  # noqa: E402
 from tests import test_mod_content  # noqa: E402  (its synthetic game tables)
+from fault_injection import Fault  # noqa: E402
 
 
 def tree(folder: Path) -> dict:
@@ -219,6 +221,67 @@ class FakeInstall(unittest.TestCase):
         target.repair(target.status()["operations"], lambda: target.exe.write_bytes(b"repaired"))
         self.assertEqual(target.exe.read_bytes(), b"repaired")
         self.assertEqual(quick.read_bytes(), b"save")
+
+    def test_reuse_stopped_at_every_step(self):
+        """A copy of a verified build stopped anywhere: no stamp on half the code, no program without its record, and it is done again."""
+        engine = install_state.tree_hash(ROOT, install_state.ENGINE_INPUTS)  # once: the source does not change here
+        real = install_state.tree_hash
+        for name, fake in (("toolchain_identity", lambda *a: "clang 18"),
+                           ("tree_hash", lambda root, rels: engine if rels is install_state.ENGINE_INPUTS else real(root, rels))):
+            patch = mock.patch.object(install_state, name, fake); patch.start(); self.addCleanup(patch.stop)
+        src = self.install
+        for at, data in ((src.exe, b"program"), (src.eerecomp, b"translator"), (src.disc / "SLES_537.97", b"elf"),
+                         (src.build / "generated/f_1.cpp", b"one"), (src.build / "generated/sub/f_2.cpp", b"two")):
+            at.parent.mkdir(parents=True, exist_ok=True); at.write_bytes(data)
+        src.stamp.write_text(install_state.translation_fingerprint(src.eerecomp, src.elf()))
+        src.record(src.fingerprints())
+        wanted = tree(src.stamp.parent)
+        build = self.build / "v0.1.1"
+        target = install_state.Install(ROOT, self.data, build, src.disc, build / "game/ps2run")
+        for kind in ("kill", "full"):
+            step = 0
+            while True:
+                step += 1
+                shutil.rmtree(build, ignore_errors=True)
+                (build / "generated").mkdir(parents=True); (build / "generated/old.cpp").write_text("an older translation")
+                with self.subTest(kind=kind, step=step):
+                    with Fault(build, step, kind) as fault:
+                        try: target.reuse(src)
+                        except OSError: pass
+                    if target.stamp.is_file(): self.assertEqual({k: v for k, v in tree(target.stamp.parent).items() if k != "stamp.part"}, wanted)
+                    self.assertEqual(target.exe.is_file(), not fault.fired)
+                    if not fault.fired: break
+                    self.assertFalse(target.status()["playable"])
+                    self.assertTrue(target.reuse(src))
+                    self.assertEqual(tree(target.stamp.parent), wanted); self.assertEqual(target.exe.read_bytes(), b"program")
+                    self.assertEqual(target.manifest()["fingerprints"], target.fingerprints())
+            self.assertGreater(step, 5)
+
+    def test_repair_stopped_at_every_step_can_be_run_again(self):
+        start = self.tmp / "start"
+        kept = self.program_folder()
+        shutil.copytree(self.data, start)
+        step = 0
+        while True:
+            step += 1
+            shutil.rmtree(self.data); shutil.copytree(start, self.data)
+            with self.subTest(step=step):
+                with Fault(self.data, step) as fault:
+                    self.install.repair(self.install.status("clang 18")["operations"], lambda: None)
+                if not fault.fired: break
+                rebuilt = []
+                self.install.repair(self.install.status("clang 18")["operations"], lambda: rebuilt.append(True))
+                self.assertEqual(rebuilt, [True])
+                self.assertFalse((self.build / "game/CMakeCache.txt").exists())
+                self.assertEqual({rel: (self.build / "game" / rel).read_bytes() for rel in kept}, kept)
+        self.assertGreater(step, 5)
+
+    def test_repair_after_a_first_configure_stopped_half_way(self):
+        """CMake makes CMakeFiles first and CMakeCache.txt near the end."""
+        (self.build / "game/CMakeFiles").mkdir(parents=True)
+        rebuilt = []
+        self.install.repair(self.install.status("clang 18")["operations"], lambda: rebuilt.append(True))
+        self.assertEqual(rebuilt, [True])
 
     def test_repair_touches_only_regenerable_parts(self):
         rebuilt = []
