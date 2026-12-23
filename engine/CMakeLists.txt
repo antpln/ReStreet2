@@ -27,6 +27,7 @@ option(PS2_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer,
 if(PS2_SANITIZE)
     add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g1 -O1)
     add_link_options(-fsanitize=address,undefined)
+    add_compile_definitions(PS2_SANITIZED)
 endif()
 
 if(WIN32)
