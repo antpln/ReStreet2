@@ -106,6 +106,10 @@ file. Up to 25 tracks a station, 120 tracks in all mods together. `bpm` (default
 changes of song by. The tracks become the game's own kind of music (EA's ADPCM at 32000 Hz, about 2.3 s a piece), once: it takes a few
 seconds a track the first time, and it is kept in the mods cache.
 
+The card saves the chosen station by its place in the list. With its mod off the game's first station plays and shows in the menus; the choice
+is kept, and is back with the mod, until another station is picked. With stations from several mods, turning one off moves the later ones up,
+so the saved place can then be another mod's station.
+
 Only share music you may share (LEGAL.md).
 
 ## Pictures

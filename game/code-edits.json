@@ -318,5 +318,17 @@
     "{ set32(c.r[2], radio_head(c.r[5].w[0])); const std::uint32_t t = c.r[31].w[0]; c.pc = t; return; }"
    ]
   ]
+ },
+ {
+  "unit": "unit_007D.cpp",
+  "why": "Radio stations mods add: the menus read the station (getradioid, 0x2f5920) as SetRadioStation takes it, so one that is no longer there shows as the first, not blank",
+  "after": "L_002F5920:",
+  "before": "L_002F5944:",
+  "edits": [
+   [
+    "set32(c.r[6], ld32((c.r[7].w[0] + 308u)));",
+    "set32(c.r[6], radio_station(ld32((c.r[7].w[0] + 308u))));"
+   ]
+  ]
  }
 ]
