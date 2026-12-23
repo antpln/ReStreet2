@@ -112,6 +112,19 @@ class Decisions(unittest.TestCase):
         (self.install.eerecomp).write_bytes(b"a new translator")
         self.assertEqual(self.ops(), [("compile", "translation"), ("translate", "translation")])
 
+    def test_build_stopped_between_translating_and_compiling(self):
+        """The new stamp is there and the program is still the old code's: status must not say nothing is left to do."""
+        self.edit("game/hooks.inc")
+        self.install.stamp.write_text(install_state.translation_fingerprint(self.install.eerecomp, self.install.elf(), self.root))
+        self.assertEqual(self.ops(), [("compile", "translation")])
+        self.prepare()
+        self.assertEqual(self.ops(), [])
+
+    def test_damaged_lockfile_entries_are_left_out(self):
+        (self.data / "restreet.lock.json").write_text('{"mods": {"a": "1.0", "b": null}}')
+        self.assertEqual(self.ops(), [])
+        self.assertEqual(set(install_state.write_lock(self.root, self.data)["mods"]), {"a", "b"})
+
     def test_toolchain_change_compiles(self):
         self.assertEqual(self.ops(TOOLCHAIN.replace("18.1.8", "19.1.0")), [("compile", "toolchain")])
         self.assertEqual(self.ops(TOOLCHAIN.replace("pch=ON", "pch=OFF")), [("compile", "toolchain")])

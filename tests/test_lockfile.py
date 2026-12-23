@@ -1,11 +1,12 @@
 """The lockfile: `restreet lock export` then `lock import` gives the same mods turned on; another version or a
 missing mod is reported, not downloaded. A temporary data folder only."""
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
-import install_state, versions  # noqa: E402
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
+import install_state, mod_releases, restreet_mods, versions  # noqa: E402
+from fault_injection import MOST_STEPS, Fault  # noqa: E402
 
 
 class Lockfile(unittest.TestCase):
@@ -58,6 +59,39 @@ class Lockfile(unittest.TestCase):
         self.assertEqual(self.enabled(), want)
         self.assertEqual((r["missing"], r["mismatched"], r["runtime"]["same"]), ([], [], True))
         self.assertEqual(json.loads(file.read_text())["mods"], json.loads((self.data / "restreet.lock.json").read_text())["mods"])
+
+    def test_import_stopped_at_every_step(self):
+        """All the switches or none, once the next command has recovered: never a mix that no one chose."""
+        lock = {"mods": {k: {"version": "x", "enabled": k == "gamma"} for k in ("alpha", "beta", "gamma")}}
+        start = self.tmp / "start"
+        self.result("mod-switch", "beta", "off")
+        shutil.copytree(self.data, start)
+        def switch(folder, on):
+            """restreet switch_mod's file operations."""
+            mods, listing = self.data / "mods", self.data / "mods.list"
+            if folder.endswith(".off"): (mods / folder).rename(mods / folder[:-4]); folder = folder[:-4]
+            restreet_mods.switches(mods, listing)
+            rows = [l.split("\t") for l in listing.read_text().splitlines()]
+            listing.write_text("".join("\t".join([str(int(on)) if r[1] == folder else r[0], *r[1:]]) + "\n" for r in rows))
+        for kind in ("kill", "full"):
+            for step in range(1, MOST_STEPS):
+                fault = Fault(self.data, step, kind)
+                shutil.rmtree(self.data); shutil.copytree(start, self.data)
+                with self.subTest(kind=kind, step=step):
+                    failed = None
+                    with fault:
+                        try: install_state.import_lock(ROOT, self.data, lock, switch)
+                        except OSError as e: failed = e
+                    if fault.fired:
+                        mod_releases.recover(self.data)
+                        self.assertIn(self.enabled(), ({"alpha"}, {"gamma"}))
+                        self.assertEqual({k for k, m in install_state.read_lock(self.data)["mods"].items() if m["enabled"]}, self.enabled())
+                        install_state.import_lock(ROOT, self.data, lock, switch)
+                    self.assertEqual(self.enabled(), {"gamma"})
+                    self.assertFalse((self.data / "mod-versions/pending.json").exists())
+                if not fault.fired: break
+            else: self.fail("the import never ended on its own")
+            self.assertIsNone(failed); self.assertGreater(step, 5)
 
     def test_import_reports_missing_and_other_versions(self):
         lock = install_state.make_lock(ROOT, self.data)

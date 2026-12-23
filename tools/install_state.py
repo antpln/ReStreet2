@@ -17,6 +17,7 @@ the game build again. DATA/install.json records the fingerprints of the last suc
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
 import json
@@ -208,16 +209,23 @@ class Install:
         self.build.mkdir(parents=True, exist_ok=True)
         for directory in (self.stamp.parent, self.eerecomp.parent, self.exe.parent):
             directory.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(source.stamp.parent, self.stamp.parent, dirs_exist_ok=True, copy_function=shutil.copy2)
+        # The stamp says the translated code is whole, so it goes first and comes back last: a copy stopped half-way is never compiled
+        # as if it were all there, and files of an older translation do not stay between the new ones.
+        self.stamp.unlink(missing_ok=True)
+        shutil.rmtree(self.stamp.parent)
+        shutil.copytree(source.stamp.parent, self.stamp.parent, copy_function=shutil.copy2, ignore=lambda folder, _names:
+                        [source.stamp.name] if Path(folder) == source.stamp.parent else [])
         shutil.copy2(source.eerecomp, self.eerecomp)
         for dll in (*source.exe.parent.glob("*.dll"), *source.eerecomp.parent.glob("*.dll")):
             shutil.copy2(dll, self.exe.parent if dll.parent == source.exe.parent else self.eerecomp.parent)
-        # Write the executable last so a stopped copy is always eligible to retry.
-        with tempfile.TemporaryDirectory(dir=self.exe.parent) as temp:
-            copy = Path(temp) / self.exe.name
-            shutil.copy2(source.exe, copy)
-            os.replace(copy, self.exe)
+        part = self.stamp.with_name("stamp.part")
+        shutil.copy2(source.stamp, part)
+        os.replace(part, self.stamp)
+        # The record, then the executable last: without it a stopped copy is always eligible to retry.
         self.record(self.fingerprints())
+        part = self.exe.with_name(self.exe.name + ".part")
+        shutil.copy2(source.exe, part)
+        os.replace(part, self.exe)
         return True
 
     def manifest(self) -> dict | None:
@@ -261,7 +269,9 @@ class Install:
                 add("translate", "translation", "the translator is not built: the game code is checked once it is")
             elif self.stamp.read_text().strip() != fp["translation"]:
                 add("translate", "translation", "the game integration changed (game/, tools/game_edits.py or the translator)")
-            if any(o["component"] == "translation" for o in ops) and not any(o["op"] in ("compile", "repair") and o["component"] == "engine" for o in ops):
+            elif m is not None and self.exe.is_file() and was.get("translation") != fp["translation"]:
+                add("compile", "translation", "the game code was translated again, but the build stopped before it was compiled")
+            if any(o["component"] == "translation" and o["op"] != "compile" for o in ops) and not any(o["op"] in ("compile", "repair") and o["component"] == "engine" for o in ops):
                 add("compile", "translation", "the new game code is compiled")
             for kind, want in layer_stamps(self.disc, self.root).items():
                 at = self.data / "layers" / kind
@@ -301,10 +311,9 @@ class Install:
         broken = {o["component"] for o in ops if o["op"] == "repair"} | {o["component"] for o in ops if o["op"] == "regenerate_layers"}
         out = self.exe.parent
         program = "engine" in broken and out.exists()
-        # Reused builds have no CMake tree. Keep the directory intact and
-        # let build() configure a new tree if the copied program disappeared.
-        if (program and not self.exe.exists() and self.record_path().parent == self.build
-                and self.manifest() and not (out / "CMakeCache.txt").exists()
+        # Nothing to remove without a program and a finished CMake tree: a reused build whose program disappeared, or a repair or a first
+        # build stopped before CMake was done. The folder stays as it is and build() configures it.
+        if (program and not self.exe.exists() and not (out / "CMakeCache.txt").exists() and not (out / "build.ninja").exists()
                 and out.resolve() == self.build.resolve() / "game"):
             program = False
         if program:
@@ -321,8 +330,9 @@ class Install:
             removed.append(str(path))
         if "translation" in broken: remove(self.build / "generated")
         if program:
-            for name in (*CMAKE_OUTPUTS, self.exe.name): remove(out / name)
             for lib in [*out.glob("*.a"), *out.glob("*.lib")]: remove(lib)
+            # CMakeCache.txt last: it is what says this is a build folder, so a repair stopped half-way can be run again
+            for name in (self.exe.name, *reversed(CMAKE_OUTPUTS)): remove(out / name)
         for c in sorted(broken):
             if c.startswith("menu_layers/"): remove(self.data / "layers" / c.split("/", 1)[1])
         if broken & {"engine", "translation"} or any(o["when"] == "build" for o in ops): rebuild()
@@ -407,7 +417,8 @@ def mod_states(data: Path, *, persist_hashes=True) -> dict:
 
 def read_lock(data: Path) -> dict | None:
     lock = data_layout.read_json(data / "restreet.lock.json")
-    return lock if isinstance(lock, dict) and isinstance(lock.get("mods", {}), dict) else None
+    if not isinstance(lock, dict) or not isinstance(lock.get("mods", {}), dict): return None
+    return {**lock, "mods": {k: m for k, m in lock.get("mods", {}).items() if isinstance(m, dict)}}
 
 
 def make_lock(root: Path, data: Path, sources: dict | None = None, *, persist_hashes=True) -> dict:
@@ -427,6 +438,34 @@ def write_lock(root: Path, data: Path, sources: dict | None = None) -> dict:
     lock = make_lock(root, data, sources)
     data_layout.write_json(data / "restreet.lock.json", lock)
     return lock
+
+
+@contextlib.contextmanager
+def switching(data: Path, turned_on):
+    """All of the switches made inside, or none: DATA/mods.list and the lockfile are kept in the journal mod_releases.recover reads, which
+    every command that changes the install runs first (0.1.2's too). turned_on: the folders about to be turned on; one named NAME.off
+    is renamed by that, so the list to go back to says NAME is off."""
+    import mod_releases
+    root, listing, lock = mod_releases.transaction_root(data), data / "mods.list", data / "restreet.lock.json"
+    root.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="change-", dir=root))
+    try:
+        before = listing.read_text(encoding="utf-8", errors="replace") if listing.is_file() else ""
+        if before and not before.endswith("\n"): before += "\n"
+        before += "".join(f"0\t{f[:-4]}\t{f[:-4]}\n" for f in turned_on if f.casefold().endswith(".off"))
+        if before: (work / "before.list").write_text(before, encoding="utf-8")
+        journal = {"id": work.name, "replace": [], "disabled": []}
+        if lock.is_file(): shutil.copyfile(lock, work / "before.lock")
+        else: journal["lock_absent"] = True
+        data_layout.write_json(root / "pending.json", journal)
+        yield
+        (work / "committed").touch()
+        (root / "pending.json").unlink()
+    except BaseException:
+        mod_releases.recover(data)
+        raise
+    finally:
+        if not (root / "pending.json").exists(): shutil.rmtree(work, ignore_errors=True)
 
 
 def import_lock(root: Path, data: Path, lock: dict, switch, check=None) -> dict:
@@ -454,8 +493,11 @@ def import_lock(root: Path, data: Path, lock: dict, switch, check=None) -> dict:
             turns[key] = False; applied.append({"mod": key, "enabled": False})
     if check is not None:
         check(sorted(key for key, m in have.items() if turns.get(key, m["enabled"])))
-    for key, on in sorted(turns.items(), key=lambda t: t[1]):  # off first: what is on is never two at once that the lock keeps apart
-        switch(have[key]["folder"], on)
+    if turns:
+        with switching(data, [m["folder"] for key, m in have.items() if turns.get(key)]):
+            for key, on in sorted(turns.items(), key=lambda t: t[1]):  # off first: what is on is never two at once that the lock keeps apart
+                switch(have[key]["folder"], on)
+            write_lock(root, data)
     runtime = lock.get("runtime") if isinstance(lock.get("runtime"), dict) else {}
     here = versions.components(root)
     return {"applied": applied, "missing": missing, "mismatched": mismatched,
