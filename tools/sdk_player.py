@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 import glb
+from sdk_errors import unknown
 from sdk_gltf import Gltf, rot_y
 
 ATLAS, OUT_TEXTURE = 1024, 256
@@ -153,6 +154,37 @@ def classify(name: str):
     return None
 
 
+OPTIONS = ("bones", "rotate_y", "real_height", "metres_per_unit", "atlas_boost")
+TARGETS = sorted((set(FOLD) - LIMBS) | {f"{limb}.{side}" for limb in LIMBS for side in "LR"})
+
+
+def check_config(cfg):
+    """What can be wrong with the configuration before the model is known."""
+
+    def number(x):
+        return type(x) in (int, float) and math.isfinite(x)
+
+    if not isinstance(cfg, dict):
+        raise ValueError("player configuration must be an object: {...}")
+    for key in cfg:
+        if key not in OPTIONS:
+            raise ValueError(f"unknown player option {key!r}{unknown(key, OPTIONS)}")
+    for key in ("bones", "atlas_boost"):
+        if not isinstance(cfg.get(key, {}), dict):
+            raise ValueError(f"{key} must be an object: {{...}}")
+    for key, value in [
+        *((f"atlas_boost {name!r}", v) for name, v in cfg.get("atlas_boost", {}).items()),
+        *((k, cfg[k]) for k in ("real_height", "metres_per_unit") if k in cfg),
+    ]:
+        if not number(value) or value <= 0:
+            raise ValueError(f"{key} must be a positive number, got {value!r}")
+    if not number(cfg.get("rotate_y", 0)):
+        raise ValueError(f"rotate_y must be a finite number of degrees, got {cfg['rotate_y']!r}")
+    for name, target in cfg.get("bones", {}).items():
+        if target not in TARGETS:
+            raise ValueError(f"invalid joint mapping {name!r} to {target!r}{unknown(target, TARGETS)}")
+
+
 class Character:
     """Read an upright source. report() returns the inferred map. build(path, rig.load()) writes the fitted body."""
 
@@ -160,31 +192,26 @@ class Character:
         path = Path(path)
         if cfg is None:
             cfg = {}
-        if not isinstance(cfg, dict):
-            raise ValueError("player configuration must be an object")
-        unknown = set(cfg) - {"bones", "rotate_y", "real_height", "metres_per_unit", "atlas_boost"}
-        if unknown:
-            raise ValueError(f"unknown player options: {sorted(unknown)}")
-        for key in ("bones", "atlas_boost"):
-            if not isinstance(cfg.get(key, {}), dict):
-                raise ValueError(f"{key} must be an object")
-        for key, value in [
-            *cfg.get("atlas_boost", {}).items(),
-            *((k, cfg[k]) for k in ("real_height", "metres_per_unit") if k in cfg),
-        ]:
-            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
-                raise ValueError(f"{key} must be positive")
-        if type(cfg.get("rotate_y", 0)) not in (int, float) or not math.isfinite(cfg.get("rotate_y", 0)):
-            raise ValueError("rotate_y must be a finite number")
+        check_config(cfg)
+        self.warnings = []
         self.cfg, self.gl = cfg, Gltf(path)
         g = self.gl.g
         turn = rot_y(cfg.get("rotate_y", 0))
         world = [np.block([[turn, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]]) @ w for w in self.gl.world]
         self.active = set(self.gl.scene_nodes())
-        skins = [g["skins"][n["skin"]] for i, n in enumerate(g.get("nodes", [])) if i in self.active and "skin" in n]
-        joints = sorted({j for s in skins for j in s["joints"]})
+        joints = set()
+        for i, n in enumerate(g.get("nodes", [])):
+            if i in self.active and "skin" in n:
+                skin = self.gl.item("skins", n["skin"], f"node {n.get('name', i)!r}")
+                for j in skin.get("joints", []):
+                    self.gl.item("nodes", j, "the skin")
+                    joints.add(j)
+        joints = sorted(joints)
         if not joints:
-            raise ValueError(f"{path.name}: no skin (export the character with its armature)")
+            raise ValueError(
+                f"{path.name}: no skin (export the character with its armature, and with skinning on; "
+                "./restreet sdk rig OUT.glb gives a skeleton to weight a plain mesh on)"
+            )
         self.jpos = {j: world[j][:3, 3] for j in joints}
         depth = {}
         for j in joints:
@@ -196,10 +223,11 @@ class Character:
         # classify every joint: own name, override, else the parent's class
         overrides = cfg.get("bones", {})
         names = {j: g["nodes"][j].get("name", f"node{j}") for j in joints}
-        valid = (set(FOLD) - LIMBS) | {f"{limb}.{side}" for limb in LIMBS for side in "LR"}
-        for name, target in overrides.items():
-            if name not in names.values() or target not in valid:
-                raise ValueError(f"invalid joint mapping {name!r} to {target!r}, see --bones and docs/sdk-tools.md")
+        for name in overrides:
+            if name not in names.values():
+                raise ValueError(
+                    f"invalid joint mapping: {path.name} has no joint {name!r}{unknown(name, sorted(names.values()))}"
+                )
         root_x = np.median([self.jpos[j][0] for j in joints])
         self.cls = {}
         for j in sorted(joints, key=lambda j: depth[j]):
@@ -232,47 +260,54 @@ class Character:
         self.names = names
         self.parts = list(self._meshes(world))
         if not self.parts:
-            raise ValueError("character has no triangle meshes")
+            raise ValueError(f"{path.name}: character has no triangle meshes, include the mesh in the export")
+        materials = sorted({part[-1][2] for part in self.parts})
+        for name in cfg.get("atlas_boost", {}):
+            if name not in materials:
+                raise ValueError(f"atlas_boost: {path.name} has no used material {name!r}{unknown(name, materials)}")
 
     def _meshes(self, world):
         g, gl = self.gl.g, self.gl
         for ni, node in enumerate(g.get("nodes", [])):
             if ni not in self.active or "mesh" not in node:
                 continue
-            for p in g["meshes"][node["mesh"]]["primitives"]:
-                if p.get("mode", 4) != 4:
-                    raise ValueError("export the character as triangles")
+            for label, p in gl.primitives(ni):
                 at = p["attributes"]
                 key = gl.material_key(p.get("material"))
                 if key[0] is not None and "TEXCOORD_0" not in at:
-                    raise ValueError(f"{key[2]}: textured geometry needs UVs")
-                pos = gl.array(at["POSITION"])
-                nrm = gl.array(at["NORMAL"]) if "NORMAL" in at else np.zeros_like(pos)
-                uv = gl.array(at["TEXCOORD_0"]) if "TEXCOORD_0" in at else np.zeros((len(pos), 2))
-                tri = (
-                    gl.array(p["indices"]).astype(int).reshape(-1, 3)
-                    if "indices" in p
-                    else np.arange(len(pos)).reshape(-1, 3)
-                )
+                    raise ValueError(f"{gl.name}: {label}: textured geometry needs UVs, unwrap it")
+                pos = gl.attribute(p, "POSITION", label, (3,))
+                count = len(pos)
+                nrm = gl.attribute(p, "NORMAL", label, (3,), count) if "NORMAL" in at else np.zeros_like(pos)
+                uv = gl.attribute(p, "TEXCOORD_0", label, (2,), count) if "TEXCOORD_0" in at else np.zeros((count, 2))
+                tri = gl.triangles(p, count, label)
                 if "NORMAL" not in at:
                     a, b, c = pos[tri].transpose(1, 0, 2)
                     normals = np.cross(b - a, c - a)
                     for corner in tri.T:
                         np.add.at(nrm, corner, normals)
-                if "skin" in node and "JOINTS_0" in at:
+                if "skin" in node:
                     skin = g["skins"][node["skin"]]
                     ibm = (
-                        gl.array(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+                        gl.array(skin["inverseBindMatrices"], "the skin's inverseBindMatrices")
                         if "inverseBindMatrices" in skin
-                        else np.repeat(np.eye(4)[None], len(skin["joints"]), 0)
+                        else np.repeat(np.eye(4).reshape(1, 16), len(skin["joints"]), 0)
                     )
-                    js = gl.array(at["JOINTS_0"]).astype(int)
-                    ws = gl.array(at["WEIGHTS_0"])
+                    if ibm.shape != (len(skin["joints"]), 16):
+                        raise ValueError(f"{gl.name}: the skin needs one inverse bind matrix per joint, export it again")
+                    ibm = ibm.reshape(-1, 4, 4).transpose(0, 2, 1)
+                    js = gl.attribute(p, "JOINTS_0", label, (4,), count).astype(int)
+                    ws = gl.attribute(p, "WEIGHTS_0", label, (4,), count)
                     if "JOINTS_1" in at:
                         js, ws = (
-                            np.hstack([js, gl.array(at["JOINTS_1"]).astype(int)]),
-                            np.hstack([ws, gl.array(at["WEIGHTS_1"])]),
+                            np.hstack([js, gl.attribute(p, "JOINTS_1", label, (4,), count).astype(int)]),
+                            np.hstack([ws, gl.attribute(p, "WEIGHTS_1", label, (4,), count)]),
                         )
+                    if js.min() < 0 or js.max() >= len(skin["joints"]):
+                        raise ValueError(f"{gl.name}: {label} follows joint {js.max()}, the skin has {len(skin['joints'])}")
+                    loose = int((ws[np.unique(tri)].max(1) <= 1e-9).sum())
+                    if loose:
+                        raise ValueError(f"{gl.name}: {label}: {loose} points without a skin weight, assign them to a bone")
                     mats = np.stack([world[j] @ m for j, m in zip(skin["joints"], ibm)])
                     ws = ws / np.maximum(ws.sum(1, keepdims=True), 1e-9)
                     blend = np.einsum("vk,vkij->vij", ws, mats[js])
@@ -287,6 +322,10 @@ class Character:
                         k = gl.parent[k]
                     if k not in self.jpos:
                         k = min(self.jpos, key=lambda j: self.depth[j])
+                        self.warnings.append(
+                            f"{label} has no skin and hangs on no joint: all of it follows {self.names[k]!r}. "
+                            "Weight it to the armature, or parent it to a bone"
+                        )
                     jnodes, ws = np.full((len(pos), 1), k), np.ones((len(pos), 1))
                 yield pos, nrm, uv, jnodes, ws, tri, key
 
@@ -304,7 +343,7 @@ class Character:
         game = {b.name: np.array(b.glb) for b in bones}
         a = self.anchors()
         if "pelvis" not in a or "head" not in a:
-            raise ValueError('pelvis and head bones not found; name them in the json ("bones")')
+            raise ValueError(f'{self.gl.name}: pelvis and head bones not found; name them in the configuration ("bones", see --bones)')
 
         def mean(names):
             found = [a[n] for n in names if n in a]
@@ -316,7 +355,7 @@ class Character:
         hip_s = mean(["thigh.L", "thigh.R"])
         sh_s = mean(["upper_arm.L", "upper_arm.R"])
         if hip_s is None or sh_s is None:
-            raise ValueError('thigh and upper_arm bones not found; name them in the json ("bones")')
+            raise ValueError(f'{self.gl.name}: thigh and upper_arm bones not found; name them in the configuration ("bones", see --bones)')
         hip_g = (game["thigh.L"] + game["thigh.R"]) / 2
         sh_g = (game["upper_arm.L"] + game["upper_arm.R"]) / 2
         # The game moves every body with its human skeleton, scaled by the player's height. Pick the scale k (height / 72) that
@@ -324,7 +363,8 @@ class Character:
         real = self.cfg.get("real_height", tall * self.cfg.get("metres_per_unit", METRES_PER_UNIT))
         if not tall > 0 or not sole < hip_s[1] < sh_s[1]:
             raise ValueError(
-                "expected an upright figure with shoulders above hips and hips above feet, check the bone map"
+                f"{self.gl.name}: expected an upright figure (y up) with shoulders above hips and hips above feet, "
+                "check the export's axes and the bone map (--bones)"
             )
         k_leg = (hip_s[1] - sole) / tall * real / hip_g[1]
         k_torso = (sh_s[1] - hip_s[1]) / tall * real / (sh_g[1] - hip_g[1])
@@ -457,7 +497,10 @@ class Character:
                 tris.append(tri)
         used = {b for m in matrices for b, _ in m}
         if len(used) > 14 or len(matrices) > 30:
-            raise ValueError(f"{len(used)} bones, {len(matrices)} weightings (14 and 30 possible)")
+            raise ValueError(
+                f"{self.gl.name}: {len(used)} bones, {len(matrices)} weightings (14 and 30 possible). "
+                "Map small joints to their neighbours in the configuration's bones, or simplify the weights"
+            )
         if not tris:
             raise ValueError("no non-degenerate triangles after fitting")
         records = {b.name: b.record for b in bones}
@@ -532,4 +575,5 @@ def fit(source, output, config=None, *, bones=None, atlas=None):
         "bones": used,
         "weightings": weights,
         "texture": list(character.atlas.size),
+        "warnings": character.warnings,
     }

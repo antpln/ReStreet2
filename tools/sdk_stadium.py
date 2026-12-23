@@ -17,6 +17,8 @@ import glb
 import numpy as np
 from PIL import Image
 
+from sdk_errors import unknown
+
 PITCH_X, PITCH_Z = 16.83, 9.35
 
 
@@ -384,13 +386,18 @@ def camera_views(src, *, turn=None, center=(0, 0, 0), scale=1):
     for i in src.scene_nodes():
         node = src.g["nodes"][i]
         if "camera" in node:
-            camera = src.g["cameras"][node["camera"]]
+            camera = src.item("cameras", node["camera"], f"node {node.get('name', i)!r}")
             name = node.get("name") or camera.get("name") or f"Camera_{i}"
             if name in views:
                 name = f"{name}_{i}"
                 while name in views:
                     name += "_"
-            views[name] = Camera.from_node(src.world[i], camera, turn, center, scale)
+            try:
+                views[name] = Camera.from_node(src.world[i], camera, turn, center, scale)
+            except KeyError as e:
+                raise ValueError(f"{src.name}: camera {name!r} has no {e.args[0]}, export it again") from e
+            except (ValueError, TypeError, AttributeError) as e:
+                raise ValueError(f"{src.name}: camera {name!r}: {e}") from e
     return views
 
 
@@ -400,9 +407,15 @@ def load(path, *, mirror_x=False, scale=1.0, rotate_y=0, center=(0, 0, 0), max_s
     from sdk_gltf import Gltf, rot_y
 
     if not math.isfinite(scale) or scale <= 0 or not 1 <= max_side <= 1024:
-        raise ValueError("scale must be positive and max_side in 1..1024")
+        raise ValueError(f"scale must be positive and max_side in 1..1024, got {scale:g} and {max_side}")
+    if not all(math.isfinite(x) for x in (rotate_y, *center)):
+        raise ValueError("rotate_y and center must be finite numbers")
     src = Gltf(Path(path))
     doc = src.g
+    materials = {m.get("name", "") for m in doc.get("materials", [])}
+    for name in drop:
+        if name not in materials:
+            raise ValueError(f"drop: {src.name} has no material {name!r}{unknown(name, sorted(materials))}")
     scene = Scene(mirror_x)
     groups = {}
     turn = rot_y(rotate_y)
@@ -416,27 +429,24 @@ def load(path, *, mirror_x=False, scale=1.0, rotate_y=0, center=(0, 0, 0), max_s
         if "mesh" not in node:
             continue
         if "skin" in node:
-            raise ValueError("export the stadium as static geometry")
+            raise ValueError(
+                f"{src.name}: mesh {str(node.get('name', i))!r} has an armature, export the stadium as static geometry"
+            )
         world = src.world[i]
-        for prim in doc["meshes"][node["mesh"]]["primitives"]:
-            if prim.get("mode", 4) != 4:
-                raise ValueError("export triangles")
+        for label, prim in src.primitives(i):
             material = prim.get("material")
             key = src.material_key(material)
             if key[2] in drop:
                 continue
             attr = prim["attributes"]
-            p = src.array(attr["POSITION"]) @ world[:3, :3].T + world[:3, 3]
+            p = src.attribute(prim, "POSITION", label, (3,)) @ world[:3, :3].T + world[:3, 3]
             p = (p - center) @ turn.T * scale
-            idx = src.array(prim["indices"]).astype(int) if "indices" in prim else np.arange(len(p))
-            idx = idx.reshape(-1, 3)
+            idx = src.triangles(prim, len(p), label)
             if np.linalg.det(world[:3, :3]) < 0:
                 idx = idx[:, [0, 2, 1]]
             if node.get("name", "").startswith("wall:"):
                 if group is not scene:
-                    raise ValueError("collision walls cannot move")
-                if not idx.size or idx.min() < 0 or idx.max() >= len(p):
-                    raise ValueError("invalid wall indices")
+                    raise ValueError(f"{src.name}: {label}: collision walls cannot move, take it out of the mover")
                 scene.walls.append((stadium_model.wall_surface(node["name"]), p[idx]))
                 continue
             name = f"{material}_{key[2]}"
@@ -445,14 +455,14 @@ def load(path, *, mirror_x=False, scale=1.0, rotate_y=0, center=(0, 0, 0), max_s
                 image.thumbnail((max_side, max_side), Image.LANCZOS)
                 scene.material(name, image)
             if key[0] is not None and "TEXCOORD_0" not in attr:
-                raise ValueError(f"{name}: textured geometry needs UVs")
-            uv = src.array(attr["TEXCOORD_0"]) if "TEXCOORD_0" in attr else np.zeros((len(p), 2))
-            col = src.array(attr["COLOR_0"])[:, :3] if "COLOR_0" in attr else 1
+                raise ValueError(f"{src.name}: {label}: textured geometry needs UVs, unwrap it")
+            uv = src.attribute(prim, "TEXCOORD_0", label, (2,), len(p)) if "TEXCOORD_0" in attr else np.zeros((len(p), 2))
+            col = src.attribute(prim, "COLOR_0", label, (3, 4), len(p))[:, :3] if "COLOR_0" in attr else 1
             group.mesh(name, p, uv, idx, col)
     if scene.walls:
         stadium_model.validate_walls([(surface, points * stadium_model.INCHES) for surface, points in scene.walls])
     if not scene.stats()["triangles"]:
-        raise ValueError("no triangles in the selected scene")
+        raise ValueError(f"{src.name}: no triangles in the selected scene, include the meshes in the export")
     return scene
 
 
@@ -531,7 +541,7 @@ def preview(scene, eye=None, target=None, size=(960, 540), fov=40.0, background=
     aspect = W / H
     if camera is not None:
         if camera not in scene.cameras:
-            raise ValueError(f"unknown camera {camera!r}, available: {', '.join(scene.cameras) or 'none'}")
+            raise ValueError(f"unknown camera {camera!r}{unknown(camera, scene.cameras)}")
         view = scene.cameras[camera]
         eye, f, up = view.eye, view.forward, view.up
         r = np.cross(f, up)
@@ -547,8 +557,12 @@ def preview(scene, eye=None, target=None, size=(960, 540), fov=40.0, background=
         if eye is None or target is None:
             raise ValueError("give a camera name or both eye and target")
         eye, target = np.asarray(eye, float), np.asarray(target, float)
-        if not 0 < fov < 180 or np.linalg.norm(np.cross(target - eye, (0, 1, 0))) < 1e-8:
-            raise ValueError("camera needs a horizontal direction and a field of view between 0 and 180")
+        if not 0 < fov < 180:
+            raise ValueError(f"fov must be between 0 and 180 degrees, got {fov:g}")
+        if not (np.isfinite(eye).all() and np.isfinite(target).all()):
+            raise ValueError("eye and target must be finite numbers")
+        if np.linalg.norm(np.cross(target - eye, (0, 1, 0))) < 1e-8:
+            raise ValueError("camera needs a horizontal direction: move target sideways from eye")
         f = target - eye
         f /= np.linalg.norm(f)
         r = np.cross(f, (0, 1, 0))

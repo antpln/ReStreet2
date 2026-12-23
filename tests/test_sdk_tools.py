@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -79,6 +81,133 @@ class DevTools(unittest.TestCase):
         path.write_text(json.dumps({"nodes": [{"children": [0]}]}))
         with self.assertRaisesRegex(ValueError, "cycle"):
             sdk_stadium.load(path)
+
+    def test_import_mistakes_name_the_file_and_the_field(self):
+        import struct
+
+        body = self.root / "in.glb"
+        with mock.patch.object(rig, "load", return_value=fake_skeleton.bones()):
+            sdk.block_player(body)
+        raw = body.read_bytes()
+        (n,) = struct.unpack_from("<I", raw, 12)
+        blob = raw[28 + n:]
+
+        def broken(change, data=blob):
+            g = json.loads(raw[20:20 + n])
+            change(g, g["meshes"][0]["primitives"][0])
+            text = json.dumps(g).encode()
+            body.write_bytes(b"glTF" + struct.pack("<III", 2, 28 + len(text) + len(data), len(text)) + b"JSON" + text
+                             + struct.pack("<I", len(data)) + b"BIN\0" + data)
+
+        for change, words in [
+            (lambda g, p: p.update(mode=5), "triangle strip"),
+            (lambda g, p: p["attributes"].pop("POSITION"), "no POSITION"),
+            (lambda g, p: p["attributes"].pop("JOINTS_0"), "no JOINTS_0"),
+            (lambda g, p: p["attributes"].update(POSITION=999), r"accessors\[999\]"),
+            (lambda g, p: g["accessors"][p["indices"]].update(count=4), "multiple of 3"),
+            (lambda g, p: g["textures"][0].pop("source"), "no picture"),
+            (lambda g, p: g["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"].update(texCoord=1), "second UV map"),
+            (lambda g, p: g.update(extensionsRequired=["KHR_draco_mesh_compression"]), "compression off"),
+        ]:
+            broken(change)
+            with self.subTest(words), self.assertRaisesRegex(ValueError, f"^in.glb: .*{words}"):
+                sdk_player.Character(body)
+        broken(lambda g, p: None, b"")  # NumPy would read stray memory here
+        with self.assertRaisesRegex(ValueError, "in.glb: .*missing from the file"):
+            sdk_player.Character(body)
+        body.write_bytes(raw[:-100])
+        with self.assertRaisesRegex(ValueError, "in.glb: the file is cut short"):
+            sdk_stadium.load(body)
+        body.write_bytes(raw)
+        for config, words in [({"real_heigth": 1.7}, "did you mean 'real_height'"), ({"bones": {"head": "hed"}}, "did you mean 'head'"),
+                              ({"bones": {"heed": "head"}}, "did you mean 'head'"), ({"atlas_boost": {"Fase": 2}}, "no used material 'Fase'")]:
+            with self.subTest(words), self.assertRaisesRegex(ValueError, words):
+                sdk_player.Character(body, config)
+
+    def test_failed_new_leaves_nothing_in_the_way(self):
+        args = ["new", "model", "again", "--into", str(self.root / "mods")]
+        with mock.patch.object(sdk, "block_player", side_effect=SystemExit("no game yet")), self.assertRaises(SystemExit):
+            sdk.main(args)
+        self.assertFalse((self.root / "mods/again").exists())
+        with mock.patch.object(rig, "load", return_value=fake_skeleton.bones()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(sdk.main(args))
+            with self.assertRaisesRegex(SystemExit, "exists already"):
+                sdk.main(args)
+        self.assertTrue((self.root / "mods/again/mod.json").is_file())
+
+    def plain(self, *args, without=()):
+        """The SDK in a process of its own with an empty data folder, as if the packages in `without` were not installed."""
+        code = (f"import runpy, sys; sys.modules.update(dict.fromkeys({list(without)!r})); "
+                "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+        script = Path(sdk.__file__)
+        return subprocess.run([sys.executable, "-B", "-c", code, str(script), *map(str, args)], cwd=self.root, capture_output=True,
+                              text=True, env=dict(os.environ, RESTREET_DATA=str(self.root / "empty")), timeout=60)
+
+    def test_json_commands_always_print_a_report(self):
+        folder = self.root / "demo"
+        folder.mkdir()
+        (folder / "mod.json").write_text("{}")
+        # Port 9 refuses at once: the release list cannot be fetched.
+        offline = mock.patch.dict(os.environ, RESTREET_GITHUB_BASE="http://127.0.0.1:9")
+        offline.start()
+        self.addCleanup(offline.stop)
+        for args, words in [(("check", folder, "--target", "v9.9.9"), ""), (("check", folder), "setup"), (("check",), "setup"), (("check", folder, "--installed"), "setup"),
+                            (("check", folder / "none", "--target", "bundled"), "mod.json")]:
+            with self.subTest(args):
+                run = self.plain(*args, "--json")
+                report = json.loads(run.stdout)
+                self.assertEqual(run.returncode, 1)
+                self.assertEqual((report["packs"], report["warnings"], report["metrics"]), ([], [], {}))
+                self.assertIn(words, report["errors"][0])
+
+    def test_bad_json_names_its_file(self):
+        folder = self.root / "demo"
+        folder.mkdir()
+        good = {"mod.json": json.dumps({"name": "Demo", "version": "1", "priority": 0}), "distribution.json": '{"source": ["mod.json"]}'}
+        for name in good:
+            for raw, words in [(b'{"a": 1,\n oops}', "line 2, column 2"), (b"\xff", "UTF-8")]:
+                for other, text in good.items():
+                    (folder / other).write_text(text)
+                (folder / name).write_bytes(raw)
+                with self.subTest(name + words), self.assertRaisesRegex(ValueError, f"^{name}: .*{words}"):
+                    sdk_pack.pack(folder, mode="source", output=self.root / "demo.zip", dry_run=True)
+        config = self.root / "fit.json"
+        for text, words in [("{oops", "line 1, column 2"), ('{"rotate": 90}', "did you mean 'rotate_y'")]:
+            config.write_text(text)
+            with self.subTest(text), self.assertRaisesRegex(ValueError, f"fit.json: .*{words}"):
+                sdk.main(["import", "player", "in.glb", "out.glb", "--config", str(config)])
+
+    def test_missing_packages_say_what_to_install(self):
+        folder = self.root / "demo"
+        folder.mkdir()
+        (folder / "mod.json").write_text(json.dumps({"name": "Demo", "version": "1", "priority": 0}))
+        (folder / "art.png").write_bytes(b"x")
+        (folder / "distribution.json").write_text('{"source": ["mod.json"]}')
+        self.assertEqual(self.plain("pack", folder, "--source", "--dry-run", without=("numpy", "PIL")).returncode, 0)
+        body = self.root / "in.glb"
+        body.write_bytes(b"")
+        script = Path(sdk.__file__).resolve().parents[1] / "examples/harbour/setup.py"
+        for args in [("new", "stadium", "a", "--into", self.root), ("new", "team", "b", "--into", self.root), ("import", "player", body, "o.glb"),
+                     ("import", "stadium", body, "o.glb"), ("preview", body, "--out", "p.png"), ("shot", folder, "--out", "s"),
+                     ("picture", folder, "abc"), ("tidy-textures", folder)]:
+            with self.subTest(args):
+                run = self.plain(*args, without=("numpy", "PIL"))
+                self.assertEqual((run.returncode, run.stdout), (1, ""))
+                self.assertRegex(run.stderr, r"^sdk: .*(NumPy|Pillow).*pip install numpy pillow")
+                self.assertNotIn("Traceback", run.stderr)
+        self.assertEqual([p.name for p in self.root.iterdir() if p.name in "ab"], [])
+        for error, words in [(ModuleNotFoundError("x", name="numpy"), "pip install"),
+                             (subprocess.CalledProcessError(3, [sys.executable, "/a/make_layer.py", "--long"]), "^make_layer.py failed")]:
+            out = io.StringIO()
+            with mock.patch.object(sdk, "play_layer", side_effect=error), contextlib.redirect_stdout(out):
+                self.assertEqual(sdk.main(["check", str(folder), "--json"]), 1)
+            self.assertRegex(json.loads(out.getvalue())["errors"][0], words)
+        with mock.patch.object(sdk, "play_layer", side_effect=ModuleNotFoundError("x", name="our_typo")), self.assertRaises(ImportError):
+            sdk.main(["check", str(folder), "--json"])
+        code = f"import runpy, sys; sys.modules['PIL'] = None; runpy.run_path({str(script)!r}, run_name='__main__')"
+        run = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 1)
+        self.assertRegex(run.stderr, "^setup.py needs Pillow: .*pip install pillow")
 
     def test_match_camera_tracks(self):
         import struct

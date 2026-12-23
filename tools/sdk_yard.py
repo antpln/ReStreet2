@@ -83,4 +83,9 @@ if __name__ == "__main__":
     if Path(__file__).name == "sdk_yard.py":
         parser.error("Use ./restreet sdk new stadium NAME, then run that mod's make.py")
     sys.path.insert(0, str(args.restreet.resolve() / "tools"))
-    print(json.dumps(build(Path(__file__).resolve().parent / "models/stadium.glb")))
+    try:
+        print(json.dumps(build(Path(__file__).resolve().parent / "models/stadium.glb")))
+    except ModuleNotFoundError as error:
+        if error.name not in ("numpy", "PIL"):
+            raise
+        parser.exit(1, "make.py needs NumPy and Pillow: python3 -m pip install numpy pillow\n")

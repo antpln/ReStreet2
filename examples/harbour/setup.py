@@ -2,7 +2,10 @@
 from pathlib import Path
 import random
 
-from PIL import Image, ImageDraw
+try:
+    from PIL import Image, ImageDraw
+except ModuleNotFoundError:
+    raise SystemExit("setup.py needs Pillow: python3 -m pip install pillow")
 
 
 def main():

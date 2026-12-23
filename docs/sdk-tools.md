@@ -2,7 +2,7 @@
 
 [SDK 0.1.0 release guide](sdk/0.1.0.md) covers exact runtime checks, compatibility reports, packaging and author CI.
 
-Start here when building or checking a mod by hand or with an agent. Run commands from the ReStreet 2 checkout. Use the Python environment that runs ReStreet, with NumPy and Pillow. Run `./restreet setup GAME.iso` once for the game rig, compilation checks and match captures. Reading a bone map, building a stadium, rendering an offline preview and packing text sources work before setup.
+Start here when building or checking a mod by hand or with an agent. Run commands from the ReStreet 2 checkout. Use the Python environment that runs ReStreet, with NumPy and Pillow. Without them, a command that needs one says so. Packing text sources works without either. Run `./restreet setup GAME.iso` once for the game rig, compilation checks and match captures. Reading a bone map, building a stadium, rendering an offline preview and packing text sources work before setup.
 
 ## First run
 
@@ -27,7 +27,7 @@ Open `view.png` while iterating on the mesh. Read `run/result.json`, then inspec
 
 - Keep source art and build tools outside the installed mods while iterating. Give `check` a pack directory or a parent containing just the packs under test. Give `shot` each pack directory separately. Installed folder names also work. With no arguments `check` scans installed packs and `shot` runs the base game.
 - Run `./restreet sdk schema > "$work/schema.json"` for the shape of `content.json`. Use `sdk list players`, `sdk list teams`, `sdk list stadiums` and `sdk show TABLE` for actual identifiers. The [field reference](installing-mods.md) covers existing pack formats. New packs declare `"sdk": 2` in `mod.json`. An omitted version means 1.
-- Check the exit status first. Capture stdout separately from stderr. Import, preview, version and pack print a JSON object on success. A completed `check --json` returns `packs`, `errors`, `warnings` and `metrics`, including on a validation failure. Setup or argument errors can exit before a report exists. Use `--strict` to fail on warnings too.
+- Check the exit status first. Capture stdout separately from stderr. Import, preview, version and pack print a JSON object on success. A completed `check --json` returns `packs`, `errors`, `warnings` and `metrics`, including on a validation failure. If it stops earlier, for example before setup, it prints the same report with the reason in `errors` and exits with 1. Only wrong command-line arguments (exit 2) print no report. Use `--strict` to fail on warnings too.
 - Resolve errors first. Look up `metrics.players[KEY]` for bone, weighting and triangle counts, `metrics.teams[KEY]` for the five player IDs, full squad in table order and `custom_bodies` count, and `metrics.stadiums[KEY]` for actual compiled sizes. Sections can be absent on errors or when there is no corresponding content.
 - Recheck the combined packs after checking one in isolation. Priority and folder name determine the merge order. Use the keys in `content.json` for `--team` and `--stadium`. The numeric IDs of a `check` or `shot` depend on the packs given. Players get the [sticky IDs](sdk.md#how-mods-stay-apart) of their own install, which `check --installed` shows.
 - Converted assets are reused under the ReStreet data folder in `cache/mods`. The inputs include the model, conversion settings, game templates and converter code. See `metrics.cache.hits` and `misses`. Use `RESTREET_NO_MOD_CACHE=1 ./restreet sdk check "$work" --json` for a fresh conversion.
