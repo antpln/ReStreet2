@@ -24,8 +24,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HANG_S = 600  # a file still running after this prints where it is and fails
 # The longest files start first, so that none is left running alone at the end. Only a hint: a wrong or old name costs a little time.
-SLOW = ("test_runtimes.py", "test_mod_releases.py", "test_sdk_release.py", "test_json_protocol.py", "test_play_loop.py", "test_party.py",
-        "test_lockfile.py", "test_lobby.py", "test_controllers.py")
+SLOW = ("test_runtimes.py", "test_manager_kill.py", "test_mod_releases.py", "test_sdk_release.py", "test_json_protocol.py", "test_play_loop.py",
+        "test_party.py", "test_lockfile.py", "test_lobby.py", "test_controllers.py")
 
 
 def split_args(args: list[str]):

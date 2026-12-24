@@ -91,9 +91,15 @@ def remove_regenerable(data: Path, rel: str) -> bool:
     return False
 
 
+LOCK_FD = "RESTREET_INSTALL_LOCK_FD"  # the descriptor that holds the lock, for what this process starts (macOS, Linux)
+
+
 @contextlib.contextmanager
-def install_operation(data: Path):
-    """Serialize writes to the installation and hold the lock while a game uses it."""
+def install_operation(data: Path, doing="changing the installation"):
+    """Serialize writes to the installation and hold the lock while a game uses it. doing: what another command is told is going on.
+
+    What writes for this process must not outlive the lock when this process is killed. macOS and Linux: the lock belongs to the open
+    file, so a child started with keep_lock() holds it too. Windows: a lock belongs to one process, so the children end with it."""
     data.mkdir(parents=True, exist_ok=True)
     with (data / "install-operation.lock").open("a+b") as lock:
         try:
@@ -105,8 +111,86 @@ def install_operation(data: Path):
                 import fcntl
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as e:
-            raise ValueError("ReStreet is playing, preparing a runtime, or changing mods. Finish that operation first.") from e
-        yield
+            raise ValueError(_busy(lock)) from e
+        # after the first byte, the one Windows locks: others may read the rest there
+        lock.truncate(1); lock.seek(1)
+        lock.write(json.dumps({"doing": doing, "pid": os.getpid()}).encode()); lock.flush()
+        outer = os.environ.get(LOCK_FD)
+        os.environ[LOCK_FD] = str(lock.fileno())
+        # a game in its window is left to the player when the command that started it dies (launcher, protocol.rs)
+        children_end = os.name == "nt" and doing != PLAYING
+        if children_end: _children_end_with_us(True)
+        try: yield
+        finally:
+            if outer is None: os.environ.pop(LOCK_FD, None)
+            else: os.environ[LOCK_FD] = outer
+        # Only after a normal end: a stopped operation may leave a part running, which these words are for.
+        lock.truncate(1)
+        if children_end: _children_end_with_us(False)
+
+
+PLAYING = "playing"
+
+
+def _busy(lock) -> str:
+    try:
+        lock.seek(1)
+        holder = json.loads(lock.read())
+        doing, pid = str(holder["doing"]), int(holder["pid"])
+    except (OSError, ValueError, KeyError, TypeError):  # an older ReStreet holds it: it does not say
+        return "ReStreet is playing, preparing a runtime, or changing mods. Finish that operation first."
+    if os.name != "nt":  # there nothing outlives the holder, and os.kill(pid, 0) is Ctrl-C
+        try: os.kill(pid, 0)
+        except ProcessLookupError:
+            return (f"ReStreet was stopped while it was {doing}, and part of it is still running (a compiler, for example). "
+                    "It ends on its own: try again in a few minutes.")
+        except PermissionError: pass
+    return f"ReStreet is {doing}. Finish that operation first."
+
+
+def keep_lock(data: Path) -> dict:
+    """Popen's arguments for a child that writes to the installation: it holds the lock this process has, or was given, until it ends."""
+    if os.name == "nt": return {}
+    try:
+        fd = int(os.environ[LOCK_FD])
+        # the variable also reaches programs that were not given the descriptor: there the number is closed, or another file
+        if os.path.samestat(os.fstat(fd), os.stat(data / "install-operation.lock")): return {"pass_fds": (fd,)}
+    except (KeyError, ValueError, OSError): pass
+    return {}
+
+
+_job = None
+
+
+def _children_end_with_us(on: bool):
+    """Windows: a job object with this process and all it starts from now on. The system closes the job's only handle when this process
+    ends, however it ends, and that ends the others. Off again after a normal end."""
+    global _job
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD), ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("Basic", Basic), ("IoInfo", ctypes.c_uint64 * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    k = ctypes.WinDLL("kernel32")
+    k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    new = _job is None
+    if new: _job = k.CreateJobObjectW(None, None)  # not inheritable: a child with a copy would keep the job open
+    limits = Extended()
+    limits.Basic.LimitFlags = 0x2000 if on else 0  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    # Should Windows refuse, the operation goes on without this: only a killed command would leave its children running.
+    if _job and k.SetInformationJobObject(_job, 9, ctypes.byref(limits), ctypes.sizeof(limits)) and new:  # 9: the extended limits
+        k.AssignProcessToJobObject(_job, k.GetCurrentProcess())
 
 
 def write_json(path: Path, value) -> None:
