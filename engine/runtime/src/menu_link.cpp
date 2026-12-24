@@ -1,0 +1,302 @@
+// The game's menus and what mods add to them (menu_link.hpp).
+#include "ps2/menu_link.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <sstream>
+#include <vector>
+
+#include "ps2/memory.hpp"
+#include "ps2/system.hpp"
+
+namespace ps2::menu {
+
+namespace {
+
+std::uint32_t word(std::uint32_t at) {
+    std::uint32_t v;
+    std::memcpy(&v, g_ram + at, 4);
+    return v;
+}
+void put_word(std::uint32_t at, std::uint32_t v) { std::memcpy(g_ram + at, &v, 4); }
+
+// The value of `name` in "command?a=b&name=value&c=d". rest: everything after it, for a value that is the last thing.
+bool argument(const std::string &text, const char *name, std::string &out, bool rest = false) {
+    const std::string want = std::string(name) + "=";
+    std::size_t at = text.find('?');
+    while (at != std::string::npos) {
+        ++at;
+        if (text.compare(at, want.size(), want) == 0) {
+            at += want.size();
+            out = text.substr(at, rest ? std::string::npos : text.find('&', at) - at);
+            return true;
+        }
+        at = text.find('&', at);
+    }
+    return false;
+}
+
+// Where a key's entry starts (0: none), and how long it is. A damaged table counts as empty past the damage.
+std::uint32_t find(const std::string &key, std::uint32_t &size, std::uint32_t &used) {
+    used = std::min(word(kValues), kMaxValues);
+    const char *const first = reinterpret_cast<const char *>(g_ram + kValues + 4u);
+    for (std::uint32_t at = 0; at < used;) {
+        const auto length = [&](std::uint32_t from) { return static_cast<std::uint32_t>(strnlen(first + from, used - from)); };
+        const std::uint32_t k = length(at), v = at + k + 1u;
+        if (v >= used) break;
+        const std::uint32_t n = length(v);
+        if (v + n >= used) break;
+        size = k + n + 2u;
+        if (key.size() == k && std::memcmp(first + at, key.data(), k) == 0) return kValues + 4u + at;
+        at += size;
+    }
+    size = 0;
+    return 0;
+}
+
+bool plain(const std::string &s) {
+    return std::none_of(s.begin(), s.end(), [](char c) { return c == '&' || static_cast<unsigned char>(c) < 32u; });
+}
+
+std::uint32_t next_random(std::uint32_t x) {  // xorshift32: never 0
+    x ^= x << 13;
+    x ^= x >> 17;
+    return x ^ (x << 5);
+}
+
+std::string seed(const std::string &key, std::uint32_t value) {
+    // spread, so that seeds 1 and 2 do not begin alike
+    value = (value ^ 0x9E3779B9u) * 2654435761u;
+    return set_value("random:" + key, std::to_string(value ? value : 1u));
+}
+
+std::string answer_mod(const std::string &text) {
+    std::string sub, key, value;
+    argument(text, "sub", sub);
+    argument(text, "key", key);
+    if (sub == "version") return "version=" + std::to_string(kVersion);
+    if (sub == "get") {
+        const bool has = get_value(key, value);
+        return "value=" + value + "&has=" + (has ? "1" : "0");
+    }
+    if (sub == "set") {
+        argument(text, "value", value, true);
+        const std::string why = set_value(key, value);
+        return why.empty() ? "ok=1" : "error=" + why;
+    }
+    if (sub == "seed") {
+        argument(text, "value", value);
+        const std::string why = seed(key, static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
+        return why.empty() ? "ok=1" : "error=" + why;
+    }
+    if (sub == "random") {
+        std::string count;
+        argument(text, "n", count);
+        const std::uint32_t n = static_cast<std::uint32_t>(std::strtoul(count.c_str(), nullptr, 10));
+        if (!get_value("random:" + key, value)) {
+            if (const std::string why = seed(key, 0); !why.empty()) return "error=" + why;
+            get_value("random:" + key, value);
+        }
+        const std::uint32_t x = next_random(static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
+        set_value("random:" + key, std::to_string(x ? x : 1u));
+        return "value=" + std::to_string(n ? static_cast<std::uint32_t>(static_cast<std::uint64_t>(x) * n >> 32) : 0u);
+    }
+    return "error=unknown command";
+}
+
+// "..._bgo:SECTION:SUB:BACKGROUND:CONTEXT_OLDCONTEXT", the id the screen manager makes of Click("go:SECTION:SUB:BACKGROUND:CONTEXT")
+bool answer_go(const std::string &text, std::string &answer) {
+    if (text.rfind("NavTo?sub=navTo&", 0) != 0) return false;
+    const std::size_t at = text.find("_bgo:");
+    if (at == std::string::npos) return false;
+    std::vector<std::string> part(1);
+    for (std::size_t i = at + 5; i < text.size(); ++i) {
+        if (text[i] == ':') part.emplace_back();
+        else part.back() += text[i];
+    }
+    if (part.size() != 5) return false;
+    part[4].resize(std::min(part[4].size(), part[4].find('_')));
+    answer = "startAtSection=" + part[0] + "&startAtSubSection=" + part[1] + "&startAtBackground=" + (part[2].empty() ? "useCurrent" : part[2]) +
+             "&startAtContext=" + part[3] + "&forceReload=1";
+    return true;
+}
+
+bool logging() {
+    static const bool on = std::getenv("PS2_MENU_LOG") != nullptr;
+    return on;
+}
+
+// -- menu tests ----------------------------------------------------------------------------------------------------------------------
+
+struct Script {
+    std::vector<std::vector<std::string>> steps;  // [0] is the line's number
+    std::size_t at = 0;
+    std::uint64_t until = 0, rest = 0;  // the frame this step fails at; the frame the next one may start at
+    std::string ask, told;              // what the screen manager is asked for next, and its last word
+    bool waiting = false, on = false;
+};
+Script g_script;
+std::string g_screen;  // the screen that last said it is there
+
+void fail(const std::string &why) {
+    const auto &step = g_script.steps[g_script.at];
+    std::fprintf(stderr, "[menu-test] FAIL line %s, frame %llu, screen %s: %s\n", step[0].c_str(), static_cast<unsigned long long>(g_frames), g_screen.c_str(),
+                 why.c_str());
+    g_script.on = false;
+    halt("menu script failed");
+}
+
+// "mod?sub=probe&value=V" comes every frame from the screen manager of a test layer (tools/menu_test.py): V answers the last question.
+std::string answer_probe(const std::string &text) {
+    std::string value;
+    if (argument(text, "value", value, true)) g_script.told = "=" + value;
+    std::string ask;
+    ask.swap(g_script.ask);
+    return ask.empty() ? "ask=0" : ask;
+}
+
+}
+
+bool get_value(const std::string &key, std::string &value) {
+    std::uint32_t size, used;
+    value.clear();
+    const std::uint32_t at = key.empty() ? 0u : find(key, size, used);
+    if (!at) return false;
+    value.assign(reinterpret_cast<const char *>(g_ram + at) + key.size() + 1u, size - key.size() - 2u);
+    return true;
+}
+
+std::string set_value(const std::string &key, const std::string &value) {
+    if (key.empty() || key.size() > kMaxKey || !plain(key)) return "a key has 1 to 96 characters and no &";
+    if (value.size() > kMaxValue || !plain(value)) return "a value has up to 1024 characters and no &";
+    std::uint32_t size, used;
+    const std::uint32_t at = find(key, size, used), first = kValues + 4u, add = static_cast<std::uint32_t>(key.size() + value.size()) + 2u;
+    if (used - size + add > kMaxValues) return "no room for more values";
+    std::uint32_t end = first + used;
+    if (at) {  // the others move up, and what is left behind is zero: equal values are equal memory
+        std::memmove(g_ram + at, g_ram + at + size, end - at - size);
+        end -= size;
+        std::memset(g_ram + end, 0, size);
+    }
+    std::memcpy(g_ram + end, key.c_str(), key.size() + 1u);
+    std::memcpy(g_ram + end + key.size() + 1u, value.c_str(), value.size() + 1u);
+    put_word(kValues, end + add - first);
+    return "";
+}
+
+bool command(const std::string &text, std::string &answer) {
+    if (std::string scr; text.rfind("OnInitScreen?", 0) == 0 && argument(text, "scr", scr)) {
+        g_screen = scr;
+        if (g_script.on || logging()) std::fprintf(stderr, "[menu] frame %llu screen %s\n", static_cast<unsigned long long>(g_frames), scr.c_str());
+        return false;
+    }
+    if (text.rfind("mod?", 0) == 0) {
+        answer = text.rfind("mod?sub=probe", 0) == 0 ? answer_probe(text) : answer_mod(text);
+        return true;
+    }
+    return answer_go(text, answer);
+}
+
+void frame() {
+    static const bool loaded = [] {
+        const char *path = std::getenv("PS2_MENU_SCRIPT");
+        if (!path) return false;
+        std::ifstream in(path);
+        std::string line;
+        for (int n = 1; std::getline(in, line); ++n) {
+            std::istringstream words(line);
+            std::vector<std::string> step{std::to_string(n)};
+            for (std::string w; words >> w && w[0] != '#';) step.push_back(w);
+            if (step.size() > 1) g_script.steps.push_back(step);
+        }
+        g_script.on = true;
+        if (!g_script.steps.empty()) return true;
+        std::fprintf(stderr, "[menu-test] FAIL no steps in %s\n", path);
+        halt("menu script failed");
+    }();
+    if (!loaded || !g_script.on || g_frames < g_script.rest) return;
+    auto &s = g_script;
+    if (s.at == s.steps.size()) {
+        std::fprintf(stderr, "[menu-test] PASS %zu steps, frame %llu\n", s.steps.size(), static_cast<unsigned long long>(g_frames));
+        s.on = false;
+        halt("menu script finished");
+    }
+    const auto &step = s.steps[s.at];
+    const std::string &what = step[1];
+    const auto text = [&](std::size_t i) { return i < step.size() ? step[i] : std::string(); };
+    const auto number = [&](std::size_t i, std::uint64_t otherwise) { return i < step.size() ? std::strtoull(step[i].c_str(), nullptr, 10) : otherwise; };
+    const auto done = [&](std::uint64_t rest = 0) {
+        s.waiting = false;
+        s.rest = g_frames + rest;
+        ++s.at;
+    };
+    const bool first = !s.waiting;
+    s.waiting = true;
+    if (what == "wait") done(number(2, 60));
+    else if (what == "screen") {
+        if (first) s.until = g_frames + number(3, 1500);
+        if (g_screen == text(2)) done(30);  // its first frames: a press now would be lost
+        else if (g_frames >= s.until) fail("still not at " + text(2));
+    } else if (what == "press") {
+        const std::uint64_t hold = number(3, 8);
+        Press press;
+        if (!parse_press(std::to_string(g_frames) + ":" + text(2) + ":" + std::to_string(hold), press)) return fail("no button " + text(2));
+        g_options.presses.push_back(press);
+        done(hold + number(4, 16));
+    } else if (what == "shot") {
+        auto &at = g_options.frame_capture_frames;
+        at.insert(std::upper_bound(at.begin(), at.end(), g_frames), g_frames);
+        std::fprintf(stderr, "[menu-test] shot %s frame %llu\n", text(2).c_str(), static_cast<unsigned long long>(g_frames));
+        done(1);
+    } else if (what == "expect" || what == "value") {
+        std::string want = text(3);
+        for (std::size_t i = 4; i < step.size(); ++i) want += " " + step[i];
+        if (first) {
+            s.until = g_frames + 180;
+            s.told.clear();
+        }
+        if (!first && !s.told.empty()) {
+            const std::string got = s.told.substr(1);
+            if (what == "value") {
+                std::fprintf(stderr, "[menu-test] value %s = %s\n", text(2).c_str(), got.c_str());
+                return done();
+            }
+            if (got == want) return done();
+            if (g_frames >= s.until) return fail(text(2) + " is \"" + got + "\", not \"" + want + "\"");
+            s.told.clear();
+        } else if (g_frames >= s.until) return fail("the screen manager does not answer");
+        s.ask = "ask=get&path=" + text(2);
+    } else if (what == "go") {
+        s.ask = "ask=go&section=" + text(2) + "&sub=" + text(3) + "&background=" + text(4) + "&context=" + text(5);
+        g_screen.clear();
+        done(2);
+    } else fail("unknown step " + what);
+}
+
+}
+
+// What game/hooks.inc calls.
+extern "C" int ps2_menu_command(std::uint32_t at, std::uint32_t answer_at, std::uint32_t room) {
+    using namespace ps2::menu;
+    const char *p = reinterpret_cast<const char *>(ps2::g_ram + (at & 0x1FFFFFFu));
+    const std::string text(p, strnlen(p, std::min<std::size_t>(0x2000u, 0x2000000u - (at & 0x1FFFFFFu))));
+    std::string answer;
+    const bool ours = command(text, answer);
+    if (logging() && text.rfind("mod?sub=probe", 0) != 0)
+        std::fprintf(stderr, "[menu] frame %llu > %s%s%s\n", static_cast<unsigned long long>(ps2::frame_count()), text.c_str(), ours ? "\n[menu] < " : "", ours ? answer.c_str() : "");
+    if (!ours) return -1;
+    if (answer.size() + 1u > room) answer.resize(room - 1u);
+    std::memcpy(ps2::g_ram + answer_at, answer.c_str(), answer.size() + 1u);
+    return static_cast<int>(answer.size());
+}
+extern "C" void ps2_menu_answered(std::uint32_t at) {
+    if (ps2::menu::logging()) std::fprintf(stderr, "[menu] < %s\n", at ? reinterpret_cast<const char *>(ps2::g_ram + (at & 0x1FFFFFFu)) : "");
+}
+extern "C" void ps2_menu_load(std::uint32_t at) {
+    if (ps2::menu::logging())
+        std::fprintf(stderr, "[menu] frame %llu load %s\n", static_cast<unsigned long long>(ps2::frame_count()), reinterpret_cast<const char *>(ps2::g_ram + (at & 0x1FFFFFFu)));
+}

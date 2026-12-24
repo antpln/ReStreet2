@@ -87,6 +87,7 @@ else()
         recomp/r5900.cpp
         runtime/src/system.cpp
         runtime/src/save_extension.cpp
+        runtime/src/menu_link.cpp
         runtime/src/netplay.cpp
         runtime/src/kernel.cpp
         runtime/src/hw.cpp

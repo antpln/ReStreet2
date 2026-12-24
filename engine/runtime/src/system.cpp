@@ -10,6 +10,7 @@
 #include "iop/sio2.hpp"
 #include "iop/spu2.hpp"
 #include "ipu/ipu.hpp"
+#include "ps2/menu_link.hpp"
 #include "ps2/netplay.hpp"
 #include "ps2/crash.hpp"
 #include "ps2/disc.hpp"
@@ -440,6 +441,7 @@ void vblank() {
     }
     report_load();
     time_frames();
+    menu::frame();
     apply_presses();
     latch_pads();
     quick::frame_check();
