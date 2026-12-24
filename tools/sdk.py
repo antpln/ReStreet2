@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Make mods for ReStreet 2. Guide: docs/sdk.md.
 
-  ./restreet sdk new KIND NAME          a working mod to change: team, player, model, stadium, shirt, texture, rules, memory
+  ./restreet sdk new KIND NAME          a working mod to change: team, player, model, stadium, shirt, texture, rules, memory,
+                                        menu-style, menu-entry, menu-list, menu-match (docs/menus.md)
                                         (written to ~/.local/share/restreet/mods/NAME; --into DIR for elsewhere)
   ./restreet sdk check [MOD] [--json] [--target ID] [--installed]   validate packs and report compiled asset budgets; --installed: with the mods that are on
   ./restreet sdk import player IN OUT   fit a skinned glTF/GLB to the game (--config JSON, --atlas PNG, --bones)
@@ -18,6 +19,7 @@
   ./restreet sdk picture MOD KEY        puts a picture of the game (KEY from `list textures`) into the mod, to repaint
   ./restreet sdk get FILE OUT           a file from your disc (do not share it)
   ./restreet sdk pack MOD [--source] [--release]    use distribution.json (--dry-run to inspect, --out ZIP)
+  ./restreet sdk menu ...               the game's menus: list, show, find, commands, map, test, preview (docs/menus.md)
   ./restreet sdk schema                 JSON Schema of content.json
   ./restreet sdk rig OUT.glb            the game's skeleton as a GLB armature, to model and weight a character on
 """
@@ -30,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
 import sdk_errors  # noqa: E402
 
-KINDS = ("team", "player", "model", "stadium", "shirt", "texture", "rules", "memory")
+KINDS = ("team", "player", "model", "stadium", "shirt", "texture", "rules", "memory", "menu-style", "menu-entry", "menu-list", "menu-match")
 MODS = paths.HOME / "mods"
 PLAY = paths.HOME / "layers" / "play"
 
@@ -142,6 +144,11 @@ def fill(kind, name, at):
     elif kind == "memory":
         content["memory"] = []
         print('Entries: {"address": "0x4c1234", "bytes": 4, "value": 1.5, "why": "..."} (docs/sdk.md, Memory)')
+    elif kind.startswith("menu-"):
+        import menu_templates
+        content["menus"], steps = menu_templates.KINDS[kind](name.lower() if name.lower() == name else name, title[:20])
+        (at / "test.menu").write_text(steps)
+        print(f"Play its test: ./restreet sdk menu test {at / 'test.menu'} {at} --out DIR")
     import versions, mod_releases
     components = versions.components()
     meta = {"name": title, "version": "0.1.0", "priority": 50, "sdk": versions.format_version("mod"),
@@ -505,7 +512,7 @@ def shot(mods, out, team, stadium, frames, every, keep, renderer="classic", extr
 
 
 def schema():
-    import mod_camera, mod_content
+    import menu_content, mod_camera, mod_content
     profile = {"type": "object", "minProperties": 1, "additionalProperties": False,
                "not": {"required": ["distance", "distance_scale"]},
                "properties": {key: {"type": "number", "minimum": low, "maximum": high}
@@ -558,7 +565,8 @@ def schema():
                 "artist": {"type": "string", "maxLength": 60}, "album": {"type": "string", "maxLength": 60},
                 "bpm": {"type": "number", "minimum": 40, "maximum": 250}}}]}}}}},
         "memory": {"type": "array", "items": {"type": "object", "required": ["address", "value"], "additionalProperties": False, "properties": {
-            "address": {"type": ["string", "integer"]}, "bytes": {"enum": [1, 2, 4]}, "value": {"type": "number"}, "why": {"type": "string"}}}}}}, indent=1))
+            "address": {"type": ["string", "integer"]}, "bytes": {"enum": [1, 2, 4]}, "value": {"type": "number"}, "why": {"type": "string"}}}},
+        "menus": menu_content.schema()}}, indent=1))
 
 
 # What stops a command because of the modder's files, options or setup: said in one line.

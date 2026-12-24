@@ -92,7 +92,8 @@ class Pack:
             where = f"menus.screens.{key}"
             if not KEY.match(key): raise MenuError(f"{where}: a screen's name is lowercase letters and digits (up to 16)")
             fields(where, s, {"title", "like", "background", "rows", "items", "parts", "open", "prompts"}, ("title",))
-            self.screen(where, s)
+            if "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default")
+        for key, s in self.screens.items(): self.screen(f"menus.screens.{key}", s)  # they can lead to each other
         self.add = fields("menus.add", d.get("add", {}), d.get("add", {}))
         for name, rows in self.add.items():
             where = f"menus.add.{name}"
@@ -321,7 +322,6 @@ class Pack:
         """Everything of a screen but its picture, as script."""
         self.results = set()
         if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
-        if "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default")
         r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x"})
         for k in ("x", "y", "value_x"):
             if k in r: number(f"{where}.rows.{k}", r[k], 0, 640)
@@ -355,6 +355,42 @@ AFTER_MATCH, RESULT = "f_INGAME_i_1000", TOOLS / "apt" / "menu_result.as"
 ALIGN = {"left": 0, "right": 1, "centre": 2}
 LANGUAGES = {"en": "LANGUAGE_FE_ENGLISH", "fr": "LANGUAGE_FE_FRENCH", "de": "LANGUAGE_FE_GERMAN", "es": "LANGUAGE_FE_SPANISH", "it": "LANGUAGE_FE_ITALIAN"}
 HELPERS = "function mod_min(a, b) { return a < b ? a : b; }\nfunction mod_max(a, b) { return a > b ? a : b; }\n"
+
+
+def schema() -> dict:
+    """The menus section, for sdk schema. What names lead to is checked by Pack."""
+    text = {"type": "string", "maxLength": MAX_TEXT}
+    expr = {"type": ["string", "number", "boolean"], "description": "an expression over the mod's values, such as wins > 3"}
+    obj = lambda required=(), **p: {"type": "object", "additionalProperties": False, "properties": p, **({"required": list(required)} if required else {})}
+    names = lambda of: {"type": "object", "additionalProperties": of}
+    num = lambda low, high: {"type": "number", "minimum": low, "maximum": high}
+    ref = lambda n: {"$ref": f"#/properties/menus/$defs/{n}"}
+    thing = {"oneOf": [{"type": ["string", "integer"]}, obj(("value",), value=expr)]}
+    amount = lambda low, high: {"oneOf": [{"type": "integer", "minimum": low, "maximum": high}, obj(("value",), value=expr)]}
+    ink = {"type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"}
+    four = {"type": "array", "items": thing, "minItems": 4, "maxItems": 4, "description": "the goalkeeper first"}
+    do = {"type": "array", "items": ref("action")}
+    actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}), obj(("back",), back={"const": True}),
+               obj(("set",), set=names(expr)), obj(("random", "of"), random={"type": "string"}, of=expr), obj(("sound",), sound={"type": "string", "pattern": "^k[A-Z][A-Z0-9_]+$"}),
+               obj(("if", "then"), **{"if": expr, "then": do, "else": do}),
+               obj(("match",), match=obj(("home", "away", "then"), home=thing, away=thing, stadium=thing, home_players=four, away_players=four,
+                   difficulty={"oneOf": [{"enum": list(DIFFICULTY)}, obj(("value",), value=expr)]}, end={"enum": list(ENDS)}, target=amount(1, 1000000), seconds=amount(10, 3600),
+                   ball=amount(1, 13), head_start={"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 20}, "minItems": 2, "maxItems": 2},
+                   pads={"type": "array", "items": {"enum": list(PAD_SIDES)}, "maxItems": 4}, then={"type": "string"}))]
+    row = obj(("text",), text=text, value=text, do=do, toggle={"type": "string"},
+              choice=obj(("value", "options"), value={"type": "string"}, options={"type": "array", "items": text, "minItems": 2, "maxItems": 64}),
+              slider=obj(("value", "min", "max"), value={"type": "string"}, min={"type": "number"}, max={"type": "number"}, step={"type": "number", "exclusiveMinimum": 0}),
+              each={"oneOf": [{"enum": ["teams", "stadiums"]}, obj(("players",), players=thing)]}, **{"if": expr})
+    rows = {"type": "array", "items": ref("row"), "maxItems": MAX_ROWS}
+    part = obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), colour=ink, align={"enum": list(ALIGN)}, **{"if": expr})
+    screen = obj(("title",), title=text, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
+                 rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
+                 parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
+    clip = obj(x=num(-2000, 2000), y=num(-2000, 2000), scale=num(0.01, 20), colour=ink, visible={"type": "boolean"}, text=text)
+    return {**obj(version={"type": "integer", "minimum": 1, "maximum": MENUS_VERSION}, values=names({"type": ["number", "boolean", "string"]}),
+                  texts=names(obj(("en",), **{l: text for l in LANGUAGES})), screens={**names(ref("screen")), "propertyNames": {"pattern": "^[a-z][a-z0-9]{0,15}$"}},
+                  add=names(rows), change=names(obj(clips=names(clip), texts=names(text)))),
+            "$defs": {"action": {"oneOf": actions}, "row": row, "screen": screen}}
 
 
 def colour(where, text) -> int:
