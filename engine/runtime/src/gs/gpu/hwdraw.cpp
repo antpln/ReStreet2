@@ -3904,6 +3904,10 @@ Tgt *pick_layout_source(const LiveBatch &b, Tgt &T, std::vector<std::uint8_t> &f
     if (b.zwrite) pages_of(b.zbp, b.fbw, b.zpsm, std::max(b.minx, 0), std::max(b.miny, 0), b.maxx, b.maxy, written);
     Tgt *S = nullptr;
     Pg read;
+    const auto none = [&]() -> Tgt * {  // the setups marked so far read their textures from memory after all: batch() takes a mark as "S is there"
+        fed.assign(nset, 0);
+        return nullptr;
+    };
     for (std::uint32_t i = 0; i < nset; ++i) {
         const std::uint32_t *s = b.setups + static_cast<std::size_t>(i) * kSetupWords;
         if (!(s[0] & 2u) || replacement::active(s)) continue;
@@ -3913,24 +3917,21 @@ Tgt *pick_layout_source(const LiveBatch &b, Tgt &T, std::vector<std::uint8_t> &f
         Tgt *hit = nullptr;
         for (auto &t : LV.targets)
             if (t.get() != &T && t->g && !t->drawn.empty() && (t->dpages & tp).any()) {
-                if (hit) return nullptr;  // two pictures under one texture
+                if (hit) return none();  // two pictures under one texture
                 hit = t.get();
             }
         if (!hit) continue;
-        if (hit->fpsm != 0 || (hit->fbp & 31u) || mu == 3 || mv == 3 || tw > 10 || th > 10) return nullptr;
-        if ((tp & ~hit->pages).any() || (tp & written).any()) return nullptr;
-        if (fine_on && g_gpu.ctx->scale > 1 && (s[0] & 16384u)) return nullptr;  // the filter between samples reads the picture another way
-        if (S && S != hit) return nullptr;
+        if (hit->fpsm != 0 || (hit->fbp & 31u) || mu == 3 || mv == 3 || tw > 10 || th > 10) return none();
+        if ((tp & ~hit->pages).any() || (tp & written).any()) return none();
+        if (fine_on && g_gpu.ctx->scale > 1 && (s[0] & 16384u)) return none();  // the filter between samples reads the picture another way
+        if (S && S != hit) return none();
         S = hit;
         fed[i] = 4;
         read |= tp;
     }
     if (!S) return nullptr;
     for (auto &t : LV.targets)
-        if (t.get() != S && ((!t->drawn.empty() && (t->dpages & read).any()) || (!t->zdrawn.empty() && (t->zdpages & read).any()))) {
-            fed.assign(nset, 0);
-            return nullptr;
-        }
+        if (t.get() != S && ((!t->drawn.empty() && (t->dpages & read).any()) || (!t->zdrawn.empty() && (t->zdpages & read).any()))) return none();
     // the picture's rows of pages that the textures read (made current: a part never loaded, or stale, is loaded from memory)
     const std::uint32_t first_page = S->fbp >> 5;
     for (std::uint32_t p = 0; p < 512; ++p) {
