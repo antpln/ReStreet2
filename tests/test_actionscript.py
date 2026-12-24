@@ -28,6 +28,10 @@ class Script(unittest.TestCase):
     def test_texts(self):
         self.assertEqual(result('a = "x" + 1 + 2; b = "say \\"hi\\"";')["a"], "x12")
 
+    def test_conversions_are_instructions(self):
+        v = result('a = Number("4") + 1; b = String(4) + 1; c = int(7 / 2);')
+        self.assertEqual((v["a"], v["b"], v["c"]), (5, "41", 3))
+
     def test_conditions(self):
         v = result('a = 1 < 2 && 3 >= 3; b = false || 5; c = 0 && boom(); d = x > 3 ? "big" : "small"; e = !(1 == 2); f = 2 != 2;', x=4)
         self.assertEqual([v[k] for k in "abcdef"], [True, 5, 0, "big", True, False])
@@ -35,6 +39,10 @@ class Script(unittest.TestCase):
     def test_loops(self):
         v = result("n = 0; for (i = 0; i < 10; i++) { if (i == 3) continue; if (i == 6) break; n += i; } k = 5; while (k > 0) { k -= 2; }")
         self.assertEqual((v["n"], v["k"]), (0 + 1 + 2 + 4 + 5, -1))
+
+    def test_a_loop_with_its_own_variable(self):
+        v = result("function sum(l) { var t = 0; for (var i = 0, n = l.length; i < n; i++) { t += l[i]; } return t; } a = sum([3, 4, 5]); b = sum([]);")
+        self.assertEqual((v["a"], v["b"], "i" in v), (12, 0, False))
 
     def test_functions_and_objects(self):
         v = result("""function add(a, b) { var c = a + b; return c; }

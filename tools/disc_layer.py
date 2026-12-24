@@ -15,6 +15,7 @@ from pathlib import Path
 
 SECTOR = 2048
 TABLE = Path(__file__).resolve().with_name("disc_table.json")
+FE_SIZE_AT = 0x47CD64  # FE.VIV's size in the program's data (its sector is the word before)
 SPARE = (0x90000, 0xA0000)  # where a longer file table goes (disc_table.json, "spare") and must end: the radio stations' table follows
 
 
@@ -41,6 +42,13 @@ class Layer:
         self.added: list[str] = []
         self.extended: dict[str, tuple[int, bytes]] = {}  # name -> (its new sector, the bytes that follow its own)
         self.attached: dict[str, tuple[int, bytes]] = {}  # name -> (a sector past the end of the disc, bytes its index leads to)
+        for name in [n for n in self.rows if n.endswith("+") and n[:-1] in self.rows]:
+            i, f = self.rows[name]
+            own = self.rows[name[:-1]][1]
+            if int(f[2]) == int(own[2]) + (int(own[3]) + SECTOR - 1) // SECTOR: continue  # extend(): right after the file's own bytes
+            self.attached[name[:-1]] = (int(f[2]), self.path(name).read_bytes())  # attach() of the layer this one is made from
+            del self.rows[name]
+            self.lines[i] = ""
 
     def path(self, name: str) -> Path:
         p = Path(self.rows[name.upper()][1][5])
@@ -84,16 +92,30 @@ class Layer:
 
     def attach_at(self, name: str) -> int:
         """Where in the file the bytes of the next attach() start."""
-        return (self.past_end() - int(self.rows[name.upper()][1][2])) * SECTOR
+        name = name.upper()
+        start = int(self.rows[name][1][2])
+        if name in self.attached:
+            at, data = self.attached[name]
+            return (at - start + (len(data) + SECTOR - 1) // SECTOR) * SECTOR
+        return (self.past_end() - start) * SECTOR
 
     def attach(self, name: str, data: bytes) -> int:
         """Bytes past the end of the disc that count as part of a file which must keep its sector and has no room to grow: the file's size
-        is made to reach them, over the files in between. Only for an archive with an index that says where to read. Returns that size."""
+        is made to reach them, over the files in between. Only for an archive with an index that says where to read. Bytes attached before
+        stay in front of them. Returns that size."""
         name = name.upper()
-        if name in self.moved or name in self.extended or name in self.attached: raise ValueError(f"{name} cannot have bytes attached")
+        if name in self.moved or name in self.extended: raise ValueError(f"{name} cannot have bytes attached")
         size = self.attach_at(name) + len(data)
-        self.attached[name] = (self.past_end(), data)
+        at, before = self.attached.get(name, (self.past_end(), b""))
+        self.attached[name] = (at, before + bytes(-len(before) % SECTOR) + data)
         return size
+
+    def attached_bytes(self, name: str, at: int, size: int) -> bytes:
+        """What an index entry past the file's own bytes leads to."""
+        start, data = self.attached.get(name.upper(), (0, b""))
+        at -= (start - int(self.rows[name.upper()][1][2])) * SECTOR
+        if at < 0 or at + size > len(data): raise ValueError(f"{name}: its index leads outside the file")
+        return data[at:at + size]
 
     def total_sectors(self) -> int:
         return next((int(l.split("\t")[1]) for l in self.lines if l.startswith("TOTAL_SECTORS")), 0)
@@ -124,6 +146,13 @@ class Layer:
                 start, size = place(name)
                 out += [f"1 {at + 4:x} 4 {start:x}", f"1 {at + 8:x} 4 {size:x}"]
         return out
+
+    def boot_patches(self) -> list[str]:
+        """Memory edits for before the program starts. FE.VIV is also in the program itself: its size there must reach what was attached."""
+        name = "DATA/APTANIMS/FE.VIV"
+        if name not in self.attached: return []
+        at, data = self.attached[name]
+        return [f"0 {FE_SIZE_AT:x} 4 {(at - int(self.rows[name][1][2])) * SECTOR + len(data):x}"]
 
     def hole(self, size: int) -> int:
         """A sector inside the largest gap between files."""
@@ -184,7 +213,7 @@ class Layer:
             lines.append("\t".join(["FILE", "0", str(start), str(len(data)), f"{name}+", str(final / "files" / f"{name}+")]))
         last = self.past_end()
         lines = [f"TOTAL_SECTORS\t{max(last, int(l.split(chr(9))[1]))}\t" + "\t".join(l.split("\t")[2:]) if l.startswith("TOTAL_SECTORS") else l
-                 for l in lines]
+                 for l in lines if l]
         (out / "disc_meta.bin").write_bytes(meta)
         (out / "disc_manifest.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
 

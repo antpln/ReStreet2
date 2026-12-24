@@ -84,6 +84,24 @@ class Menus(unittest.TestCase):
         end = struct.unpack_from(">I", bh, 16 + 16 * 4)[0]
         self.assertTrue(all(at + size <= end for at, size, _, _ in rows.values()))
 
+    def test_a_layer_made_from_a_layer_keeps_its_screens(self):
+        """The built-in screens' layer, then the mods' on top of it."""
+        first = disc_layer.Layer(self.disc)
+        fe = archive.Archive(first); fe.put(archive.Screen("f_MINE_i_0001", movie("mine"))); fe.save(); first.write(self.at / "one")
+        second = disc_layer.Layer(self.at / "one")
+        fe = archive.Archive(second)
+        self.assertIn("f_MINE_i_0001", fe)
+        self.assertLessEqual(set(second.patches()), set(first.patches()))  # the first layer's are given to the game too
+        fe.put(archive.Screen("f_OTHER_i_0001", movie("other"))); fe.put(archive.Screen("menu_item", movie("changed"))); fe.save(); second.write(self.at / "two")
+        layer = disc_layer.Layer(self.at / "two")
+        start, whole = int(layer.rows[FE][1][2]) * 2048, archive.Archive(layer)
+        for name in ("f_MAIN_i_0100", "menu_item", "f_MINE_i_0001", "f_OTHER_i_0001"):
+            at, size, _, _ = whole.rows[whole.names.index(name)]
+            self.assertEqual(reads(self.at / "two", start + at, size), whole.stored(name))
+            title = {"f_MINE_i_0001": "mine", "f_OTHER_i_0001": "other", "menu_item": "changed"}.get(name, name)
+            self.assertIn(title, [i.value for i in whole.read(name).movie.frames[1][-1].code])
+        self.assertEqual(reads(self.at / "two", start, len(first.read(FE))), first.read(FE))
+
     def test_nothing_changed_leaves_the_layer_alone(self):
         layer = disc_layer.Layer(self.disc)
         self.assertEqual(archive.Archive(layer).save(), {})

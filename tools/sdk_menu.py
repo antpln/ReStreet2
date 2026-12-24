@@ -244,9 +244,26 @@ def add_arguments(sub):
     q = s.add_parser("commands"); q.add_argument("word", nargs="?"); q.add_argument("--json", action="store_true")
     q = s.add_parser("map"); q.add_argument("--out", type=Path, required=True)
     s.add_parser("verify")
+    for name in ("test", "preview"):
+        q = s.add_parser(name, help="play a menu test" if name == "test" else "open one screen and take its picture")
+        q.add_argument("what", help="a file of steps" if name == "test" else "a screen"); q.add_argument("mods", nargs="*"); q.add_argument("--out", type=Path, required=True)
+        q.add_argument("--renderer", choices=("classic", "gpu"), default="gpu"); q.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
+        if name == "preview": q.add_argument("--background", default="f_bg_default"); q.add_argument("--context", default="MAIN"); q.add_argument("--press", action="append", default=[], help="buttons to press before the last picture")
 
 
 def main(a) -> int:
+    if a.action in ("test", "preview"):
+        import menu_test, sdk
+        folders = [sdk.mod_folder(m) for m in a.mods]
+        if a.action == "test": steps = menu_test.read_steps(a.what)
+        else:
+            m = re.fullmatch(r"f_([A-Za-z]+)_(?:i_)?(\w+)", a.what)
+            if not m: raise ValueError(f"{a.what} is not a screen's name (f_MAIN_i_0300). Parts and backgrounds show only inside a screen.")
+            steps = [*menu_test.TO_MAIN, f"go {m[1]} {m[2]} {a.background} {a.context}", "wait 150", "shot screen",
+                     *(x for b in a.press for x in (f"press {b}", "wait 60", f"shot after-{b}"))]
+        r = menu_test.run(steps, a.out, folders, renderer=a.renderer, env=a.env)
+        print(json.dumps(r))
+        return 0 if r["ok"] else 1
     menus = Menus()
     if a.action == "list":
         rows = []

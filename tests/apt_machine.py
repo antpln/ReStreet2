@@ -52,6 +52,9 @@ def run(movie, code, variables=None, on_command=None, limit=100000):
             elif op == "push_this": stack.append(this)
             elif op == "push_global": stack.append(root.setdefault("_global", Clip()))
             elif op == "pop": pop()
+            elif op == "to_number": stack.append(number(pop()))
+            elif op == "to_string": stack.append(text(pop()))
+            elif op == "to_integer": stack.append(int(number(pop())))
             elif op == "duplicate": stack.append(stack[-1])
             elif op == "not": stack.append(not pop())
             elif op == "add":
@@ -91,8 +94,7 @@ def run(movie, code, variables=None, on_command=None, limit=100000):
                 n = pop(); args = [pop() for _ in range(pop())]
                 if op == "new_object": stack.append([] if n == "Array" else Clip()); continue
                 s = find(n)
-                stack.append({"Number": lambda: number(args[0]), "String": lambda: text(args[0]), "int": lambda: int(number(args[0]))}[n]() if s is None and n in ("Number", "String", "int")
-                             else call(s[n] if s is not None else UNDEFINED, args, this))
+                stack.append(call(s[n] if s is not None else UNDEFINED, args, this))
             elif op == "call_method":
                 n, o = pop(), pop(); args = [pop() for _ in range(pop())]
                 if isinstance(o, str): stack.append({"split": lambda: o.split(args[0]), "substr": lambda: o[int(args[0]):][:int(args[1]) if len(args) > 1 else None], "charAt": lambda: o[int(args[0]):][:1], "indexOf": lambda: o.find(args[0])}[n]())

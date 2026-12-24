@@ -22,6 +22,7 @@ TOKEN = re.compile(r"""\s+|//[^\n]*|/\*.*?\*/|(?P<number>\d+\.\d+|\d+)|(?P<text>
 BINARY = [{"||"}, {"&&"}, {"==", "!=", "===", "!=="}, {"<", ">", "<=", ">="}, {"+", "-"}, {"*", "/", "%"}]
 OPERATION = {"+": "add", "-": "subtract", "*": "multiply", "/": "divide", "%": "modulo", "<": "less", ">": "greater", "==": "equals", "===": "strict_equals"}
 WORDS = {"true": "push_true", "false": "push_false", "null": "push_null", "undefined": "push_undefined", "this": "push_this", "_global": "push_global"}
+CONVERT = {"Number": "to_number", "String": "to_string", "int": "to_integer"}
 RESERVED = {"var", "if", "else", "while", "for", "break", "continue", "return", "function", "new", "typeof", "delete", "in", *WORDS}
 
 
@@ -89,14 +90,7 @@ class _Compiler:
         if self.accept(";"): pass
         elif word == "{": self.block()
         elif word == "function" and self.tokens[self.at + 1][0] == "name": self.at += 1; self.function(self.name())
-        elif self.accept("var"):
-            while True:
-                name = self.name()
-                self.emit("push_string", name)
-                if self.accept("="): self.expression(); self.emit("define_local")
-                else: self.emit("declare_local")
-                if not self.accept(","): break
-            self.expect(";")
+        elif word == "var": self.simple(); self.expect(";")
         elif self.accept("if"):
             self.expect("("); self.expression(); self.expect(")")
             self.emit("not"); skip = self.emit("branch_if_true")
@@ -146,7 +140,13 @@ class _Compiler:
         for i in more: i.to = again
 
     def simple(self):
-        """An assignment, ++, --, or an expression whose value is not used."""
+        """A var, an assignment, ++, --, or an expression whose value is not used."""
+        if self.accept("var"):
+            while True:
+                self.emit("push_string", self.name())
+                if self.accept("="): self.expression(); self.emit("define_local")
+                else: self.emit("declare_local")
+                if not self.accept(","): return
         if self.peek() == "command" and self.tokens[self.at + 1][1] == "(":
             self.at += 2; self.expression(); self.expect(","); self.expression(); self.expect(")"); self.emit("command"); return
         if self.accept("delete"): self.reference(self.postfix()); self.emit("delete"); self.emit("pop"); return
@@ -216,13 +216,6 @@ class _Compiler:
         for p in reversed(parts): self.out += p
         self.out.append(push_number(len(parts)))
 
-    def called(self, build):
-        """The call's arguments go before what is called."""
-        before, self.out = self.out, []
-        self.arguments()
-        args, self.out = self.out, before
-        return args
-
     def postfix(self):
         """Returns what was read last: "variable", "member" or "value"."""
         start = len(self.out)
@@ -242,6 +235,8 @@ class _Compiler:
         elif self.accept("function"): self.function(""); what = "value"
         elif self.accept("new"):
             name = self.name(); self.expect("("); self.arguments(); self.emit("push_string", name); self.emit("new_object"); what = "value"
+        elif text in CONVERT and self.tokens[self.at + 1][1] == "(":  # instructions here, not functions: calling them by name does nothing
+            self.at += 2; self.expression(); self.expect(")"); self.emit(CONVERT[text]); what = "value"
         else: self.emit("push_string", self.name()); self.emit("get_variable"); what = "variable"
         while True:
             if self.accept("."): self.emit("push_string", self.name()); self.emit("get_member"); what = "member"

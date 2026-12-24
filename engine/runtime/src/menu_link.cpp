@@ -144,7 +144,7 @@ std::string g_screen;  // the screen that last said it is there
 
 void fail(const std::string &why) {
     const auto &step = g_script.steps[g_script.at];
-    std::fprintf(stderr, "[menu-test] FAIL line %s, frame %llu, screen %s: %s\n", step[0].c_str(), static_cast<unsigned long long>(g_frames), g_screen.c_str(),
+    std::fprintf(stderr, "[menu-test] FAIL line %s, frame %llu, screen %s: %s\n", step[0].c_str(), static_cast<unsigned long long>(frame_count()), g_screen.c_str(),
                  why.c_str());
     g_script.on = false;
     halt("menu script failed");
@@ -191,7 +191,7 @@ std::string set_value(const std::string &key, const std::string &value) {
 bool command(const std::string &text, std::string &answer) {
     if (std::string scr; text.rfind("OnInitScreen?", 0) == 0 && argument(text, "scr", scr)) {
         g_screen = scr;
-        if (g_script.on || logging()) std::fprintf(stderr, "[menu] frame %llu screen %s\n", static_cast<unsigned long long>(g_frames), scr.c_str());
+        if (g_script.on || logging()) std::fprintf(stderr, "[menu] frame %llu screen %s\n", static_cast<unsigned long long>(frame_count()), scr.c_str());
         return false;
     }
     if (text.rfind("mod?", 0) == 0) {
@@ -217,13 +217,15 @@ void frame() {
         if (!g_script.steps.empty()) return true;
         std::fprintf(stderr, "[menu-test] FAIL no steps in %s\n", path);
         halt("menu script failed");
+        return false;
     }();
-    if (!loaded || !g_script.on || g_frames < g_script.rest) return;
+    if (!loaded || !g_script.on || frame_count() < g_script.rest) return;
     auto &s = g_script;
     if (s.at == s.steps.size()) {
-        std::fprintf(stderr, "[menu-test] PASS %zu steps, frame %llu\n", s.steps.size(), static_cast<unsigned long long>(g_frames));
+        std::fprintf(stderr, "[menu-test] PASS %zu steps, frame %llu\n", s.steps.size(), static_cast<unsigned long long>(frame_count()));
         s.on = false;
         halt("menu script finished");
+        return;
     }
     const auto &step = s.steps[s.at];
     const std::string &what = step[1];
@@ -231,32 +233,32 @@ void frame() {
     const auto number = [&](std::size_t i, std::uint64_t otherwise) { return i < step.size() ? std::strtoull(step[i].c_str(), nullptr, 10) : otherwise; };
     const auto done = [&](std::uint64_t rest = 0) {
         s.waiting = false;
-        s.rest = g_frames + rest;
+        s.rest = frame_count() + rest;
         ++s.at;
     };
     const bool first = !s.waiting;
     s.waiting = true;
     if (what == "wait") done(number(2, 60));
     else if (what == "screen") {
-        if (first) s.until = g_frames + number(3, 1500);
+        if (first) s.until = frame_count() + number(3, 1500);
         if (g_screen == text(2)) done(30);  // its first frames: a press now would be lost
-        else if (g_frames >= s.until) fail("still not at " + text(2));
+        else if (frame_count() >= s.until) fail("still not at " + text(2));
     } else if (what == "press") {
         const std::uint64_t hold = number(3, 8);
         Press press;
-        if (!parse_press(std::to_string(g_frames) + ":" + text(2) + ":" + std::to_string(hold), press)) return fail("no button " + text(2));
+        if (!parse_press(std::to_string(frame_count()) + ":" + text(2) + ":" + std::to_string(hold), press)) return fail("no button " + text(2));
         g_options.presses.push_back(press);
         done(hold + number(4, 16));
     } else if (what == "shot") {
         auto &at = g_options.frame_capture_frames;
-        at.insert(std::upper_bound(at.begin(), at.end(), g_frames), g_frames);
-        std::fprintf(stderr, "[menu-test] shot %s frame %llu\n", text(2).c_str(), static_cast<unsigned long long>(g_frames));
+        at.insert(std::upper_bound(at.begin(), at.end(), frame_count()), frame_count());
+        std::fprintf(stderr, "[menu-test] shot %s frame %llu\n", text(2).c_str(), static_cast<unsigned long long>(frame_count()));
         done(1);
     } else if (what == "expect" || what == "value") {
         std::string want = text(3);
         for (std::size_t i = 4; i < step.size(); ++i) want += " " + step[i];
         if (first) {
-            s.until = g_frames + 180;
+            s.until = frame_count() + 180;
             s.told.clear();
         }
         if (!first && !s.told.empty()) {
@@ -266,10 +268,15 @@ void frame() {
                 return done();
             }
             if (got == want) return done();
-            if (g_frames >= s.until) return fail(text(2) + " is \"" + got + "\", not \"" + want + "\"");
+            if (frame_count() >= s.until) return fail(text(2) + " is \"" + got + "\", not \"" + want + "\"");
             s.told.clear();
-        } else if (g_frames >= s.until) return fail("the screen manager does not answer");
-        s.ask = "ask=get&path=" + text(2);
+        } else if (frame_count() >= s.until) return fail("the screen manager does not answer");
+        // "interactive.r_0.label": the screen manager follows one name after the other
+        std::istringstream names(text(2));
+        int n = 0;
+        s.ask.clear();
+        for (std::string name; std::getline(names, name, '.'); ++n) s.ask += "&step" + std::to_string(n) + "=" + name;
+        s.ask = "ask=get&steps=" + std::to_string(n) + s.ask;
     } else if (what == "go") {
         s.ask = "ask=go&section=" + text(2) + "&sub=" + text(3) + "&background=" + text(4) + "&context=" + text(5);
         g_screen.clear();
