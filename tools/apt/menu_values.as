@@ -29,7 +29,11 @@ function modRandom(name, key, n) {
 function modAsk(row, text, names, acts) {
   var all = "";
   for (var i = 0; i < acts.length; i++) {
-    all = all + (i > 0 ? "|" : "") + names[i];
+    if (i > 0) { all = all + "|"; }
+    for (var k = 0; k < names[i].length; k++) {  // the game takes a | in a translation or a value for the next answer
+      var letter = names[i].substr(k, 1);
+      all = all + (letter == "|" ? "/" : letter);
+    }
     row["modAnswer" + i] = acts[i];
   }
   modAsker = row;

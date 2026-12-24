@@ -154,6 +154,11 @@ class Behaviour(unittest.TestCase):
         Packs.bad(self, at, [{"ask": "a", "answers": [{"text": "b", "do": [ask]}]}], "cannot ask again")
         Packs.bad(self, at, [{"ask": "a", "answers": []}], "one to three")
         Packs.bad(self, at, [{"ask": "a", "answers": [{"text": "b|c"}]}], "cannot have a |")
+        for branch in ("then", "else"):  # nor behind an if that may ask
+            Packs.bad(self, at, [{"if": "wins", "then": [], branch: [{"if": "wins", "then": [ask]}]}, {"back": True}], "would not wait")
+        data["texts"]["either"] = {"en": "This | that"}
+        data["screens"]["club"]["items"] = [{"text": "A", "do": [{"ask": "a", "answers": [{"text": "@either"}, {"text": "No"}]}]}]
+        self.assertEqual(Game(M.Pack("a.mod", data), "club").press("next").asked[0][1], "This / that|No")
         Packs.bad(self, ("on",), {"goal": [ask]}, "an event can only")
 
     def test_pictures(self):

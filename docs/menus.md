@@ -177,7 +177,7 @@ In a match without controllers nobody can pause or skip. The screen after it goe
 - Every mod that waits for an event gets it, in the order of `priority`. Actions here are `set`, `random`, `sound` and `if`: an event cannot take the player
   to another screen.
 - The menus stand still while the ball is in play. So `goal` is told at the next pause or at the end, each goal in its order, before `match_paused` or
-  `match_ended`.
+  `match_ended`. Goals after a side's 99th are not told.
 - A match the player quits has no `match_ended`. Matches that end without the game's result screen, such as juggling, have none either.
 
 ## Changing a screen of the game
@@ -224,7 +224,7 @@ gets a memory card and folders of its own, never yours.
 
 `--card FILE` lets a test use and keep a memory card, to test what is saved. It must be a file outside ReStreet's own folder.
 
-`./restreet sdk menu sweep my-menu --out DIR` opens every screen of the game's menus with your mod on and says which do not open. It takes about 5 minutes.
+`./restreet sdk menu sweep my-menu --out DIR` opens every screen of the game with your mod on, first the menus' and then those of a match, and says which do not open. It takes a few minutes; `--only INGAME` does one part.
 
 Your screens are named `f_X`, the letters and digits of the mod's id in capitals, `_` and the screen's name. `interactive` is the open screen, `modV` its values, `modCursor` the chosen row,
 `r_0.topText.text` the words of the first row on screen.

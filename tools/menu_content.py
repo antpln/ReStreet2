@@ -70,6 +70,12 @@ def number(where, value, low, high):
     return value
 
 
+def asks(action, depth=0) -> bool:
+    """Whether an action asks a question, on any way through its ifs."""
+    if not isinstance(action, dict) or depth > MAX_DEPTH: return False
+    return "ask" in action or any(asks(a, depth + 1) for k in ("then", "else") if isinstance(action.get(k), list) for a in action[k])
+
+
 class Pack:
     """One mod's menus, checked against themselves; compiling needs the disc's screens (Menus)."""
 
@@ -205,6 +211,7 @@ class Pack:
             if self.actions > MAX_ACTIONS: raise MenuError(f"{w}: a mod can have {MAX_ACTIONS} actions")
             if not isinstance(a, dict) or not a: raise MenuError(f"{w} must be one action, such as {{\"open\": \"screen\"}}")
             if self.event and any(k in a for k in ("open", "back", "match", "ask")): raise MenuError(f"{w}: an event can only set values, play sounds, and use random and if")
+            if a is not actions[-1] and asks(a): raise MenuError(f"{w}: what comes after a question would not wait for the answer; put it in the answers")
             kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match", "ask") if k in a), None)
             if kind == "open":
                 fields(w, a, {"open", "background", "context"})
@@ -227,7 +234,6 @@ class Pack:
             elif kind == "ask":
                 fields(w, a, {"ask", "answers"}, ("answers",))
                 if self.asking: raise MenuError(f"{w}: an answer cannot ask again; open a screen instead")
-                if a is not actions[-1]: raise MenuError(f"{w}: what comes after a question would not wait for the answer; put it in the answers")
                 answers = a["answers"]
                 if not isinstance(answers, list) or not 1 <= len(answers) <= 3: raise MenuError(f"{w}.answers must be a list of one to three answers")
                 names, acts, self.asking = [], [], True
@@ -600,13 +606,14 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
         if which in prompts:
             first.append(place(top, character(m, "Help Button"), x, 419, None, variables(m, m_button=quoted(button), m_label=quoted(prompts[which]), m_position='"As Is"'))); top += 1
     # DefaultButtons presses "down" for each controller on what is there, so it comes before the list
+    # and the events of opening it come before its values are read: a handler may change them
     script = f"""_parent.DefaultButtons();
+_parent.SetScreenInfo("f_{section(pack.owner)}_{key}", "{key}");
 {PARTS}{HELPERS}
 modSpots = {r["count"]}; modHome = "{BACK["MAIN"]}";
 {pack.screen(f"menus.screens.{key}", d)}
 function TriggerButton(currentButton, buttonId) {{ modTrigger(buttonId); }}
 function OnPressButton(currentButton, buttonId) {{ modPress(buttonId); }}
-_parent.SetScreenInfo("f_{section(pack.owner)}_{key}", "{key}");
 _parent.NowAtSection(0, 0, 0);
 _parent.feSetScreenTitle(modTitle);
 _parent.mcGameMode.gotoAndStop("BLANK");
