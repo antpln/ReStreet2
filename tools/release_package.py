@@ -27,7 +27,7 @@ EXTENSIONS = {
     "examples": {".md", ".py", ".json", ".yml"},
 }
 GUIDES = {
-    "how-it-works", "installing-mods", "json-protocol", "mod-releases", "online",
+    "how-it-works", "installing-mods", "json-protocol", "menu-commands", "mod-releases", "online",
     "runtime-releases", "sdk", "sdk-tools", "versioning",
 }
 WIKI = {
