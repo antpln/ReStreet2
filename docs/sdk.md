@@ -138,6 +138,9 @@ branch offsets are raw bytes, so add code at the end of an action or keep sizes 
 Add the script to `LAYERS` in `tools/restreet_play.py`. A prompt the engine should answer: see `front_screen` in `game/hooks.inc` and `menu_prompt` in
 `engine/host/window.cpp`.
 
+[Menu commands](menu-commands.md) says what every screen is for and what every command it sends to the game does, with the order that sets up a match.
+`./restreet sdk menu show SCREEN` prints a screen of your disc as readable text.
+
 ## Code
 
 The game's program becomes C++ in `build/generated/unit_XXXX.cpp`, one label per guest address (`L_002E1EAC:`). `game/code-edits.json` changes it: a file,

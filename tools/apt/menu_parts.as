@@ -77,8 +77,8 @@ function modDraw() {
     if (modTop + k < count) {
       clip._visible = true;
       clip.cp_label = row.text();
-      clip.gotoAndStop(modTop + k == modCursor ? "over" : "up");
-      if (modTop + k == modCursor) { clip.gotoAndPlay("over"); }
+      if (modTop + k == modCursor) { clip.gotoAndPlay("over"); } else { clip.gotoAndStop("up"); }
+      clip.topText.text = clip.cp_label;  // a clip already on its "up" frame does not run that frame's script again
       this["modValue" + k] = row.value == undefined ? "" : row.value();
     } else {
       clip._visible = false;

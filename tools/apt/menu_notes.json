@@ -1,1 +1,2991 @@
-{"about": "What the game's menus are for, in our own words (tools/sdk_menu.py). No text of the game.", "screens": {}, "commands": {}}
+{
+ "about": "What the menus of FIFA Street 2 and the commands they send are for, in our own words. `./restreet sdk menu reference` makes docs/menu-commands.md from it. N in a name is a number that counts from 0. source: `program` means the code that answers was read, `script` that the meaning comes from the screens that send it and the names. confirmed: seen at work in the running game.",
+ "screens": {
+  "ArrBLeft": "Picture of an arrow, used in button hints.",
+  "ArrBRight": "Picture of an arrow, used in button hints.",
+  "ArrDown": "Picture of an arrow, used in button hints.",
+  "ArrLeft": "Picture of an arrow, used in button hints.",
+  "ArrRight": "Picture of an arrow, used in button hints.",
+  "ArrTLeft": "Picture of an arrow, used in button hints.",
+  "ArrTRight": "Picture of an arrow, used in button hints.",
+  "ArrUp": "Picture of an arrow, used in button hints.",
+  "CommonComponents": "The frame around every screen: it loads screens and backgrounds, passes on the buttons, and holds the title, the button hints, pop-ups and the shared clips.",
+  "checkbox": "Shared part: a box to tick.",
+  "custom_item": "Shared part: a list row whose look the screen decides.",
+  "f_BOOT_i_0100": "Works with the memory card: checks, loads and saves, at the start and before and after screens that change something.",
+  "f_BOOT_i_0200": "Choice of language.",
+  "f_BOOT_i_0300": "Choice of how to save: off, ask or automatic.",
+  "f_BOOT_i_0400": "The EA Sports BIG logo at the start.",
+  "f_BOOT_i_0500": "The legal notice at the start.",
+  "f_BOOT_i_0600": "Asks at the start for PAL or NTSC, and for progressive scan.",
+  "f_BOOT_i_0800": "The introduction video.",
+  "f_BOOT_i_0900": "The start screen, waiting for a button; also turns vibration on or off.",
+  "f_CPITCH_i_0100": "Choice of a created pitch to edit, or a new one: name and country.",
+  "f_CPITCH_i_0300": "The pitch editor.",
+  "f_CPITCH_i_TRANSITIONIN": "Passes on to the pitch editor and frees memory for it.",
+  "f_CPITCH_i_TRANSITIONOUT": "Passes on from the pitch editor and loads the player figure again.",
+  "f_CP_i_0050": "Choice of a created player to edit, or a new one: name, number and position.",
+  "f_CP_i_0100": "The player editor: body, head, hair, clothes and tattoos.",
+  "f_GAME_i_0100": "Pick sides: which pad plays for which team.",
+  "f_GAME_i_0200": "Choice of the four players who start.",
+  "f_GAME_i_0300": "Choice of the pitch.",
+  "f_GAME_i_0400": "Choice of the two teams.",
+  "f_GAME_i_0500": "Rules of a friendly: how it ends, target, time, head start, ball and difficulty.",
+  "f_INGAME_b_default": "Background of the screens during and after a match.",
+  "f_INGAME_b_default_01": "Background of the screens during and after a match.",
+  "f_INGAME_b_default_02": "Background of the screens during and after a match.",
+  "f_INGAME_i_0100": "Stands behind the match display while the ball is in play and opens the pause menu.",
+  "f_INGAME_i_0200": "The pause menu.",
+  "f_INGAME_i_0300": "Asks whether to start the match again, with the same or swapped sides.",
+  "f_INGAME_i_0400": "Statistics of the match, from the pause menu and after the match.",
+  "f_INGAME_i_0500": "Pause: menu of the options.",
+  "f_INGAME_i_0600": "Asks whether to give up the match.",
+  "f_INGAME_i_0700": "Pause: options of the match display.",
+  "f_INGAME_i_1000": "End of the match: who won, how, and how long it took.",
+  "f_INGAME_i_1200": "After a match: play again or leave.",
+  "f_INGAME_i_1400": "Before a match: the name of the place.",
+  "f_INGAME_i_1500": "Pause: the buttons of the pad and vibration.",
+  "f_INGAME_i_1600": "Pause: pick sides.",
+  "f_INGAME_i_1800": "Pick sides with a choice of profile. The profile commands it sends do not exist in the program, so it looks unused.",
+  "f_INGAME_i_AudioOptions": "Pause: volumes and radio station.",
+  "f_INGAME_i_GameOptions": "Pause: camera and replays.",
+  "f_INGAME_i_JuggleIntro": "Juggling game: how to play.",
+  "f_INGAME_i_JuggleLeaders": "Juggling game: table of the best games.",
+  "f_INGAME_i_JuggleScores": "Juggling game: table of the players.",
+  "f_INGAME_i_JuggleStats": "Juggling game: result of a turn.",
+  "f_INGAME_i_SeriesRuled": "After a match of Rule the Street: a series was ruled.",
+  "f_INGAME_i_SeriesWon": "After a match of Rule the Street: a series was won.",
+  "f_INGAME_i_SkillBills": "After a match: skill bills earned.",
+  "f_INGAME_i_Trickbook": "Pause: the trick book.",
+  "f_INGAME_i_TricksWon": "After a match of Rule the Street: a row of tricks was won.",
+  "f_LOADING_i_0001": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0002": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0003": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0004": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0005": "Loading screen; the game picks one of 47 at random. They differ in their pictures, and this one has text in a picture for each language.",
+  "f_LOADING_i_0006": "Loading screen; the game picks one of 47 at random. They differ in their pictures, and this one does not set the loading text.",
+  "f_LOADING_i_0007": "Loading screen; the game picks one of 47 at random. They differ in their pictures, and this one does not set the loading text.",
+  "f_LOADING_i_0008": "Loading screen; the game picks one of 47 at random. They differ in their pictures, and this one has text in a picture for each language.",
+  "f_LOADING_i_0009": "Loading screen; the game picks one of 47 at random. They differ in their pictures, and this one has text in a picture for each language.",
+  "f_LOADING_i_0010": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0011": "Loading screen; the game picks one of 47 at random. They differ in their pictures, and this one has text in a picture for each language.",
+  "f_LOADING_i_0012": "Loading screen; the game picks one of 47 at random. They differ in their pictures, and this one has text in a picture for each language.",
+  "f_LOADING_i_0013": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0014": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0015": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0016": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0017": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0018": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0019": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0020": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0021": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0022": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0023": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0024": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0025": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0026": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0027": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0028": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0029": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0030": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0031": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0032": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0033": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0034": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0035": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0036": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0037": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0038": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0039": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0040": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0041": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0042": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0043": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0044": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0045": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0046": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_LOADING_i_0047": "Loading screen; the game picks one of 47 at random. They differ in their pictures.",
+  "f_MAIN_i_0100": "The main menu.",
+  "f_MAIN_i_0125": "Menu of the game modes: Rule the Street, friendly and juggling game.",
+  "f_MAIN_i_0150": "Menu of the creation zone: player, team, pitch and clothes.",
+  "f_MAIN_i_0250": "Menu of what skill bills buy: rewards, trick book and abilities.",
+  "f_MAIN_i_0300": "Menu of the options.",
+  "f_MAIN_i_0350": "Menu of My FIFA Street 2: options, tutorials and extras.",
+  "f_MAIN_i_0600": "Plays a tutorial video from the menu; which one was not worked out.",
+  "f_MG_i_0100": "Sets up the juggling game: kind of game, names and footballers of the players.",
+  "f_MG_i_JuggleLeaders": "Table of the best juggling games, from the menus.",
+  "f_OPTIONS_i_0100": "Options of play: difficulty, replays and camera.",
+  "f_OPTIONS_i_0200": "Options of sound and picture: volumes, audio mode and widescreen.",
+  "f_OPTIONS_i_0300": "Menu of the extras: credits and advertising videos.",
+  "f_OPTIONS_i_0400": "The custom playlist.",
+  "f_OPTIONS_i_0500": "Shows the buttons of the pad and turns vibration on or off.",
+  "f_OPTIONS_i_0600": "The credits.",
+  "f_OPTIONS_i_0700": "Advertising video for MVP 06.",
+  "f_OPTIONS_i_0800": "Advertising video for Arena Football.",
+  "f_OPTIONS_i_0850": "The street video of the extras.",
+  "f_OPTIONS_i_0900": "Menu of the sound options: settings, radio stations and EA Trax.",
+  "f_OPTIONS_i_1000": "Choice of the radio station.",
+  "f_OPTIONS_i_1100": "Menu to load the game or change how it saves.",
+  "f_OPTIONS_i_1200": "Options of the match display, from the menus.",
+  "f_RTS_i_CreateTeam": "Rule the Street: choice of the team's badge.",
+  "f_RTS_i_EditPlayer": "Choice of the player of a team whose clothes to change, in Rule the Street and for created teams.",
+  "f_RTS_i_EventSelect": "Rule the Street: choice of a match.",
+  "f_RTS_i_HQ": "Rule the Street: headquarters, the menu of the career.",
+  "f_RTS_i_Instr_CreatePitch": "Rule the Street: page that tells the player to make a home pitch.",
+  "f_RTS_i_Instr_CreateTeam": "Rule the Street: page that tells the player to make a team, and asks for its name.",
+  "f_RTS_i_Instr_Intro": "Rule the Street: page that explains the mode.",
+  "f_RTS_i_Instr_StarGame": "Rule the Street: page before the first match, which starts it.",
+  "f_RTS_i_MySquad": "Rule the Street: the squad and its abilities.",
+  "f_RTS_i_PopUp": "Rule the Street: messages and challenges to answer.",
+  "f_RTS_i_Progress": "Rule the Street: totals of the career.",
+  "f_RTS_i_SelectWorld": "Rule the Street: choice of a saved career, or a new one.",
+  "f_RTS_i_StreetWorld": "Rule the Street: choice of the part of the street world.",
+  "f_RTS_i_Swap": "Rule the Street: takes a player who was won into the squad, or not.",
+  "f_RTS_i_TeammateSelect": "Rule the Street: choice of teammates before a match.",
+  "f_RW_i_0100": "The shop: pitches, clothes and players for skill bills.",
+  "f_SK_i_0100": "Buys better abilities for players with skill bills.",
+  "f_ST_i_0050": "Choice of a created team to edit, or a new one.",
+  "f_ST_i_0100": "The team editor: badge and four players.",
+  "f_TB_i_0100": "The trick book: look at tricks, buy and rename them.",
+  "f_TT_i_0100": "Menu of the tutorial videos.",
+  "f_TT_i_0200": "Tutorial video about the basics.",
+  "f_TT_i_0300": "Tutorial video about advanced attacking.",
+  "f_TT_i_0400": "Tutorial video about advanced defending.",
+  "f_TT_i_0500": "Tutorial video about tricks.",
+  "f_TT_i_0600": "Tutorial video about the gamebreaker.",
+  "f_bg_RTS": "Background of Rule the Street.",
+  "f_bg_RTS_w": "Background of Rule the Street, for widescreen.",
+  "f_bg_bootdefault": "Background of the screens at the start.",
+  "f_bg_bootdefault_w": "Background of the screens at the start, for widescreen.",
+  "f_bg_creation": "Background of the creation screens.",
+  "f_bg_creation_w": "Background of the creation screens, for widescreen.",
+  "f_bg_default": "Background of most screens.",
+  "f_bg_default_w": "Background of most screens, for widescreen.",
+  "f_bg_juggling": "Background of the juggling game.",
+  "f_bg_juggling_w": "Background of the juggling game, for widescreen.",
+  "f_bg_legal": "Background of the legal notice.",
+  "f_bg_legal_w": "Background of the legal notice, for widescreen.",
+  "f_bg_loading": "Background of the loading screens.",
+  "f_bg_loading_w": "Background of the loading screens, for widescreen.",
+  "f_bg_main": "Background of the main menu.",
+  "f_bg_main_w": "Background of the main menu, for widescreen.",
+  "f_bg_myrules": "Background of the rules screen.",
+  "f_bg_myrules_w": "Background of the rules screen, for widescreen.",
+  "f_bg_options": "Background of the options.",
+  "f_bg_options_w": "Background of the options, for widescreen.",
+  "f_bg_press": "Background of the start screen.",
+  "f_bg_press_w": "Background of the start screen, for widescreen.",
+  "f_bg_tutorials": "Background of the tutorials.",
+  "f_bg_tutorials_w": "Background of the tutorials, for widescreen.",
+  "item_group": "Shared part: a group of items the focus moves through.",
+  "item_roller": "Shared part: a list that turns in a circle.",
+  "item_scroller": "Shared part: a list that scrolls.",
+  "keyboard": "The keyboard on screen, for names.",
+  "menu_item": "Shared part: a row of a menu.",
+  "ps2_Circle": "Picture of the circle button, used in button hints.",
+  "ps2_Cross": "Picture of the cross button, used in button hints.",
+  "ps2_L1": "Picture of the L1 button, used in button hints.",
+  "ps2_L2": "Picture of the L2 button, used in button hints.",
+  "ps2_LStick": "Picture of the left stick, used in button hints.",
+  "ps2_R1": "Picture of the R1 button, used in button hints.",
+  "ps2_R2": "Picture of the R2 button, used in button hints.",
+  "ps2_RStick": "Picture of the right stick, used in button hints.",
+  "ps2_Square": "Picture of the square button, used in button hints.",
+  "ps2_Start": "Picture of the start button, used in button hints.",
+  "ps2_Triangle": "Picture of the triangle button, used in button hints.",
+  "scrollbar": "Shared part: a scroll bar."
+ },
+ "commands": {
+  "CreateTeam?sub=ClearActiveTeam": {
+   "does": "Forgets the chosen place.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=CreateTeam": {
+   "does": "Makes a team in the chosen place.",
+   "arguments": {
+    "teamName": "name"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=DeleteTeam": {
+   "does": "Deletes a team.",
+   "arguments": {
+    "teamSlot": "place, 0 to 9"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=Done": {
+   "does": "Keeps the chosen team.",
+   "arguments": {
+    "logoID": "badge",
+    "player0": "number of a player",
+    "player1": "number of a player",
+    "player2": "number of a player",
+    "player3": "number of a player"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=GetActiveTeamSlot": {
+   "does": "The chosen place.",
+   "arguments": {},
+   "results": {
+    "currentSlot": "place, 0 to 9, or -1"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=GetNationalTeam": {
+   "does": "A team players can be taken from.",
+   "arguments": {
+    "index": "row of the team, from 0"
+   },
+   "results": {
+    "teamName": "name",
+    "playerCount": "how many players",
+    "playerIDN": "the players",
+    "playerPositionN": "their positions"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=GetNationalTeamCount": {
+   "does": "How many teams players can be taken from.",
+   "arguments": {},
+   "results": {
+    "nationalTeamCount": "how many"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=GetTeamList": {
+   "does": "The created teams, in 10 places.",
+   "arguments": {},
+   "results": {
+    "teamN": "name; missing for an empty place",
+    "ratingN": "rating",
+    "logoN": "badge"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=GetTeamLogoID": {
+   "does": "Badge of a created team.",
+   "arguments": {
+    "teamID": "number of the team, 500 to 509"
+   },
+   "results": {
+    "logoID": "badge"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=GetTeamLogoIDByTeamSlot": {
+   "does": "Badge of the chosen team.",
+   "arguments": {},
+   "results": {
+    "logoID": "badge"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=GetTeamName": {
+   "does": "Name of the chosen team.",
+   "arguments": {},
+   "results": {
+    "teamName": "name"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=GetTeamPlayer": {
+   "does": "A player of the chosen team.",
+   "arguments": {
+    "teamSlot": "place in the team, 0 to 3"
+   },
+   "results": {
+    "playerID": "number of the player",
+    "nationalID": "number of the player's national team, 32765 if there is none"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=GetTeamRating": {
+   "does": "Rating of the chosen team.",
+   "arguments": {},
+   "results": {
+    "logoID": "the rating (the program gives it this name)"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=SetActiveTeam": {
+   "does": "Chooses the place to work on.",
+   "arguments": {
+    "teamSlot": "place, 0 to 9"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "CreateTeam?sub=unify": {
+   "does": "Gives the chosen team the clothes of one of its players.",
+   "arguments": {
+    "playerID": "number of the player"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=HSVtoRGB": {
+   "does": "Works out a colour for the colour picker.",
+   "arguments": {
+    "hue": "hue",
+    "saturation": "saturation",
+    "value": "value",
+    "brightness": "brightness",
+    "contrast": "contrast"
+   },
+   "results": {
+    "rgb": "the colour in one number"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=acceptchanges": {
+   "does": "Keeps the changes on trial.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=camera": {
+   "does": "Looks at another part of the player.",
+   "arguments": {
+    "cid": "number of the view, 0 to 59"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=clearActivePlayer": {
+   "does": "Forgets the player to edit.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=clearchanges": {
+   "does": "Drops the changes on trial of one part.",
+   "arguments": {
+    "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=destroy": {
+   "does": "Removes the figure from the screen.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=done": {
+   "does": "Ends the editor and keeps the player.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "EditAvatar?sub=edit": {
+   "does": "Changes one part of the player on trial.",
+   "arguments": {
+    "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR",
+    "aid": "number of the asset, or value of a slider"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=getCurrentColor": {
+   "does": "The colour a part has.",
+   "arguments": {
+    "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR"
+   },
+   "results": {
+    "hue": "hue",
+    "saturation": "saturation",
+    "value": "value",
+    "brightness": "brightness",
+    "contrast": "contrast"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=getCustomColor": {
+   "does": "The player's own colour for a part.",
+   "arguments": {
+    "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR"
+   },
+   "results": {
+    "hue": "hue",
+    "saturation": "saturation",
+    "value": "value",
+    "brightness": "brightness",
+    "contrast": "contrast"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=getLogoColour": {
+   "does": "The colours of the badge on a shirt or hat.",
+   "arguments": {
+    "cat": "TOPLOGOFRONT or HEADGEARHATLOGO",
+    "name": "sent by the script, not used"
+   },
+   "results": {
+    "total": "10",
+    "cur": "the one chosen"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=getplayerid": {
+   "does": "The player being edited.",
+   "arguments": {},
+   "results": {
+    "cpplayerid": "number of the player",
+    "playername": "name"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=grayed": {
+   "does": "Which options of a group cannot be used with what is worn.",
+   "arguments": {
+    "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR"
+   },
+   "results": {
+    "grayedN": "1 if row N cannot be used"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=init": {
+   "does": "What can be chosen for one part of the player.",
+   "arguments": {
+    "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR"
+   },
+   "results": {
+    "total": "how many",
+    "cur": "row of the one worn",
+    "aid_N": "number of the asset",
+    "colour_N": "its colour as red, green, blue in one number, -1 for none",
+    "lock_N": "1 locked",
+    "thumbset": "file of the pictures",
+    "thumbprefix": "start of their names"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=initheight": {
+   "does": "The range of the player's height.",
+   "arguments": {
+    "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR"
+   },
+   "results": {
+    "minheight": "smallest",
+    "maxheight": "largest",
+    "cur": "now",
+    "total": "how many steps"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=inittweak": {
+   "does": "The sliders of one part of the body.",
+   "arguments": {
+    "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR"
+   },
+   "results": {
+    "total": "how many",
+    "twN_hash": "name to give to edit as cat",
+    "twN_rmin": "smallest value",
+    "twN_rmax": "largest value",
+    "twN_rstep": "step",
+    "twN_cur": "value now"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=rand": {
+   "does": "Dresses the player at random.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "EditAvatar?sub=resetPlayer": {
+   "does": "Puts the figure back into its start state. What exactly is reset is unknown.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "EditAvatar?sub=rotdis": {
+   "does": "Sets a switch for turning the figure with the stick, judging by its name; the effect was not checked.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "EditAvatar?sub=setActivePlayer": {
+   "does": "Chooses the player to edit, before the editor is opened.",
+   "arguments": {
+    "setplayerid": "number of the player"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=setCustomColor": {
+   "does": "Sets the player's own colour for a part.",
+   "arguments": {
+    "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR",
+    "hue": "hue",
+    "saturation": "saturation",
+    "value": "value",
+    "brightness": "brightness",
+    "contrast": "contrast"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=setLogoColour": {
+   "does": "Chooses the colour of the badge.",
+   "arguments": {
+    "cat": "as for getLogoColour",
+    "index": "number of the colour",
+    "name": "sent by the script, not used"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "EditAvatar?sub=snapshot": {
+   "does": "Takes the picture of the player that the lists show.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "MiniGame?sub=gameStatsOverlayDone": {
+   "does": "Tells the juggling game that the player has read the result.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "MiniGame?sub=getLastGameStats": {
+   "does": "The result of the last turn.",
+   "arguments": {},
+   "results": {
+    "trickPoints": "points",
+    "numCombos": "how many combos",
+    "maxPointCombo": "points of the best combo",
+    "longestCombo": "tricks of the longest combo",
+    "accuracy": "accuracy as text",
+    "sbEarned": "skill bills"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "MiniGame?sub=getLeaderboard": {
+   "does": "The table of the best games.",
+   "arguments": {
+    "type": "kind of game, 0 to 2"
+   },
+   "results": {
+    "count": "20",
+    "rankN": "place",
+    "userNameN": "name",
+    "trickPointsN": "points",
+    "sbEarnedN": "skill bills",
+    "numCombosN": "combos",
+    "maxPointComboN": "points of the best combo",
+    "longestComboN": "longest combo",
+    "accuracyN": "accuracy"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "MiniGame?sub=getScoreboard": {
+   "does": "The table of the players of this game.",
+   "arguments": {},
+   "results": {
+    "count": "how many",
+    "rankN": "place",
+    "userNameN": "name",
+    "trickPointsN": "points",
+    "sbEarnedN": "skill bills"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "MiniGame?sub=getType": {
+   "does": "The kind of juggling game.",
+   "arguments": {},
+   "results": {
+    "type": "0 to 2"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "MiniGame?sub=isGameOver": {
+   "does": "Whether everyone has had their turn.",
+   "arguments": {},
+   "results": {
+    "gameOver": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "MiniGame?sub=isMultiplayer": {
+   "does": "Whether more than one plays.",
+   "arguments": {},
+   "results": {
+    "multiplayer": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "MiniGame?sub=restart": {
+   "does": "Starts the juggling game again.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "MiniGame?sub=setupGame": {
+   "does": "Prepares the juggling game. Leaving through NavTo with the context MINIGAME starts it.",
+   "arguments": {
+    "type": "kind of game, 0 to 2 (the texts kMG_GAMETYPE_0 to 2)",
+    "numUsers": "how many players, up to 8",
+    "controllerID": "the pad they share",
+    "userNameN": "name of player N",
+    "playerIDN": "footballer of player N"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "NavTo?sub=initFIFAST": {
+   "does": "Asks for the first screen after the menus were loaded: the start of the game, the menus after a match, or the pause menu, whichever applies.",
+   "arguments": {},
+   "results": {
+    "startAtSection": "as for navTo",
+    "startAtSubSection": "as for navTo",
+    "startAtContext": "as for navTo",
+    "startAtBackground": "as for navTo",
+    "startAtScreen": "as for navTo",
+    "forceReload": "as for navTo"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "NavTo?sub=navTo": {
+   "does": "Looks a choice up in the navigation table (xdbnavto) and answers with the screen it leads to; CommonComponents then loads that screen. A row whose section is EXIT leaves the menus: with the context GAMEON, FRIENDLY, MINIGAME, RTS, RTSINTRO or RTSGAME it prepares the match and answers with a loading screen picked at random.",
+   "arguments": {
+    "currentId": "`SCREEN_bCLICK_CONTEXT`, for example f_GAME_0400_bdefault_FRIENDLY (the screen's name is without its `_i`)",
+    "enablepad": "read by the program, no screen sends it; what it does is unknown"
+   },
+   "results": {
+    "startAtSection": "section of the next screen, such as GAME",
+    "startAtSubSection": "its number or name, such as 0400",
+    "startAtContext": "context to keep, such as FRIENDLY",
+    "startAtBackground": "background movie, or na for none",
+    "startAtScreen": "name of the next screen",
+    "forceReload": "1 if the background is to be loaded again",
+    "lastNavTo": "NORECORDFOUND if the table has no such row"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "OnInitScreen": {
+   "does": "Tells the game that a screen has started and asks which item had the focus the last time.",
+   "arguments": {
+    "scr": "name of the screen",
+    "startpreload": "handed to the game's loader; exact meaning unknown",
+    "purgePreload": "sent by the script; its effect was not found"
+   },
+   "results": {
+    "tokenTabIndex": "the remembered item, or 99 if there is none"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "Playgame": {
+   "does": "Sent by every loading screen once it is on screen: lets the game go on and load what was prepared (a match, or the menus). It chooses nothing itself; without a match prepared by NavTo it does not start one.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=acceptchanges": {
+   "does": "Copied from the player editor (EditAvatar?sub=acceptchanges). The program's Rewards has no such command: it does nothing.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=camera": {
+   "does": "Copied from the player editor (EditAvatar?sub=camera). The program's Rewards has no such command: it does nothing.",
+   "arguments": {
+    "cid": "number of the view"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=clearchanges": {
+   "does": "Copied from the player editor (EditAvatar?sub=clearchanges). The program's Rewards has no such command: it does nothing.",
+   "arguments": {
+    "cat": "RWVENUES, RWTOPS, RWBOTTOMS, RWSHOES, RWPLAYERS or RWSKILLS"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=destroy": {
+   "does": "Copied from the player editor (EditAvatar?sub=destroy). The program's Rewards has no such command: it does nothing.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=done": {
+   "does": "Copied from the player editor (EditAvatar?sub=done). The program's Rewards has no such command: it does nothing.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=edit": {
+   "does": "Copied from the player editor (EditAvatar?sub=edit). The program's Rewards has no such command: it does nothing.",
+   "arguments": {
+    "cat": "RWVENUES, RWTOPS, RWBOTTOMS, RWSHOES, RWPLAYERS or RWSKILLS",
+    "aid": "number of the asset"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=getrating": {
+   "does": "The rating a player with these abilities would have.",
+   "arguments": {
+    "playerid": "sent by the script, not used",
+    "playerspeed": "speed",
+    "playershot": "shooting",
+    "playertricks": "tricks",
+    "playerdefence": "defence",
+    "playerpower": "power"
+   },
+   "results": {
+    "rating": "the rating"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=haschanged": {
+   "does": "Whether skill bills were spent since startbackup.",
+   "arguments": {},
+   "results": {
+    "haschanged": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=init": {
+   "does": "What can be bought in one part of the shop.",
+   "arguments": {
+    "cat": "RWVENUES, RWTOPS, RWBOTTOMS, RWSHOES, RWPLAYERS or RWSKILLS"
+   },
+   "results": {
+    "total": "how many",
+    "cur": "row of the one worn",
+    "aid_N": "number of the asset",
+    "colour_N": "its colour as red, green, blue in one number, -1 for none",
+    "lock_N": "1 locked",
+    "thumbset": "file of the pictures",
+    "thumbprefix": "start of their names",
+    "cost_N": "price in skill bills",
+    "name_N": "name, empty for clothes"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=reverttobackup": {
+   "does": "Goes back to what startbackup remembered.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=setsingleplayerskills": {
+   "does": "Sets a player's abilities.",
+   "arguments": {
+    "playerid": "number of the player",
+    "playerspeed": "speed",
+    "playershot": "shooting",
+    "playertricks": "tricks",
+    "playerdefence": "defence",
+    "playerpower": "power"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=singleplayerskills": {
+   "does": "A player's abilities as whole numbers.",
+   "arguments": {
+    "playerid": "number of the player"
+   },
+   "results": {
+    "playerspeed": "speed",
+    "playershot": "shooting",
+    "playertricks": "tricks",
+    "playerdefence": "defence",
+    "playerpower": "power",
+    "isgoalie": "1 for a goalkeeper"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=skillbills": {
+   "does": "The skill bills of the player.",
+   "arguments": {},
+   "results": {
+    "skillbills": "how many"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=spendskillbills": {
+   "does": "Takes skill bills away.",
+   "arguments": {
+    "amount": "how many"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=startbackup": {
+   "does": "Remembers skill bills, unlocked things and abilities, to go back to.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=stopbackup": {
+   "does": "Drops what startbackup remembered, and keeps the purchases.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "Rewards?sub=unlockitem": {
+   "does": "Unlocks something. It does not take the price: send spendskillbills as well.",
+   "arguments": {
+    "cat": "RWVENUES, RWTOPS, RWBOTTOMS, RWSHOES, RWPLAYERS or RWSKILLS",
+    "aid": "number of the asset"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "SetLang?sub=get": {
+   "does": "The language.",
+   "arguments": {},
+   "results": {
+    "language": "0 English, 1 French, 2 German, 3 Spanish, 4 Italian, 5 Dutch, 6 Mexican Spanish; the program also knows 7, Japanese"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "SetLang?sub=set": {
+   "does": "Sets the language.",
+   "arguments": {
+    "language": "as for get"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "audiooptions?sub=getoptions": {
+   "does": "Reads one sound setting.",
+   "arguments": {
+    "option": "0 music, 1 sound effects, 2 ambient, 3 match display (HUD), 4 audio mode"
+   },
+   "results": {
+    "value": "a volume from 0 to 10; for option 4, 0 stereo, 1 mono, 2 Pro Logic II"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "audiooptions?sub=musicstate": {
+   "does": "Turns the menu music on, or off for a video.",
+   "arguments": {
+    "value": "1 on, 0 off"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "audiooptions?sub=setfocus": {
+   "does": "Tells the music player which row of the sound settings is selected, so that music pauses or plays. Which of the two happens when was not worked out.",
+   "arguments": {
+    "option": "number of the row; only 0 (music) against the rest makes a difference"
+   },
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "audiooptions?sub=setoptions": {
+   "does": "Changes one sound setting. It is heard at once.",
+   "arguments": {
+    "option": "as for getoptions",
+    "value": "as for getoptions"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "audiosfx?sub=playsfx": {
+   "does": "Plays a menu sound.",
+   "arguments": {
+    "name": "name of the sound. The menus use kCMN_ACCEPT, kCMN_BACK, kCMN_BACK_LEAVE_SCREEN, kCMN_DOWN, kCMN_END_OF_LIST, kCMN_ERROR, kCMN_LEFT, kCMN_MENU_ACCEPT, kCMN_MENU_FOCUS, kCMN_MENU_SELECT, kCMN_NEXT, kCMN_RIGHT, kCMN_SELECT, kCMN_SELECT_LOCKED, kCMN_UP, kINGAME_KILL_PAUSE, kINGAME_PAUSE, kKEYBOARD_DEL, kKEYBOARD_DONE, kKEYBOARD_MOVEMENT, kKEYBOARD_SPACE, kKEYBOARD_TYPE_LETTER, kKEYPAD_ERROR, kKEYPAD_TOGGLE, kMUSIC_PAUSE, kMUSIC_UNPAUSE, kOPTIONS_TOGGLE_LEFTRIGHT, kPICKSIDES_CONTROLLER_MOVE, kPROFILE_DELETE, kRADIO_CHANGE, kSTART_ENTER_GAME, kVENUE_GLOBE_SPIN"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "controller?sub=getcontrol": {
+   "does": "Which side a pad is on.",
+   "arguments": {
+    "controllerid": "the pad, 1 to 4"
+   },
+   "results": {
+    "selectedside": "-1 home, 0 none, 1 away"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "controller?sub=getvibration": {
+   "does": "Whether a pad vibrates.",
+   "arguments": {
+    "controllerid": "the pad"
+   },
+   "results": {
+    "value": "1 on, 0 off"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "controller?sub=ispluggedin": {
+   "does": "Whether a pad is connected.",
+   "arguments": {
+    "controllerid": "the pad, 0 to 3 (one less than for setcontrol)"
+   },
+   "results": {
+    "pluggedin": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "controller?sub=resetunplugged": {
+   "does": "Forgets that a pad was pulled out.",
+   "arguments": {
+    "controllerid": "the pad, 0 to 3"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "controller?sub=setcontrol": {
+   "does": "Puts a pad on a side. This is what makes a side human: a side without a pad is played by the computer.",
+   "arguments": {
+    "controllerid": "the pad, 1 to 4",
+    "selectedside": "-1 home, 0 none, 1 away"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "controller?sub=setfilter": {
+   "does": "Ignores a pad, or listens to it again.",
+   "arguments": {
+    "controllerid": "the pad, 0 to 3",
+    "value": "1 ignore, 0 listen"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "controller?sub=setvibration": {
+   "does": "Turns vibration on or off. The program sets all four pads, whichever is named.",
+   "arguments": {
+    "controllerid": "the pad that gives the sample shake",
+    "value": "1 on, 0 off",
+    "noshock": "anything but 0 leaves the sample shake out"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=acceptchanges": {
+   "does": "Keeps the changes on trial.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=camera": {
+   "does": "Looks at another part of the pitch.",
+   "arguments": {
+    "cid": "0 pitch, 1 fence, 2 goal, 3 to 6 the four sides, 7 random"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=cancel": {
+   "does": "Ends the editor and drops the changes.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=clearActivePitch": {
+   "does": "Forgets the chosen pitch.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=clearchanges": {
+   "does": "Drops the changes on trial.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=config": {
+   "does": "Changes what the pad does in the editor.",
+   "arguments": {
+    "mode": "view to look round, edit to change things"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=country": {
+   "does": "Chooses the country of a pitch.",
+   "arguments": {
+    "country": "row of the country, from 0"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=createPitch": {
+   "does": "Makes a pitch in the chosen place.",
+   "arguments": {
+    "pitchName": "name"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=deletePitch": {
+   "does": "Deletes a pitch, also from Rule the Street.",
+   "arguments": {
+    "pitchSlot": "place, 0 to 9"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=done": {
+   "does": "Ends the editor and keeps the pitch.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=edit": {
+   "does": "Changes one part of the pitch on trial.",
+   "arguments": {
+    "cat": "name of the part of the pitch, such as FENCESHAPE, GOALPOSTCOLOURA or PITCHMORPH",
+    "aid": "number of the asset, or value of a slider"
+   },
+   "results": {
+    "cur": "the one there is now"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=editstate": {
+   "does": "Changes the state of an asset on trial.",
+   "arguments": {
+    "cat": "name of the part of the pitch, such as FENCESHAPE, GOALPOSTCOLOURA or PITCHMORPH",
+    "aid": "number of the asset",
+    "astate": "number of the state"
+   },
+   "results": {
+    "cur": "the one there is now"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=getActivePitchID": {
+   "does": "The chosen pitch.",
+   "arguments": {},
+   "results": {
+    "pitchID": "number of the pitch, 999 plus its place",
+    "pitchName": "name"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=getCountryList": {
+   "does": "The countries a pitch can be in.",
+   "arguments": {},
+   "results": {
+    "numCountries": "how many",
+    "countryN": "the country",
+    "cityN": "its city"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=getPitchList": {
+   "does": "The created pitches, in 10 places.",
+   "arguments": {},
+   "results": {
+    "pitchN": "name",
+    "emptyN": "1 if the place is empty"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=grayed": {
+   "does": "Which options of a group cannot be used with what is there.",
+   "arguments": {
+    "cat": "name of the part of the pitch, such as FENCESHAPE, GOALPOSTCOLOURA or PITCHMORPH"
+   },
+   "results": {
+    "grayedN": "1 if row N cannot be used"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=haspitchchanged": {
+   "does": "Whether the pitch differs from the one saved.",
+   "arguments": {},
+   "results": {
+    "changed": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=init": {
+   "does": "What can be chosen for one part of the pitch.",
+   "arguments": {
+    "cat": "name of the part of the pitch, such as FENCESHAPE, GOALPOSTCOLOURA or PITCHMORPH"
+   },
+   "results": {
+    "total": "how many",
+    "cur": "row of the one worn",
+    "aid_N": "number of the asset",
+    "colour_N": "its colour as red, green, blue in one number, -1 for none",
+    "lock_N": "1 locked",
+    "thumbset": "file of the pictures",
+    "thumbprefix": "start of their names",
+    "astate_N": "state of the asset",
+    "astatecount_N": "how many states it has"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=isPitchOnRTS": {
+   "does": "Whether a pitch is the home of a team of Rule the Street.",
+   "arguments": {
+    "pitchSlot": "place, 0 to 9"
+   },
+   "results": {
+    "pitchOnRTS": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createpitch?sub=loadchar": {
+   "does": "Loads the player figure again after the pitch editor.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "createpitch?sub=purgechar": {
+   "does": "Frees the memory of the player figure before the pitch editor is loaded.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "createpitch?sub=randomize": {
+   "does": "Builds a pitch at random.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "createpitch?sub=setActivePitch": {
+   "does": "Chooses the pitch to work on.",
+   "arguments": {
+    "pitchSlot": "place, 0 to 9"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createplayer?sub=clearActivePlayer": {
+   "does": "Forgets the chosen place.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createplayer?sub=createPlayer": {
+   "does": "Makes a player in the chosen place.",
+   "arguments": {
+    "playerName": "name"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createplayer?sub=deletePlayer": {
+   "does": "Deletes a player, also from created teams and Rule the Street.",
+   "arguments": {
+    "playerSlot": "place, 0 to 7"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createplayer?sub=getPlayerList": {
+   "does": "The created players, in 8 places.",
+   "arguments": {},
+   "results": {
+    "playerIDN": "number of the player; missing for an empty place",
+    "playerN": "name",
+    "playerPositionN": "0 goalkeeper"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createplayer?sub=isPlayerOnCT": {
+   "does": "Whether a player is in a created team.",
+   "arguments": {
+    "playerID": "number of the player"
+   },
+   "results": {
+    "playerOnCT": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createplayer?sub=isPlayerOnRTS": {
+   "does": "Whether a player is in a squad of Rule the Street.",
+   "arguments": {
+    "playerID": "number of the player"
+   },
+   "results": {
+    "playerOnRTS": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "createplayer?sub=setActivePlayer": {
+   "does": "Chooses the place to work on.",
+   "arguments": {
+    "playerSlot": "place, 0 to 7"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createplayer?sub=setPlayerNumber": {
+   "does": "Sets the shirt number of the chosen player.",
+   "arguments": {
+    "playerNumber": "the number"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "createplayer?sub=setPlayerPosition": {
+   "does": "Sets the position of the chosen player.",
+   "arguments": {
+    "playerPosition": "0 goalkeeper, 1 field player"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=GetDJ": {
+   "does": "Which presenter is set.",
+   "arguments": {},
+   "results": {
+    "value": "number of the presenter"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=SetCustomPlaylist": {
+   "does": "Tells the music player to take the custom playlist over.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "eatrax?sub=SetDJ": {
+   "does": "Sets the presenter.",
+   "arguments": {
+    "value": "number of the presenter"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=chyronpos": {
+   "does": "Meant to move the box that names the song. The program reads the number and does nothing with it.",
+   "arguments": {
+    "chyron": "0 or 1"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=chyronstate": {
+   "does": "Meant to turn the box that names the song on or off. The program reads the number and does nothing with it.",
+   "arguments": {
+    "chyron": "0 or 1"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=cleartrax": {
+   "does": "Empties the custom playlist.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=currentsong": {
+   "does": "What is playing now.",
+   "arguments": {},
+   "results": {
+    "found": "1 if a song is playing",
+    "songindex": "number of the song in the game's song table",
+    "song": "full title",
+    "shortSong": "short title",
+    "artist": "artist",
+    "album": "album, empty text if none"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=exitnotify": {
+   "does": "Tells the music player that the playlist screen is being left.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "eatrax?sub=getcustomtrax": {
+   "does": "The custom playlist.",
+   "arguments": {},
+   "results": {
+    "count": "songs listed",
+    "enabledCount": "songs not empty",
+    "trackIDN": "number of the song",
+    "songN": "title",
+    "shortSongN": "short title",
+    "artistN": "artist",
+    "albumN": "album",
+    "songindexN": "its place in the playlist"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=getoneradiotrax": {
+   "does": "Title and artist of one song.",
+   "arguments": {
+    "value": "row of the song table, from 0"
+   },
+   "results": {
+    "songName": "full title",
+    "songNameShort": "short title",
+    "artist": "artist",
+    "album": "its album",
+    "trackID": "number of the song",
+    "radioID": "its station"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=getoneradiotraxid": {
+   "does": "Number and station of one song, without its texts.",
+   "arguments": {
+    "value": "row of the song table, from 0"
+   },
+   "results": {
+    "trackID": "number of the song",
+    "radioID": "its station"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=getradioartists": {
+   "does": "The artists of one station.",
+   "arguments": {
+    "radioid": "number of the station"
+   },
+   "results": {
+    "count": "how many",
+    "artistN": "the artists"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=getradioid": {
+   "does": "The radio station that is set.",
+   "arguments": {},
+   "results": {
+    "radioid": "number of the station; the radio screen writes its row, 0 to 3"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=getroaming": {
+   "does": "Whether international roaming is on.",
+   "arguments": {},
+   "results": {
+    "value": "1 on, 0 off"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=getstation": {
+   "does": "The radio station that is playing.",
+   "arguments": {},
+   "results": {
+    "radioid": "number of the station"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=getstationbeforecustom": {
+   "does": "The station to go back to when the player gives up the custom playlist.",
+   "arguments": {},
+   "results": {
+    "radioid": "number of the station"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=gettraxcount": {
+   "does": "How many songs there are.",
+   "arguments": {},
+   "results": {
+    "traxCount": "number of songs"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=playsong": {
+   "does": "Plays one song.",
+   "arguments": {
+    "songindex": "number of the song (trackID)"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=setradioid": {
+   "does": "Sets the radio station and tunes to it.",
+   "arguments": {
+    "radioid": "number of the station; the radio screens write 0 to 3"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=setroaming": {
+   "does": "Turns international roaming on or off.",
+   "arguments": {
+    "value": "1 on, 0 off"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=setsongbyslot": {
+   "does": "Puts a song in the custom playlist.",
+   "arguments": {
+    "songindex": "place in the playlist, 0 to 24",
+    "song": "number of the song, -1 for none"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "eatrax?sub=setstationbeforecustom": {
+   "does": "Remembers the station to go back to.",
+   "arguments": {
+    "radioid": "number of the station"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "gameplay?sub=getcamera": {
+   "does": "The camera.",
+   "arguments": {},
+   "results": {
+    "value": "0 end close, 1 end medium, 2 end far, 3 side close, 4 side far"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "gameplay?sub=getdifficulty": {
+   "does": "The difficulty.",
+   "arguments": {},
+   "results": {
+    "value": "0 easy, 1 medium, 2 hard, 3 super hard"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "gameplay?sub=gethudoption": {
+   "does": "Whether one part of the match display is shown.",
+   "arguments": {
+    "option": "which part: 0 callouts, 1 player names, 2 shot display, 3 trick stick"
+   },
+   "results": {
+    "value": "1 on, 0 off"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "gameplay?sub=getreplays": {
+   "does": "Whether replays are shown.",
+   "arguments": {},
+   "results": {
+    "value": "1 on, 0 off"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "gameplay?sub=setcamera": {
+   "does": "Sets the camera, during a match at once.",
+   "arguments": {
+    "value": "as for getcamera"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "gameplay?sub=setdifficulty": {
+   "does": "Sets the difficulty. It is the same setting as in rules?sub=setrules.",
+   "arguments": {
+    "value": "0 easy, 1 medium, 2 hard, 3 super hard"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "gameplay?sub=sethudoption": {
+   "does": "Shows or hides one part of the match display.",
+   "arguments": {
+    "option": "which part: 0 callouts, 1 player names, 2 shot display, 3 trick stick",
+    "value": "1 on, 0 off"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "gameplay?sub=setreplays": {
+   "does": "Turns replays on or off.",
+   "arguments": {
+    "value": "1 on, 0 off"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "gamestats": {
+   "does": "The statistics of the match, home and away.",
+   "arguments": {},
+   "results": {
+    "MAX_NUM_STAT": "how many rows: 11, or 6 in a back to basics match",
+    "desc_N": "name of the row as a text key",
+    "stat_h_N": "value of the home side",
+    "stat_a_N": "value of the away side. With 11 rows they are the final score, shots, points, beats, possession, goals, attempted beats, blocked beats, gamebreakers, best combo and value of the best combo"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "gamestats?sub=getSkillBills": {
+   "does": "The skill bills earned in the match.",
+   "arguments": {},
+   "results": {
+    "goalsSB": "for goals",
+    "beatsSB": "for beats",
+    "tricksSB": "for tricks",
+    "RTSTeam": "side of the team of Rule the Street, as far as the code shows"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "gamestats?sub=matchtime": {
+   "does": "How long the match took.",
+   "arguments": {},
+   "results": {
+    "matchtime": "as 00:00:00"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "gamestats?sub=scoredesc": {
+   "does": "How the match was won.",
+   "arguments": {},
+   "results": {
+    "scoredesc": "the sentence as a text key with its number",
+    "winTeam": "home or away, empty for a draw"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "gamestats?sub=venueinfo": {
+   "does": "Teams and place of the match.",
+   "arguments": {},
+   "results": {
+    "teamname_0": "home team",
+    "teamname_1": "away team",
+    "venuecity": "city, or the name of a created pitch",
+    "venuecountry": "country"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "getConsole": {
+   "does": "The console.",
+   "arguments": {},
+   "results": {
+    "console": "ps2",
+    "setLanguage": "the language, as for SetLang",
+    "sku": "pal"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "getRandom": {
+   "does": "A random number.",
+   "arguments": {},
+   "results": {
+    "rando": "0 to 999"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "getRunLevel": {
+   "does": "The kind of build.",
+   "arguments": {},
+   "results": {
+    "runlevel": "release"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "ingame?sub=forfeit": {
+   "does": "Meant to give the match up. The program has no such command: it does nothing.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "ingame?sub=gametype": {
+   "does": "The kind of match, as rules?sub=getgametype.",
+   "arguments": {},
+   "results": {
+    "gametype": "as for rules?sub=getgametype"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "ingame?sub=isInGame": {
+   "does": "Whether a match is loaded.",
+   "arguments": {},
+   "results": {
+    "inGame": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "ingame?sub=rematch": {
+   "does": "Starts the match again with the same sides.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "ingame?sub=rematchswitch": {
+   "does": "Starts the match again with home and away swapped.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "mc?cmd=getautosave": {
+   "does": "How saving is set.",
+   "arguments": {},
+   "results": {
+    "option": "0 off, 1 ask, 2 automatic, 3 the card was pulled out"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "mc?cmd=load": {
+   "does": "Loads from the memory card, with the game's own messages.",
+   "arguments": {
+    "data": "gamedata or activeprofile; the program does the same for both"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "mc?cmd=save": {
+   "does": "Saves to the memory card, with the game's own messages.",
+   "arguments": {
+    "data": "gamedata or activeprofile; the program does the same for both"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "mc?cmd=savegameexists": {
+   "does": "Meant to ask whether there is a save. The program does nothing.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "mc?cmd=select": {
+   "does": "Answers a message of the memory card.",
+   "arguments": {
+    "option": "number of the choice, 0 to 3"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "mc?cmd=setautosave": {
+   "does": "Sets how saving works.",
+   "arguments": {
+    "data": "0 off, 1 ask, 2 automatic; without it a memory card task is started that was not worked out",
+    "force": "1 sets automatic saving at once; without it the game first waits for the card to be ready, as far as the code shows"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "mc?cmd=startgame": {
+   "does": "Tells the memory card part that the start of the game is over and play may begin.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "movieflipper?sub=mode": {
+   "does": "Changes the state of one of the layers movies are played in. The main menu uses it for its transition; the meaning of the states is unknown.",
+   "arguments": {
+    "src": "number of the layer",
+    "newmode": "the state; 3 is the only one seen"
+   },
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "movieflipper?sub=swap": {
+   "does": "Swaps two of the layers movies are played in.",
+   "arguments": {
+    "src": "number of the layer (1 in the main menu)",
+    "dest": "number of the other layer (0 in the main menu)"
+   },
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "onFocusGain": {
+   "does": "Remembers which item of a screen has the focus, for OnInitScreen.",
+   "arguments": {
+    "scr": "name of the screen",
+    "btnId": "name of the button; not seen to be used",
+    "tabidx": "number of the item",
+    "nomem": "anything but 0 means do not remember"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "options?sub=done": {
+   "does": "Keeps the options as they are now: later changes are compared with these.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "options?sub=getstringbykstring": {
+   "does": "Looks a text up in the game's language.",
+   "arguments": {
+    "kstring": "the key, without ~"
+   },
+   "results": {
+    "stringvalue": "the text"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "options?sub=haveoptionschanged": {
+   "does": "Whether an option differs from what was kept.",
+   "arguments": {},
+   "results": {
+    "optionsDirty": "1 or 0"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "options?sub=menutimer": {
+   "does": "How long the main menu waits before the demo.",
+   "arguments": {},
+   "results": {
+    "menutimer": "18000, in frames"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "options?sub=revert": {
+   "does": "Puts the options back as they were at the last options?sub=done, volumes included.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "options?sub=starttimer": {
+   "does": "How long the start screen waits before the demo.",
+   "arguments": {},
+   "results": {
+    "starttimer": "5400, in frames"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "pause?gameControl": {
+   "does": "Sent by the match screen with the name of the pad button that was pressed (start, plug, unplug and so on). The program only answers to the words it knows; the others do nothing.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "pause?gameControl=filterinactivecntr": {
+   "does": "Ignores pads that play for no side, or listens to all.",
+   "arguments": {
+    "filter": "1 ignore them, 0 listen to all"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "pause?gameControl=paused": {
+   "does": "Pauses the match.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "pause?gameControl=resume": {
+   "does": "Goes on with the match.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=fulllineup": {
+   "does": "All players of the team of a side.",
+   "arguments": {
+    "side": "0 home, 1 away"
+   },
+   "results": {
+    "count": "how many",
+    "startidx": "where the list on screen starts: the first goalkeeper, as far as the code shows",
+    "playerN": "numbers of the players"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=fulllineupCT": {
+   "does": "All players of any team.",
+   "arguments": {
+    "side": "here the number of a team (teamid), not a side"
+   },
+   "results": {
+    "count": "how many",
+    "startidx": "as for fulllineup",
+    "playerN": "numbers of the players",
+    "positionN": "their positions, 0 goalkeeper"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=getlineup": {
+   "does": "The four who start for a side.",
+   "arguments": {
+    "side": "0 home, 1 away"
+   },
+   "results": {
+    "count": "4",
+    "player0": "the goalkeeper",
+    "player1": "a field player",
+    "player2": "a field player",
+    "player3": "a field player"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=playername": {
+   "does": "A player's name.",
+   "arguments": {
+    "player": "number of the player; 999 and above are created players",
+    "side": "sent by some screens, ignored by the program"
+   },
+   "results": {
+    "playername": "the name"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=playerrating": {
+   "does": "A player's overall rating.",
+   "arguments": {
+    "player": "number of the player"
+   },
+   "results": {
+    "player": "the rating (the answer has the same name as the argument)"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=playerskill": {
+   "does": "A player's skill rating.",
+   "arguments": {
+    "player": "number of the player"
+   },
+   "results": {
+    "player": "the rating (the answer has the same name as the argument)"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=position": {
+   "does": "A player's position.",
+   "arguments": {
+    "player": "number of the player",
+    "side": "sent by some screens, not used"
+   },
+   "results": {
+    "playerposition": "0 goalkeeper; other values are field positions",
+    "playerfullstrpos": "the position as a text key"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=setlineup": {
+   "does": "Chooses the four who start for a side.",
+   "arguments": {
+    "side": "0 home, 1 away",
+    "count": "4",
+    "player0": "number of the goalkeeper",
+    "player1": "number of a field player",
+    "player2": "number of a field player",
+    "player3": "number of a field player"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=singleplayerskills": {
+   "does": "A player's five abilities.",
+   "arguments": {
+    "playerid": "number of the player"
+   },
+   "results": {
+    "playerspeed": "speed, 0 to 1",
+    "playerdefence": "defence, 0 to 1",
+    "playershot": "shooting, 0 to 1",
+    "playerpower": "power, 0 to 1",
+    "playertricks": "tricks, 0 to 1"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "playerinfo?sub=teamname": {
+   "does": "The name of the team of a side.",
+   "arguments": {
+    "side": "0 home, 1 away"
+   },
+   "results": {
+    "teamName": "the name"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "profile?sub=clearactiveprofile": {
+   "does": "Meant to forget the profile. The program has no profile commands: it does nothing.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "profile?sub=getprofiles": {
+   "does": "Meant to list the profiles. The program has no profile commands: it does nothing.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "profile?sub=selectprofile": {
+   "does": "Meant to choose a profile. The program has no profile commands: it does nothing.",
+   "arguments": {
+    "profileIdx": "number of the profile",
+    "controller": "number of the pad"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=addTeammate": {
+   "does": "Takes a player into the squad.",
+   "arguments": {
+    "playerID": "number of the player"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=clearActiveLevel": {
+   "does": "Leaves the part of the street world.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=clearActiveWorld": {
+   "does": "Leaves the career.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=createWorld": {
+   "does": "Starts a new career with the player being edited.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=deleteWorld": {
+   "does": "Deletes a career.",
+   "arguments": {
+    "worldIndex": "place, 0 to 3"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=forfietRival": {
+   "does": "Refuses a rival, and takes the cost away. The name is spelled like this in the game.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getActiveController": {
+   "does": "Which pad plays the career.",
+   "arguments": {},
+   "results": {
+    "controllerID": "the pad"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getActiveLevel": {
+   "does": "The part of the street world the player is in.",
+   "arguments": {},
+   "results": {
+    "rtsLevel": "0 Gun for Hire, 1 Team Captain, 2 Underground, 3 International"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getCaptainID": {
+   "does": "The player's own footballer.",
+   "arguments": {},
+   "results": {
+    "playerID": "number of the player"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getCaptainRating": {
+   "does": "The rating of the player's own footballer.",
+   "arguments": {},
+   "results": {
+    "captainRating": "rating"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getCpuRoster": {
+   "does": "The four opponents of the chosen match.",
+   "arguments": {},
+   "results": {
+    "playerID0": "a player",
+    "playerID1": "a player",
+    "playerID2": "a player",
+    "playerID3": "a player"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getCurEventCPUTeamLogoID": {
+   "does": "Badge of the opponent in the chosen match.",
+   "arguments": {},
+   "results": {
+    "teamLogoID": "badge"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getCurEventUserTeamLogoID": {
+   "does": "Badge of the player's team in the chosen match.",
+   "arguments": {},
+   "results": {
+    "teamLogoID": "badge"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getHomePitchIndex": {
+   "does": "The home pitch of the team.",
+   "arguments": {},
+   "results": {
+    "pitchIndex": "place among the created pitches, -1 for none"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getInternationalGames": {
+   "does": "The matches of International (series 9999).",
+   "arguments": {},
+   "results": {
+    "eventCount": "how many",
+    "eventIDN": "number of the match",
+    "eventTypeN": "prize: 0 money, 1 a player, 2 a trick, 3 a rival",
+    "eventNameN": "name",
+    "eventDescN": "description",
+    "recruitPIDN": "the player to win, for prize 1",
+    "eventLockedN": "1 locked",
+    "eventWonN": "1 won"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getLastEventPlayed": {
+   "does": "The match played last, to select it again.",
+   "arguments": {},
+   "results": {
+    "eventID": "number of the match",
+    "seriesID": "number of the series"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getLevelsCompleteStatus": {
+   "does": "Which parts of the street world are done.",
+   "arguments": {},
+   "results": {
+    "g4hAllSeriesWon": "Gun for Hire won",
+    "g4hAllSeriesRuled": "Gun for Hire ruled",
+    "teamCaptainAllSeriesWon": "Team Captain won",
+    "teamCaptainAllSeriesRuled": "Team Captain ruled",
+    "undergroundComplete": "Underground done",
+    "internationalComplete": "International done"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getLevelsLockedStatus": {
+   "does": "Which parts of the street world are locked.",
+   "arguments": {},
+   "results": {
+    "rtsLevelN": "1 if part N is locked; the parts are numbered as for setActiveLevel"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getMatchCost": {
+   "does": "What it costs to refuse the match.",
+   "arguments": {},
+   "results": {
+    "cost": "skill bills"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getMsgDetails": {
+   "does": "The message to show.",
+   "arguments": {},
+   "results": {
+    "msgType": "kind of message, from 0: Welcome, UnlockedLevel, Gun4HireWon, Gun4HireRuled, TeamCaptainWon, TeamCaptainRuled, UndergroundComplete, InternationalComplete, RTSComplete, Rival and some more",
+    "msgTitle": "title",
+    "msgBody": "text",
+    "msgOption0": "first choice",
+    "msgOption1": "second choice",
+    "msgThumbID0": "first picture",
+    "msgThumbID1": "second picture"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getNationalTeam": {
+   "does": "The country the player has chosen for International.",
+   "arguments": {},
+   "results": {
+    "teamID": "number of the team, -1 for none"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getNationalTeamRoster": {
+   "does": "The players of that country, with the player's own footballer.",
+   "arguments": {},
+   "results": {
+    "userFullRosterSize": "how many",
+    "playerIDN": "the players"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getProgress": {
+   "does": "The page of career totals.",
+   "arguments": {},
+   "results": {
+    "itemCount": "13",
+    "itemNameN": "the row as a text key",
+    "itemValueN": "its value",
+    "percentCompleted": "how much of the game is done"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getRewards": {
+   "does": "What the last match brought.",
+   "arguments": {},
+   "results": {
+    "eventWon": "1 if the match was won",
+    "skillBills": "bonus",
+    "playerID": "player won, -1 for none",
+    "trickRow": "row of the trick book won, -1 for none",
+    "seriesWon": "series won, -1 for none",
+    "seriesRuled": "series ruled, -1 for none",
+    "shirtID": "shirt won, -1 for none"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getSeries": {
+   "does": "The series of this part.",
+   "arguments": {},
+   "results": {
+    "seriesCount": "how many",
+    "seriesIDN": "number",
+    "seriesNameN": "name",
+    "seriesDescN": "description",
+    "seriesLockedN": "1 locked",
+    "seriesIsTourneyN": "1 for a tournament",
+    "seriesWonN": "1 won",
+    "seriesRuledN": "1 ruled",
+    "winBonusSBN": "skill bills for winning",
+    "ruleBonusSBN": "skill bills for ruling"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getSeriesGames": {
+   "does": "The matches of a series.",
+   "arguments": {
+    "seriesID": "number of the series"
+   },
+   "results": {
+    "eventCount": "how many",
+    "eventIDN": "number of the match",
+    "eventTypeN": "prize: 0 money, 1 a player, 2 a trick, 3 a rival",
+    "eventNameN": "name",
+    "eventDescN": "description",
+    "recruitPIDN": "the player to win, for prize 1",
+    "eventLockedN": "1 locked",
+    "eventWonN": "1 won"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getSkillBills": {
+   "does": "The skill bills of the player.",
+   "arguments": {},
+   "results": {
+    "skillBills": "how many"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getSquadRating": {
+   "does": "The rating of the squad.",
+   "arguments": {},
+   "results": {
+    "squadRating": "rating"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getTeamLogoID": {
+   "does": "Badge of the team.",
+   "arguments": {},
+   "results": {
+    "teamLogoID": "badge"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getTeamName": {
+   "does": "Name of the team.",
+   "arguments": {},
+   "results": {
+    "teamName": "name"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getUndergroundGames": {
+   "does": "The matches of Underground (series 36).",
+   "arguments": {},
+   "results": {
+    "eventCount": "how many",
+    "eventIDN": "number of the match",
+    "eventTypeN": "prize: 0 money, 1 a player, 2 a trick, 3 a rival",
+    "eventNameN": "name",
+    "eventDescN": "description",
+    "recruitPIDN": "the player to win, for prize 1",
+    "eventLockedN": "1 locked",
+    "eventWonN": "1 won"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getUserFullRoster": {
+   "does": "The players of the squad.",
+   "arguments": {},
+   "results": {
+    "userFullRosterSize": "how many",
+    "playerIDN": "the players"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getUserSide": {
+   "does": "The player's side in the chosen match.",
+   "arguments": {},
+   "results": {
+    "userSide": "0 home, 1 away"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=getWorldList": {
+   "does": "The four saved careers.",
+   "arguments": {},
+   "results": {
+    "worldN": "name of the team; missing for an empty place"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=onEnterLevelHub": {
+   "does": "Tells the career that the list of events is on screen, so that it can prepare its messages; read from its name and place only.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "rts?sub=onEnterMainHub": {
+   "does": "Tells the career that the street world is on screen, so that it can prepare its messages; read from its name and place only.",
+   "arguments": {},
+   "results": {},
+   "source": "script",
+   "confirmed": false
+  },
+  "rts?sub=replaceTeammate": {
+   "does": "Takes a player into the squad in the place of another.",
+   "arguments": {
+    "newPID": "the player who comes",
+    "oldPID": "the player who goes"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=respondMsg": {
+   "does": "Answers the message.",
+   "arguments": {
+    "msgResponse": "number of the choice, 0 or 1"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=runSelectedEvent": {
+   "does": "Prepares the chosen match with these teammates. NavTo then starts it.",
+   "arguments": {
+    "teammate1PID": "number of a player",
+    "teammate2PID": "number of a player"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=selectEvent": {
+   "does": "Chooses a match.",
+   "arguments": {
+    "eventID": "number of the match"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=setActiveController": {
+   "does": "Which pad plays the career.",
+   "arguments": {
+    "controllerID": "the pad, as CommonComponents' GetControllerID gives it"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=setActiveLevel": {
+   "does": "Goes to a part of the street world.",
+   "arguments": {
+    "rtsLevel": "0 Gun for Hire, 1 Team Captain, 2 Underground, 3 International"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=setActiveWorld": {
+   "does": "Chooses the career to play.",
+   "arguments": {
+    "worldIndex": "place, 0 to 3"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=setHomePitchIndex": {
+   "does": "Chooses the home pitch of the team.",
+   "arguments": {
+    "pitchIndex": "place among the created pitches"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=setNationalTeam": {
+   "does": "Chooses the country for International.",
+   "arguments": {
+    "teamID": "number of the team"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=setTeamLogoID": {
+   "does": "Chooses the badge of the team.",
+   "arguments": {
+    "teamLogoID": "badge"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=setTeamName": {
+   "does": "Names the team.",
+   "arguments": {
+    "teamName": "name"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rts?sub=setupIntroGame": {
+   "does": "Prepares the first match of a career.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "rules?sub=getgametype": {
+   "does": "What kind of match is set or being played.",
+   "arguments": {},
+   "results": {
+    "gametype": "0 Play Now, 1 friendly, 2 the introduction of Rule the Street, 3 a match of Rule the Street, 4 the juggling game"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rules?sub=getrules": {
+   "does": "The rules and difficulty that are set.",
+   "arguments": {},
+   "results": {
+    "difficulty": "0 easy, 1 medium, 2 hard, 3 super hard",
+    "endgame": "how the match ends: 0 time, 1 goals, 2 gamebreaker points, 3 trick points, 4 goal difference, 5 back to basics, 6 panna",
+    "goalstowin": "the target of that mode; the rules screen offers 4 to 10 (goals), 4 to 10 (gamebreaker points), 10000 to 1000000 (trick points), 2 to 5 (difference), 1 to 10 (back to basics), 4 to 10 (panna)",
+    "matchtimesecs": "length of the match in seconds; the rules screen offers 240, 360, 480, 600 and 720",
+    "headstarthome": "goals the home side starts with",
+    "headstartaway": "the same for the away side; the rules screen gives a head start to one side only",
+    "gameball": "the ball, 1 to 13",
+    "numballs": "how many balls there are (13)"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "rules?sub=setrules": {
+   "does": "Sets the rules and the difficulty. Only a friendly keeps the rules: Play Now puts its own in their place when it starts (first to five goals, no head start).",
+   "arguments": {
+    "difficulty": "0 easy, 1 medium, 2 hard, 3 super hard",
+    "endgame": "how the match ends: 0 time, 1 goals, 2 gamebreaker points, 3 trick points, 4 goal difference, 5 back to basics, 6 panna",
+    "goalstowin": "the target of that mode; the rules screen offers 4 to 10 (goals), 4 to 10 (gamebreaker points), 10000 to 1000000 (trick points), 2 to 5 (difference), 1 to 10 (back to basics), 4 to 10 (panna)",
+    "matchtimesecs": "length of the match in seconds; the rules screen offers 240, 360, 480, 600 and 720",
+    "headstarthome": "goals the home side starts with",
+    "headstartaway": "the same for the away side; the rules screen gives a head start to one side only",
+    "gameball": "the ball, 1 to 13"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "stadium?sub=details": {
+   "does": "What a pitch is called.",
+   "arguments": {
+    "venueid": "number of the pitch"
+   },
+   "results": {
+    "city": "its city, or the name of a created pitch",
+    "country": "its country",
+    "logoID": "picture of the country",
+    "venueBio": "its description as a text key; noBio for a created pitch"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "stadium?sub=getcount": {
+   "does": "How many pitches there are.",
+   "arguments": {},
+   "results": {
+    "count": "how many"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "stadium?sub=init": {
+   "does": "Gives a clip of the screen the pictures of the pitches.",
+   "arguments": {
+    "name": "path of the clip",
+    "count": "how many pictures",
+    "venueindexN": "read by the program for each picture; the screen does not send it"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "stadium?sub=randomvenue": {
+   "does": "Chooses any pitch that is not locked.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "stadium?sub=setvenuebyid": {
+   "does": "Chooses the pitch.",
+   "arguments": {
+    "venueid": "a number from venuelist"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "stadium?sub=venuelist": {
+   "does": "All pitches.",
+   "arguments": {},
+   "results": {
+    "count": "how many",
+    "venueidN": "number of the pitch; 999 and above are created pitches",
+    "venuestateN": "1 locked, 0 can be chosen",
+    "cur": "row of the chosen pitch"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=buyRow": {
+   "does": "Unlocks a row of the trick book.",
+   "arguments": {
+    "trickRow": "row of the trick book, from 0"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=getAllRowTrickNames": {
+   "does": "The names of the tricks of a row.",
+   "arguments": {
+    "trickRow": "row of the trick book, from 0"
+   },
+   "results": {
+    "trickCount": "how many",
+    "trickNameN": "the names"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=getBeatMoves": {
+   "does": "One row of the trick book.",
+   "arguments": {
+    "trickRow": "row of the trick book, from 0"
+   },
+   "results": {
+    "trickRowLocked": "1 locked",
+    "trickRowCost": "price in skill bills",
+    "trickIDN": "trick in situation N, -1 if there is none",
+    "trickNameN": "name",
+    "trickPointsN": "points"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=getJuggleMoves": {
+   "does": "The juggling tricks.",
+   "arguments": {},
+   "results": {
+    "trickCount": "22",
+    "trickNameN": "names",
+    "trickPointsN": "points"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=getNumUnlockedRows": {
+   "does": "How many rows of the trick book are unlocked.",
+   "arguments": {},
+   "results": {
+    "numUnlockedRows": "how many"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=getTrickInfo": {
+   "does": "One trick.",
+   "arguments": {
+    "trickContext": "the situation, 0 to 9: running, shielding, wall, shielding at a wall, juggling with foot, knee and head, shielding with foot, knee and head",
+    "trickRow": "row of the trick book, from 0"
+   },
+   "results": {
+    "trickID": "number of the trick, -1 if there is none",
+    "trickName": "name",
+    "trickPoints": "points"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=makeBackup": {
+   "does": "Remembers the trick book, to go back to.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=revertToBackup": {
+   "does": "Goes back to what makeBackup remembered.",
+   "arguments": {},
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=setJuggleTrickName": {
+   "does": "Gives a juggling trick a name of the player's own.",
+   "arguments": {
+    "trickID": "row of the trick, 0 to 21",
+    "trickName": "name"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "tb?sub=setTrickName": {
+   "does": "Gives a trick a name of the player's own.",
+   "arguments": {
+    "trickContext": "the situation, 0 to 9: running, shielding, wall, shielding at a wall, juggling with foot, knee and head, shielding with foot, knee and head",
+    "trickRow": "row of the trick book, from 0",
+    "trickName": "name"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "teaminfo?sub=allnationalteams": {
+   "does": "The game's own teams with their names.",
+   "arguments": {
+    "countriesOnly": "1 leaves out teams that are not countries"
+   },
+   "results": {
+    "count": "how many",
+    "teamidN": "the teams",
+    "teamnameN": "their names"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "teaminfo?sub=details": {
+   "does": "The ratings of the team of a side. It also writes the team's name straight into the screen, in interactive.r0_teamname and r1_teamname.",
+   "arguments": {
+    "side": "0 home, 1 away",
+    "userteam": "sent by the script, ignored by the program"
+   },
+   "results": {
+    "offense": "attack rating",
+    "defense": "defence rating",
+    "overall": "overall rating"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "teaminfo?sub=getteam": {
+   "does": "The team of a side.",
+   "arguments": {
+    "side": "0 home, 1 away"
+   },
+   "results": {
+    "teamid": "number of the team",
+    "logoid": "number of its badge"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "teaminfo?sub=getteamids": {
+   "does": "The teams that can be chosen now: the game's own, then complete created teams, then complete teams of Rule the Street.",
+   "arguments": {
+    "side": "0 home, 1 away"
+   },
+   "results": {
+    "count": "how many",
+    "numuserteams": "how many of them are the player's own",
+    "teamidN": "the teams"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "teaminfo?sub=rtslogoid": {
+   "does": "The badge of a team of Rule the Street.",
+   "arguments": {
+    "teamid": "1200 to 1203"
+   },
+   "results": {
+    "logoid": "number of the badge"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "teaminfo?sub=setteam": {
+   "does": "Chooses the team of a side, and fills in its default four players. Send it before playerinfo?sub=setlineup.",
+   "arguments": {
+    "side": "0 home, 1 away",
+    "teamid": "a number from getteamids: under 500 the game's own teams, 500 to 509 created teams, 1200 to 1203 teams of Rule the Street"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "thumb?sub=init": {
+   "does": "Starts a thumbnail clip.",
+   "arguments": {
+    "name": "path of the clip with slashes, such as /interactive/homeflag/flag",
+    "index": "number of the first picture; -1 does nothing"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "thumb?sub=reinit": {
+   "does": "Gives a thumbnail clip another file of pictures.",
+   "arguments": {
+    "name": "path of the clip with slashes, such as /interactive/homeflag/flag",
+    "_file": "file the pictures are in, such as portl",
+    "_shape": "start of the pictures' names, such as playerl",
+    "_num": "how many",
+    "_startidx": "number of the first; read by the program, not sent"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "thumb?sub=setteamthumb": {
+   "does": "Shows the badge of a side in a thumbnail clip.",
+   "arguments": {
+    "name": "path of the clip with slashes, such as /interactive/homeflag/flag",
+    "side": "home or away"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "thumb?sub=setthumb": {
+   "does": "Shows another picture in a thumbnail clip.",
+   "arguments": {
+    "name": "path of the clip with slashes, such as /interactive/homeflag/flag",
+    "index": "number of the picture: a player, a team or an asset, depending on the clip's file",
+    "side": "sent by some screens, not used"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  },
+  "visualoptions?sub=getoptions": {
+   "does": "Reads the picture settings.",
+   "arguments": {
+    "option": "0 widescreen, 2 progressive scan, 3 the 60 Hz mode, 4 all; 1 is a setting whose meaning is unknown"
+   },
+   "results": {
+    "value": "the setting, 1 on and 0 off",
+    "valueN": "with option 4, each of the four; the name was read from the code only"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "visualoptions?sub=getprompt": {
+   "does": "Which question the display screen asks at the start.",
+   "arguments": {},
+   "results": {
+    "prompttype": "3 PAL or NTSC, 2 progressive scan"
+   },
+   "source": "program",
+   "confirmed": false
+  },
+  "visualoptions?sub=setoptions": {
+   "does": "Changes a picture setting. Widescreen also loads the background again; the others change the television mode.",
+   "arguments": {
+    "option": "as for getoptions",
+    "value": "1 on, 0 off; for option 3, 1 is NTSC (60 Hz) and 0 PAL (50 Hz)"
+   },
+   "results": {},
+   "source": "program",
+   "confirmed": false
+  }
+ },
+ "unsent": {
+  "CreateTeam?sub=Cancel": "unknown",
+  "CreateTeam?sub=GetActiveTeamMember": "a player to remember (playerID)",
+  "CreateTeam?sub=GetNationalTeamInfo": "the name of a team (teamID; teamName)",
+  "CreateTeam?sub=SetActiveTeamMember": "a player to remember (playerID)",
+  "CreateTeam?sub=SetTeamLogoID": "badge of the chosen team (logoID)",
+  "EditAvatar?sub=hasplayerchanged": "whether the player was changed (changed)",
+  "EditAvatar?sub=setplayerid": "nothing",
+  "NavTo?sub=newContext": "the same as initFIFAST",
+  "NavTo?sub=serUserPostgameScreen": "where the menus start after a match (userPostgameScreen: 1 the shop, 2 the squad)",
+  "PlayVideo": "nothing",
+  "controller?sub=getcntlstate": "how many pads were pulled out (numunplugged)",
+  "controller?sub=numteamcontrollers": "how many pads play (count)",
+  "controller?sub=resetactive": "unknown",
+  "createplayer?sub=getPlayerPosition": "position of the chosen player (playerPosition)",
+  "eatrax?sub=getplaylistsize": "places in the playlist (value: 25)",
+  "eatrax?sub=getplaytype": "how songs follow each other (playtype)",
+  "eatrax?sub=getradioalbums": "the songs of a station (radioid; count)",
+  "eatrax?sub=getradiotrax": "nothing",
+  "eatrax?sub=getradiotraxid": "the songs of a station (radioid; count)",
+  "eatrax?sub=getradiotraxs": "the songs of a station (radioid; count)",
+  "eatrax?sub=getsongbyslot": "a song of the playlist (songindex; song)",
+  "eatrax?sub=removetrax": "takes a song out of the playlist (songindex)",
+  "eatrax?sub=screenstate": "tells the music player that a screen is left (exit)",
+  "eatrax?sub=setcustomtrax": "adds a song to the playlist (songindex)",
+  "eatrax?sub=setplaytype": "how songs follow each other (playtype)",
+  "gamestats?sub=finalscore": "teams and score (teamname_0, teamname_1, score_0 home, score_1 away)",
+  "gamestats?sub=venueinfo_uc": "venueinfo in capitals",
+  "mc?cmd=delete": "nothing but a line in the log",
+  "options?sub=getoption": "an older way to list options",
+  "options?sub=init": "an older way to list options",
+  "options?sub=setindex": "an older way to list options",
+  "pause?gameControl=controllerstate": "state of the pads (controller, state)",
+  "pause?gameControl=replay": "shows the replay",
+  "pause?gameControl=restart": "nothing but a line in the log",
+  "pause?gameControl=return": "nothing but a line in the log",
+  "playerinfo?sub=details": "all about one player",
+  "playerinfo?sub=getcount": "how many players a side has (side; count)",
+  "playerinfo?sub=getinfo": "all about one player",
+  "playerinfo?sub=init": "gives a clip the pictures of a side (name, side)",
+  "playerinfo?sub=namepos": "a player's position (player, side)",
+  "playerinfo?sub=nationalteam": "the players of a team (teamid; playercount, goaliecount)",
+  "playerinfo?sub=playerfirstname": "a player's first name (player)",
+  "playerinfo?sub=ratings": "the ratings of a side (side; count)",
+  "playerinfo?sub=skills": "the ratings of a side (side; count)",
+  "rts?sub=getNumSeriesWon": "how many series were won (rtsLevel; numSeriesWon)",
+  "rts?sub=isTourneySeries": "whether a series is a tournament (seriesID; seriesIsTourney)",
+  "rts?sub=suspendMessenger": "holds messages back",
+  "stadium?sub=getvenue": "the chosen pitch as a row (venueindex)",
+  "stadium?sub=getvenuesbycountry": "the countries with pitches (numCountries)",
+  "stadium?sub=setvenue": "chooses a pitch by its row (venueindex)",
+  "tb?sub=getRowCost": "price of a row (trickRow; trickRowCost)",
+  "tb?sub=isRowLocked": "whether a row is locked (trickRow; trickRowLocked)",
+  "tb?sub=restoreTrickName": "gives a trick its own name back (trickContext, trickRow)",
+  "teaminfo?sub=getcount": "how many teams (count)",
+  "teaminfo?sub=init": "gives a clip the pictures of a side (name, side)",
+  "teaminfo?sub=teamnames": "nothing"
+ }
+}
