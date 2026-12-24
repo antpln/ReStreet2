@@ -52,7 +52,7 @@ The first line prints the folder it made. The last one plays the game without a 
 |---|---|
 | `title` | the title at the top |
 | `items` | the rows, up to 200; the list scrolls |
-| `parts` | texts anywhere on the screen: `text`, `x`, `y`, and if you like `width`, `size`, `colour`, `align`, `if` |
+| `parts` | texts and pictures anywhere on the screen, see below |
 | `like` | the screen of the game whose picture yours takes; `f_MAIN_i_0350` unless you say so |
 | `background` | a background of the game, such as `f_bg_default` |
 | `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values |
@@ -60,6 +60,17 @@ The first line prints the folder it made. The last one plays the game without a 
 | `prompts` | the words next to the buttons: `select`, `back` |
 
 The screen is 640 wide and 480 high. The top left corner is 0, 0. Colours are `#rrggbb`, or `#rrggbbaa` with an opacity.
+
+A part is a text (`text`, `x`, `y`, and if you like `width`, `size`, `colour`, `align`, `if`) or a picture (`picture`, `x`, `y`, and if you like
+`width`, `height`, `if`). The game's own pictures can be shown: a team's badge, a player's face or a stadium. Say which one by its name, by its number, or by a
+value, and the picture changes with the value:
+
+```json
+{"menus": {"values": {"team": 20}, "screens": {"club": {"title": "Club",
+  "items": [{"each": "teams", "text": "{item_name}", "do": [{"set": {"team": "item"}}]}],
+  "parts": [{"picture": {"team": {"value": "team"}}, "x": 440, "y": 60, "width": 90},
+            {"text": "Your team", "x": 440, "y": 40}]}}}}
+```
 
 ### Rows
 
@@ -110,6 +121,13 @@ memory card, and come back when that save is loaded:
 | `{"sound": "kCMN_MENU_ACCEPT"}` | plays one of the game's sounds ([names](menu-commands.md#audiosfx)) |
 | `{"if": "wins > 3", "then": [], "else": []}` | one or the other |
 | `{"match": {}}` | starts a match, see below |
+| `{"ask": "Start again?", "answers": []}` | the game's dialog with one to three answers, each with `text` and `do`. It must be the last action; back closes it and does nothing |
+
+```json
+{"menus": {"values": {"wins": 3}, "screens": {"club": {"title": "Club", "items": [
+  {"text": "Start again", "do": [{"ask": "Forget your {wins} wins?", "answers": [
+    {"text": "~kMENU_NO"}, {"text": "~kMENU_YES", "do": [{"set": {"wins": "0"}}]}]}]}]}}}}
+```
 
 ## A match from a menu
 

@@ -40,10 +40,10 @@ GOOD = {
 class Game:
     """The clip a screen runs in, with the parts of the game its script talks to."""
     def __init__(self, pack, key, kept=None, rows=14):
-        self.kept, self.clicks = dict(kept or {}), []
+        self.kept, self.clicks, self.asked, self.pictures = dict(kept or {}), [], [], []
         self.manager = Clip({"setSection": "MAIN", "setSubSection": "0350", "setBackground": "bg", "setContext": "MAIN", "setLanguage": 0,
                              **{n: k for k, n in enumerate(("LANGUAGE_FE_ENGLISH", "LANGUAGE_FE_FRENCH", "LANGUAGE_FE_GERMAN", "LANGUAGE_FE_SPANISH", "LANGUAGE_FE_ITALIAN", "LANGUAGE_FE_DUTCH"))}},
-                            Click=self.clicks.append)
+                            Click=self.clicks.append, ShowPopup=lambda *a: self.asked.append(a))
         self.clip = Clip({"_parent": self.manager})
         for k in range(rows): self.clip[f"r_{k}"] = Clip({"topText": Clip()}, gotoAndPlay=lambda f: None, gotoAndStop=lambda f: None)
         movie = A.Movie(1, 1, 16, [[]], [None], [], [], [])
@@ -58,6 +58,7 @@ class Game:
         a = dict(p.partition("=")[::2] for p in rest.split("&"))
         if name == "mod" and a["sub"] == "get": return f"value={self.kept.get(a['key'], '')}&has={int(a['key'] in self.kept)}"
         if name == "mod" and a["sub"] == "set": self.kept[a["key"]] = a["value"]; return "ok=1"
+        if name == "thumb": self.pictures.append((a["name"], int(a["index"])))
         if text == "stadium?sub=venuelist": return "count=3&venueid0=4&venuestate0=0&venueid1=5&venuestate1=1&venueid2=9&venuestate2=0"
         if a.get("sub") == "details": return f"city=City {a['venueid']}&country=x"
 
@@ -141,6 +142,35 @@ class Behaviour(unittest.TestCase):
         g.press("down", "left", "left"); self.assertEqual((g.kept["a.mod:level"], g.clip["modValue2"]), ("2", "Hard"))
         g.press("down", "right", "right", "right", "right"); self.assertEqual(g.kept["a.mod:speed"], "60")
 
+    def test_a_question(self):
+        ask = {"ask": "Lose {wins}?", "answers": [{"text": "~kMENU_NO"}, {"text": "~kMENU_YES", "do": [{"set": {"wins": "item"}}, {"open": "more"}]}]}
+        data = copy.deepcopy(GOOD); data["screens"]["club"]["items"] = [{"each": "stadiums", "text": "{item_name}", "do": [ask]}]
+        g = Game(M.Pack("a.mod", data), "club").press("down", "next")
+        self.assertEqual((g.asked, g.kept.get("a.mod:wins")), ([("Lose 3?", "~kMENU_NO|~kMENU_YES", "modAnswered")], None))
+        g.clip["call"]("modAnswered", 0); self.assertEqual((g.kept.get("a.mod:wins"), g.clicks), (None, []))
+        g.clip["call"]("modAnswered", 1); self.assertEqual((g.kept["a.mod:wins"], len(g.clicks)), ("9", 1))
+        at = ("screens", "club", "items", 0, "do")
+        Packs.bad(self, at, [ask, {"back": True}], "would not wait")
+        Packs.bad(self, at, [{"ask": "a", "answers": [{"text": "b", "do": [ask]}]}], "cannot ask again")
+        Packs.bad(self, at, [{"ask": "a", "answers": []}], "one to three")
+        Packs.bad(self, at, [{"ask": "a", "answers": [{"text": "b|c"}]}], "cannot have a |")
+        Packs.bad(self, ("on",), {"goal": [ask]}, "an event can only")
+
+    def test_pictures(self):
+        parts = [{"text": "One", "x": 1, "y": 1}, {"picture": {"team": {"value": "wins"}}, "x": 1, "y": 1}, {"picture": {"player": 0}, "x": 1, "y": 1, "if": "wins > 3"}, {"text": "Two", "x": 1, "y": 1}]
+        data = copy.deepcopy(GOOD); data["screens"]["club"]["parts"] = parts
+        g = Game(M.Pack("a.mod", data), "club")
+        for n in (1, 2): g.clip[f"modPicture{n}"] = Clip()
+        self.assertEqual((g.pictures, g.clip["modField0"], g.clip["modField3"]), ([], "One", "Two"))  # not before the game has made both clips
+        for _ in (1, 2): g.clip["call"]("OnCreateComponent", "ThumbNail", "image")
+        g.press("next", "down")
+        one = "/interactive/modPicture1/image"
+        self.assertEqual(g.pictures, [(one, 3), (one, 4), ("/interactive/modPicture2/image", 0)])
+        at = ("screens", "club", "parts", 0)
+        Packs.bad(self, at, {"picture": {"team": 1, "player": 2}, "x": 1, "y": 1}, "must be one of team, player, stadium")
+        Packs.bad(self, at, {"picture": {"flag": 1}, "x": 1, "y": 1}, "unknown field 'flag'")
+        Packs.bad(self, at, {"picture": {"team": 1}, "x": 1, "y": 1, "size": 3}, "unknown field 'size'")
+
     def test_kept_values_come_back(self):
         g = Game(self.pack, "club", {"a.mod:wins": "7", "a.mod:name": "Zoë"})
         self.assertIn("Secret", g.labels()); self.assertEqual(g.clip["modField0"], "Hello Zoë")
@@ -219,7 +249,7 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
-        self.assertEqual(found, 11)
+        self.assertEqual(found, 13)
 
     def test_the_templates_are_good_packs(self):
         import menu_templates

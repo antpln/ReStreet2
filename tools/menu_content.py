@@ -75,6 +75,7 @@ class Pack:
 
     def __init__(self, owner: str, data: dict):
         self.owner, self.find, self.teams = owner, None, None  # find(kind, where, name) -> number, teams() -> [(number, name)]: from Menus.finish
+        self.asking = False  # inside the answers of a question
         self.event = ""  # inside what is done at an event: its words can be read
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
@@ -203,8 +204,8 @@ class Pack:
             self.actions += 1
             if self.actions > MAX_ACTIONS: raise MenuError(f"{w}: a mod can have {MAX_ACTIONS} actions")
             if not isinstance(a, dict) or not a: raise MenuError(f"{w} must be one action, such as {{\"open\": \"screen\"}}")
-            if self.event and any(k in a for k in ("open", "back", "match")): raise MenuError(f"{w}: an event can only set values, play sounds, and use random and if")
-            kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match") if k in a), None)
+            if self.event and any(k in a for k in ("open", "back", "match", "ask")): raise MenuError(f"{w}: an event can only set values, play sounds, and use random and if")
+            kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match", "ask") if k in a), None)
             if kind == "open":
                 fields(w, a, {"open", "background", "context"})
                 out.append(f'modOpen("{self.target(w, a)}", {1 if native else 0});')
@@ -223,8 +224,23 @@ class Pack:
             elif kind == "if":
                 fields(w, a, {"if", "then", "else"}, ("then",))
                 out.append(f'if ({self.expression(f"{w}.if", a["if"])}) {{ {self.do(f"{w}.then", a["then"], native, depth + 1)} }} else {{ {self.do(f"{w}.else", a.get("else", []), native, depth + 1)} }}')
+            elif kind == "ask":
+                fields(w, a, {"ask", "answers"}, ("answers",))
+                if self.asking: raise MenuError(f"{w}: an answer cannot ask again; open a screen instead")
+                if a is not actions[-1]: raise MenuError(f"{w}: what comes after a question would not wait for the answer; put it in the answers")
+                answers = a["answers"]
+                if not isinstance(answers, list) or not 1 <= len(answers) <= 3: raise MenuError(f"{w}.answers must be a list of one to three answers")
+                names, acts, self.asking = [], [], True
+                try:
+                    for k, x in enumerate(answers):
+                        fields(f"{w}.answers[{k}]", x, {"text", "do"}, ("text",))
+                        if isinstance(x["text"], str) and "|" in x["text"]: raise MenuError(f"{w}.answers[{k}].text cannot have a |")
+                        names.append(self.text(f"{w}.answers[{k}].text", x["text"]))
+                        acts.append(f'function () {{ {self.do(f"{w}.answers[{k}].do", x.get("do", []), native, depth + 1)} }}')
+                finally: self.asking = False
+                out.append(f"modAsk(this, {self.text(f'{w}.ask', a['ask'])}, [{', '.join(names)}], [{', '.join(acts)}]);")
             elif kind == "match": out.append(self.match(w, fields(w, a, {"match"})["match"]))
-            else: raise MenuError(f"{w}: unknown action {next(iter(a))!r}; there are open, back, set, random, sound, match and if")
+            else: raise MenuError(f"{w}: unknown action {next(iter(a))!r}; there are open, back, set, random, sound, match, ask and if")
         return " ".join(out)
 
     def events_script(self) -> str:
@@ -356,9 +372,20 @@ class Pack:
             if k in r: number(f"{where}.rows.{k}", r[k], 0, 640)
         if "step" in r: number(f"{where}.rows.step", r["step"], 8, 200)
         if "count" in r and (type(r["count"]) is not int or not 1 <= r["count"] <= 14): raise MenuError(f"{where}.rows.count must be a whole number from 1 to 14")
-        texts = []
+        texts, pictures = [], []
         for n, p in enumerate(s.get("parts", []) if isinstance(s.get("parts", []), list) else [None]):
             w = f"{where}.parts[{n}]"
+            if isinstance(p, dict) and "picture" in p:
+                fields(w, p, {"picture", "x", "y", "width", "height", "if"}, ("x", "y"))
+                for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 8, 640), ("height", 8, 480)):
+                    if k in p: number(f"{w}.{k}", p[k], low, high)
+                of = fields(f"{w}.picture", p["picture"], PICTURES)
+                if len(of) != 1: raise MenuError(f"{w}.picture must be one of {', '.join(PICTURES)}, such as {{\"team\": \"Brazil\"}}")
+                (kind, what), = of.items()
+                shown = self.expression(f"{w}.if", p["if"]) if "if" in p else "1"
+                texts.append('function () { return ""; }')  # the parts' numbers are those of the fields
+                pictures.append(f'{{clip: "modPicture{n}", last: 0 - 1, shown: function () {{ return {shown}; }}, index: function () {{ return {self.thing(f"{w}.picture.{kind}", kind, what)}; }}}}')
+                continue
             fields(w, p, {"text", "x", "y", "width", "size", "colour", "align", "if"}, ("text", "x", "y"))
             for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 8, 640), ("size", 8, 80)):
                 if k in p: number(f"{w}.{k}", p[k], low, high)
@@ -368,7 +395,7 @@ class Pack:
             texts.append(f"function () {{ return {self.expression(f'{w}.if', p['if']) + ' ? ' + t + ' : ' + quoted('') if 'if' in p else t}; }}")
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
-        rest = [f"modRows = {self.rows_script(f'{where}.items', s.get('items', []))};", f"modFields = [{', '.join(texts)}];",
+        rest = [f"modRows = {self.rows_script(f'{where}.items', s.get('items', []))};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
                 f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"]
         return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
@@ -405,6 +432,7 @@ def schema() -> dict:
     actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}), obj(("back",), back={"const": True}),
                obj(("set",), set=names(expr)), obj(("random", "of"), random={"type": "string"}, of=expr), obj(("sound",), sound={"type": "string", "pattern": "^k[A-Z][A-Z0-9_]+$"}),
                obj(("if", "then"), **{"if": expr, "then": do, "else": do}),
+               obj(("ask", "answers"), ask=text, answers={"type": "array", "items": obj(("text",), text=text, do=do), "minItems": 1, "maxItems": 3}),
                obj(("match",), match=obj(("home", "away", "then"), home=thing, away=thing, stadium=thing, home_players=four, away_players=four,
                    difficulty={"oneOf": [{"enum": list(DIFFICULTY)}, obj(("value",), value=expr)]}, end={"enum": list(ENDS)}, target=amount(1, 1000000), seconds=amount(10, 3600),
                    ball=amount(1, 13), head_start={"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 20}, "minItems": 2, "maxItems": 2},
@@ -414,7 +442,8 @@ def schema() -> dict:
               slider=obj(("value", "min", "max"), value={"type": "string"}, min={"type": "number"}, max={"type": "number"}, step={"type": "number", "exclusiveMinimum": 0}),
               each={"oneOf": [{"enum": ["teams", "stadiums"]}, obj(("players",), players=thing)]}, **{"if": expr})
     rows = {"type": "array", "items": ref("row"), "maxItems": MAX_ROWS}
-    part = obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), colour=ink, align={"enum": list(ALIGN)}, **{"if": expr})
+    shown = {"oneOf": [obj((k,), **{k: thing}) for k in PICTURES]}
+    part = {"oneOf": [obj(("picture", "x", "y"), picture=shown, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}), obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), colour=ink, align={"enum": list(ALIGN)}, **{"if": expr})]}
     screen = obj(("title",), title=text, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
                  rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
@@ -481,6 +510,7 @@ class Menus:
         for p in self.packs:
             for name, c in p.change.items():
                 s = fe.read(name); change(name, s.movie, c, p); fe.put(s)
+            if SHARED not in fe and any("picture" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
             for key, d in p.screens.items(): fe.put(new_screen(fe, p, key, d))
             for name, rows in p.add.items(): added.setdefault(name, []).append((p, rows))
         for name, more in added.items():
@@ -503,17 +533,41 @@ class Menus:
             ig.put(s); self.sizes.update(ig.save())
 
 
-def character(movie, name):
-    """The number of a clip of CommonComponents in this movie, imported if it is not yet."""
+def character(movie, name, package="CommonComponents"):
+    """The number of a clip of a package of shared parts in this movie, imported if it is not yet."""
     for i in movie.imports:
-        if i[:2] == ["CommonComponents", name] or tuple(i[:2]) == ("CommonComponents", name): return i[2]
+        if tuple(i[:2]) == (package, name): return i[2]
     movie.characters.append(None)
-    movie.imports.append(["CommonComponents", name, len(movie.characters) - 1])
+    movie.imports.append([package, name, len(movie.characters) - 1])
     return len(movie.characters) - 1
 
 
 def variables(movie, **values):
     return actionscript.compile_script(movie, "".join(f"{k} = {v};" for k, v in values.items()))
+
+
+# Pictures the game itself swaps by number: any quad does, with the file its picture comes from. The quad is the ball of the rules screen, the
+# smallest screen with one, 36 wide and high; its package has that screen's shapes and pictures and nothing else of it.
+SHARED, DONOR, QUAD = "modparts", "f_GAME_i_0500", (0.5, 1.6, 36.0)
+PICTURES = {"team": ("teamflag", "teamflag"), "player": ("portl", "playerl"), "stadium": ("venuelg", "venuelg")}
+
+
+def shared_parts(fe):
+    s = copy.deepcopy(fe.read(DONOR)); s.name = SHARED
+    ball = next(i.character for i in s.movie.items() if isinstance(i, A.Place) and i.actions and any(x.value == "ThumbNail" for a in i.actions for x in a.code))
+    s.movie.frames = [[A.Action([actionscript.I("stop"), actionscript.I("end")])]]
+    s.movie.exports = [["Picture", ball]]
+    return s
+
+
+def picture(movie, depth, name, kind, x, y, width, height):
+    file, shape = PICTURES[kind]
+    sx, sy = width / QUAD[2], height / QUAD[2]
+    p = place(1, character(movie, "Picture", SHARED), -QUAD[0] * sx, -QUAD[1] * sy, "image", [], (sx, 0.0, 0.0, sy))
+    p.flags |= A.Place.ACTIONS
+    p.actions = [A.ClipAction(0x40000, 0, variables(movie, _type='"ThumbNail"', _file=quoted(file), _shape=quoted(shape), _totalThumbs="1", _anchorIndex="0"))]
+    movie.characters.append(A.Sprite([[p]]))  # in a clip of its own: the game keeps one file for all the pictures of a clip
+    return place(depth, len(movie.characters) - 1, x, y, name)
 
 
 def new_screen(fe, pack: Pack, key: str, d: dict):
@@ -537,6 +591,9 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
     if any(k in i for i in d.get("items", []) for k in VALUES):
         for k in range(r["count"]): field(f"modValue{k}", r["value_x"] - 200, r["y"] + k * r["step"] - 14, 200, 22, "right", 0xFFB22222)
     for n, p in enumerate(d.get("parts", [])):
+        if "picture" in p:
+            first.append(picture(m, top, f"modPicture{n}", next(iter(p["picture"])), p["x"], p["y"], p.get("width", 64), p.get("height", p.get("width", 64)))); top += 1
+            continue
         field(f"modField{n}", p["x"], p["y"], p.get("width", 640 - p["x"]), p.get("size", 22), p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020)
     prompts = {"back": "~kBUTTON_BACK", **({"select": "~kBUTTON_SELECT"} if d.get("items") else {}), **d.get("prompts", {})}
     for k, (which, button, x) in enumerate((("back", "B", 71), ("select", "A", 440))):
@@ -594,7 +651,7 @@ def extend(name, movie, more) -> None:
         top = max(i.depth for items in movie.frames for i in items if isinstance(i, (A.Place, A.Remove))) + 1
         movie.characters.append(A.Font("EAS SansCondensed", [])); font = len(movie.characters) - 1
         for k, i in enumerate(places): text_field(movie, top + k, font, f"modValue{k}", i.x + 67, i.y - 14, 200, 22, "right", 0xFFB22222)
-    script = [PARTS, HELPERS, "modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modRows = [];",
+    script = [PARTS, HELPERS, "modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modPictures = []; modRows = [];",
               "modNativeRow = function (k) { return {text: function () { return this.label; }, label: this[\"r_\" + k].cp_label, act: undefined, native: k + 1}; };",
               "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }"]
     for n, (p, rows) in enumerate(more):

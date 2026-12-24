@@ -2,7 +2,8 @@
 // scrolls, left and right on rows that have a value, the native sounds, and a way back that always leads somewhere.
 //
 // The data: modRows, objects with text() and maybe show(), value(), act(), turn(by); modSpots, how many rows are on the screen;
-// modFields, functions that give the texts of modField0, modField1...; modHome, where "back" leads when nothing else is left.
+// modFields, functions that give the texts of modField0, modField1...; 
+// modPictures, objects with clip, shown(), index(), the number of the team, player or stadium, and last, the number shown (-1 at first); modHome, where "back" leads when nothing else is left.
 
 modCursor = 0;
 modTop = 0;
@@ -145,6 +146,32 @@ function modDraw() {
     }
   }
   for (var f = 0; f < modFields.length; f++) { modHere["modField" + f] = modFields[f](); }
+  modDrawPictures();
+}
+
+// The game loads a picture when it is asked for another one, so only a changed number is sent.
+function modDrawPicture(picture) {
+  var index = picture.index();
+  var shown = picture.shown() ? true : false;
+  modHere[picture.clip]._visible = shown;
+  if (shown && index != picture.last) {
+    picture.last = index;
+    command("thumb?sub=setthumb&index=" + index + "&name=/interactive/" + picture.clip + "/image", modHere);
+  }
+}
+
+// As the game's screens do: no picture is chosen before the game has made the clips of all of them.
+modPicturesMade = 0;
+function OnCreateComponent(type, name) {
+  if (type == "ThumbNail") {
+    modPicturesMade++;
+    if (modPicturesMade == modPictures.length) { modDrawPictures(); }
+  }
+}
+
+function modDrawPictures() {
+  if (modPicturesMade < modPictures.length) { return; }
+  for (var n = 0; n < modPictures.length; n++) { modDrawPicture(modPictures[n]); }
 }
 
 function modMove(by) {

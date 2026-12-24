@@ -68,7 +68,12 @@ def layer(base: Path, out: Path, folders, probe=True) -> tuple[list[Path], Path 
         keys = out.with_name("save-keys.txt")
         data_layout.save_keys(keys, report.get("ids", {}), {p["key"]: p["version"] for p in merged}, report.get("saved", {}))
         for w in report.get("warnings", []): print(f"warning  {w}", file=sys.stderr)
-        base = out.with_name("mods")
+        play, base = base, out.with_name("mods")
+        if report.get("radios"):  # as restreet_play does, in the test's own folder
+            import restreet_play
+            (out.parent / "layers").mkdir()
+            (out.parent / "layers" / "play").symlink_to(play, target_is_directory=True)
+            patches[0] = restreet_play.radio_screen(paths.DISC, out.parent, base, report["radios"])
         if (base / "layer.patches").is_file(): patches.append(base / "layer.patches")
     view = disc_layer.Layer(base)
     if probe:

@@ -24,3 +24,19 @@ function modRandom(name, key, n) {
   if (error == "") { modSet(name, key, Number(value)); }
 }
 
+// The game's own dialog. It calls modAnswered of the screen with the number of the answer; its back button closes it and calls nothing.
+// The answers run as functions of the row that asked, so that they can read its item.
+function modAsk(row, text, names, acts) {
+  var all = "";
+  for (var i = 0; i < acts.length; i++) {
+    all = all + (i > 0 ? "|" : "") + names[i];
+    row["modAnswer" + i] = acts[i];
+  }
+  modAsker = row;
+  _parent.ShowPopup(text, all, "modAnswered");
+}
+
+function modAnswered(which) {
+  modAsker["modAnswer" + which]();
+  modDraw();
+}
