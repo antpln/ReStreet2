@@ -7,7 +7,7 @@
 #include "hw.hpp"
 #include "vu_micro.hpp"
 
-#include "ps2/state.hpp"
+#include "state_load.hpp"
 #include "ps2/system.hpp"
 
 #include <algorithm>
@@ -911,7 +911,7 @@ void flush(int unit) { flush_vu(unit); }
 namespace ps2::vif {
 
 void state(ps2::state::Stream &s) {
-    if (s.saving()) flush_vu(1);
+    if (s.saving() && !ps2::state::undo(s)) flush_vu(1);
     s.tag("vif");
     for (Unit *u : {&g_units[0], &g_units[1], &g_vu_side}) {
         s.pod(u->stat);
@@ -939,7 +939,13 @@ void state(ps2::state::Stream &s) {
     // loaded into a run with the thread, VIF1 would restart with cycle, mask, base and offset at zero, UNPACK would write
     // nonsense into the vector unit's memory, and the program would loop on it forever (Robotech: Battlecry, issue #10). Both
     // copies describe the same unit, so the one that is always right (g_units[1]) is also the vector thread's start.
-    if (s.loading()) g_vu_side = g_units[1];
+    // The disk writer flushed any deferred MSCAL. An undo leaves it pending and restores the two copies independently.
+    if (s.loading() && !ps2::state::undo(s)) {
+        ps2::state::after_load(s, [unit = g_units[1]]() mutable {
+            unit.vu_pending = g_units[1].vu_pending = false;
+            g_vu_side = std::move(unit);
+        });
+    }
 }
 
 }
