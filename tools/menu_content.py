@@ -37,7 +37,12 @@ BACK = {"MAIN": "MAIN:0100:f_bg_default:MAIN"}
 class MenuError(ValueError): pass
 
 
-def quoted(text: str) -> str: return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+def coded(text: str) -> str:
+    """A text as a movie holds it: the game reads UTF-8 (a byte that is not freezes its menus), and aptfile gives a byte for a character."""
+    return text.encode("utf-8").decode("latin-1")
+
+
+def quoted(text: str) -> str: return '"' + coded(text).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
 
 def section(owner: str) -> str:
@@ -392,7 +397,8 @@ class Pack:
                 texts.append('function () { return ""; }')  # the parts' numbers are those of the fields
                 pictures.append(f'{{clip: "modPicture{n}", last: 0 - 1, shown: function () {{ return {shown}; }}, index: function () {{ return {self.thing(f"{w}.picture.{kind}", kind, what)}; }}}}')
                 continue
-            fields(w, p, {"text", "x", "y", "width", "size", "colour", "align", "if"}, ("text", "x", "y"))
+            fields(w, p, {"text", "x", "y", "width", "size", "lines", "colour", "align", "if"}, ("text", "x", "y"))
+            if "lines" in p and (type(p["lines"]) is not int or not 1 <= p["lines"] <= 20): raise MenuError(f"{w}.lines must be a whole number from 1 to 20")
             for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 8, 640), ("size", 8, 80)):
                 if k in p: number(f"{w}.{k}", p[k], low, high)
             if "colour" in p: colour(f"{w}.colour", p["colour"])
@@ -449,7 +455,7 @@ def schema() -> dict:
               each={"oneOf": [{"enum": ["teams", "stadiums"]}, obj(("players",), players=thing)]}, **{"if": expr})
     rows = {"type": "array", "items": ref("row"), "maxItems": MAX_ROWS}
     shown = {"oneOf": [obj((k,), **{k: thing}) for k in PICTURES]}
-    part = {"oneOf": [obj(("picture", "x", "y"), picture=shown, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}), obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), colour=ink, align={"enum": list(ALIGN)}, **{"if": expr})]}
+    part = {"oneOf": [obj(("picture", "x", "y"), picture=shown, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}), obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), lines={"type": "integer", "minimum": 1, "maximum": 20}, colour=ink, align={"enum": list(ALIGN)}, **{"if": expr})]}
     screen = obj(("title",), title=text, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
                  rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
@@ -600,7 +606,7 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
         if "picture" in p:
             first.append(picture(m, top, f"modPicture{n}", next(iter(p["picture"])), p["x"], p["y"], p.get("width", 64), p.get("height", p.get("width", 64)))); top += 1
             continue
-        field(f"modField{n}", p["x"], p["y"], p.get("width", 640 - p["x"]), p.get("size", 22), p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020)
+        field(f"modField{n}", p["x"], p["y"], p.get("width", 640 - p["x"]), p.get("size", 22), p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020, p.get("lines", 1))
     prompts = {"back": "~kBUTTON_BACK", **({"select": "~kBUTTON_SELECT"} if d.get("items") else {}), **d.get("prompts", {})}
     for k, (which, button, x) in enumerate((("back", "B", 71), ("select", "A", 440))):
         if which in prompts:
@@ -630,9 +636,9 @@ modStart();
 VALUES = ("value", "toggle", "choice", "slider")
 
 
-def text_field(movie, depth, font, variable, x, y, width, size, align, ink) -> None:
-    """A text that shows a variable of the screen's script."""
-    movie.characters.append(A.EditText((-2.0, -2.0, float(width), size * 1.3), font, ALIGN[align], ink, float(size), 1, 0, 0, "", variable))
+def text_field(movie, depth, font, variable, x, y, width, size, align, ink, lines=1) -> None:
+    """A text that shows a variable of the screen's script; with more than one line it wraps between words."""
+    movie.characters.append(A.EditText((-2.0, -2.0, float(width), size * 1.3 * lines), font, ALIGN[align], ink, float(size), 1, int(lines > 1), int(lines > 1), "", variable))
     movie.frames[0].append(place(depth, len(movie.characters) - 1, x, y))
 
 
@@ -699,9 +705,9 @@ def change(name, movie, c, pack) -> None:
             if "text" in e:
                 labels = [(a.code, k) for a in i.actions or () for k, x in enumerate(a.code[:-1]) if x.value in ("cp_label", "m_label") and isinstance(a.code[k + 1].value, str)]
                 if not labels: raise MenuError(f"menus.change.{name}.clips.{clip}.text: this clip has no label; use texts")
-                for code, k in labels: code[k + 1].value = e["text"]  # one instruction holds the text and sets the variable
+                for code, k in labels: code[k + 1].value = coded(e["text"])  # one instruction holds the text and sets the variable
     for old, new in c.get("texts", {}).items():
-        found = 0
+        found, shown, old, new = 0, old, coded(old), coded(new)
         for t, (kind, v) in enumerate(movie.constants):
             if v == old and kind == A.STRING_CONSTANT: movie.constants[t] = (kind, new); found += 1
         for code in movie.streams():
@@ -709,4 +715,4 @@ def change(name, movie, c, pack) -> None:
                 if i.name == "push_string" and i.value == old: i.value = new; found += 1
         for x in movie.characters:
             if isinstance(x, A.EditText) and x.text == old: x.text = new; found += 1
-        if not found: raise MenuError(f"menus.change.{name}.texts: the screen has no text {old!r} (sdk menu show {name})")
+        if not found: raise MenuError(f"menus.change.{name}.texts: the screen has no text {shown!r} (sdk menu show {name})")

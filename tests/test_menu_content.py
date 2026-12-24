@@ -161,6 +161,19 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(Game(M.Pack("a.mod", data), "club").press("next").asked[0][1], "This / that|No")
         Packs.bad(self, ("on",), {"goal": [ask]}, "an event can only")
 
+    def test_every_text_goes_in_as_utf8(self):
+        self.assertEqual(M.quoted('é"'), '"\u00c3\u00a9\\""')
+        movie = A.Movie(1, 1, 16, [[]], [], [], [], [(A.STRING_CONSTANT, "old \u00c3\u00a9")])
+        M.change("s", movie, {"texts": {"old é": "neu ü"}}, None)
+        self.assertEqual(movie.constants[0][1].encode("latin-1").decode("utf-8"), "neu ü")
+
+    def test_long_texts_wrap(self):
+        movie = A.Movie(1, 1, 16, [[]], [None], [], [], [])
+        for lines in (1, 3): M.text_field(movie, lines, 0, "v", 0, 0, 200, 20, "left", 0, lines)
+        one, three = movie.characters[1:]
+        self.assertEqual([(t.multiline, t.word_wrap, t.bounds[3]) for t in (one, three)], [(0, 0, 26.0), (1, 1, 78.0)])
+        for lines in (0, 21, 1.5, True, "2"): Packs.bad(self, ("screens", "club", "parts", 0), {"text": "a", "x": 1, "y": 1, "lines": lines}, "lines must be a whole number")
+
     def test_pictures(self):
         parts = [{"text": "One", "x": 1, "y": 1}, {"picture": {"team": {"value": "wins"}}, "x": 1, "y": 1}, {"picture": {"player": 0}, "x": 1, "y": 1, "if": "wins > 3"}, {"text": "Two", "x": 1, "y": 1}]
         data = copy.deepcopy(GOOD); data["screens"]["club"]["parts"] = parts
@@ -181,7 +194,7 @@ class Behaviour(unittest.TestCase):
         self.assertIn("Secret", g.labels()); self.assertEqual(g.clip["modField0"], "Hello Zoë")
 
     def test_language(self):
-        g = Game(self.pack, "club"); g.manager["setLanguage"] = 1; g.press("down"); self.assertEqual(g.clip["modField0"], "Salut Ann, ça va ?")
+        g = Game(self.pack, "club"); g.manager["setLanguage"] = 1; g.press("down"); self.assertEqual(g.clip["modField0"], "Salut Ann, ça va ?".encode().decode("latin-1"))  # UTF-8 in the movie
         g.manager["setLanguage"] = 2; g.press("down"); self.assertEqual(g.clip["modField0"], "Hello Ann")
 
     def test_the_cursor_goes_round_and_the_list_scrolls(self):

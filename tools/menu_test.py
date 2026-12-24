@@ -28,6 +28,7 @@ from archive import Archive  # noqa: E402
 
 # From boot to the main menu with a new card: the title, no autosave, no save.
 TO_MAIN = ["wait 1000", "press start 12", "wait 380", "press cross 12", "wait 380", "press cross 12", "screen f_MAIN_0100"]
+ANSWERS = "setSubSection"
 PROBE = """
 function modProbeFrame() {
   ask = "0";
@@ -98,6 +99,8 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
         if card.is_relative_to(paths.HOME.resolve()): raise ValueError(f"{card} is in ReStreet's own folder, where your saves are: a test plays on the card. Copy it elsewhere")
         card.parent.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
+    # a screen of a mod that opened must still answer: one whose script stopped the menus leaves the picture before it, and nothing else shows it
+    steps = [x for s in steps for x in ([s, f"value {ANSWERS}"] if re.match(r"screen f_X", s.strip()) else [s])]
     with tempfile.TemporaryDirectory(dir=paths.HOME) as tmp:
         tmp = Path(tmp)
         patches, keys = layer(base, tmp / "layer", folders)
@@ -129,7 +132,7 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
     failed = re.search(r"\[menu-test\] FAIL (.*)", text)
     passed = "[menu-test] PASS" in text
     why = failed[1] if failed else "" if passed else f"the game ended before the test did (exit {code}); read {out / 'game.log'}"
-    result = {"ok": passed and not failed, "why": why, "values": dict(re.findall(r"\[menu-test\] value (\S+) = (.*)", text)), "shots": shots,
+    result = {"ok": passed and not failed, "why": why, "values": {k: v for k, v in re.findall(r"\[menu-test\] value (\S+) = (.*)", text) if k != ANSWERS}, "shots": shots,
               "screens": re.findall(r"\[menu\] frame \d+ screen (\S+)", text), "log": str(out / "game.log")}
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     return result

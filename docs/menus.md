@@ -61,7 +61,7 @@ The first line prints the folder it made. The last one plays the game without a 
 
 The screen is 640 wide and 480 high. The top left corner is 0, 0. Colours are `#rrggbb`, or `#rrggbbaa` with an opacity.
 
-A part is a text (`text`, `x`, `y`, and if you like `width`, `size`, `colour`, `align`, `if`) or a picture (`picture`, `x`, `y`, and if you like
+A part is a text (`text`, `x`, `y`, and if you like `width`, `size`, `lines`, `colour`, `align`, `if`; with `lines` above 1 it wraps between words, inside `width`) or a picture (`picture`, `x`, `y`, and if you like
 `width`, `height`, `if`). The game's own pictures can be shown: a team's badge, a player's face or a stadium. Say which one by its name, by its number, or by a
 value, and the picture changes with the value:
 
