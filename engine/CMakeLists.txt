@@ -701,15 +701,17 @@ if(NOT EMSCRIPTEN)
     endforeach()
     add_test(NAME ps2vifdefertest-off COMMAND ps2vifdefertest off)
     set(PS2_TEST_TIMEOUT 300)
+    set(PS2_SERIAL_TEST_TIMEOUT 900)
     set(PS2_TEST_ENV PS2_GS=cpu SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy)
     if(PS2_SANITIZE)
         # several times slower: no time limits inside the netplay test, and more time for each test
         list(APPEND PS2_TEST_ENV UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 PS2_NETPLAY_NO_TIMING=1)
         set(PS2_TEST_TIMEOUT 1200)
+        set(PS2_SERIAL_TEST_TIMEOUT 1800)
     endif()
     set_tests_properties(${PS2_TESTS} ps2vifdefertest-off PROPERTIES TIMEOUT ${PS2_TEST_TIMEOUT} ENVIRONMENT "${PS2_TEST_ENV}")
     # these compare times, or two of their threads hand work over thousands of times (minutes on a busy machine): nothing runs beside them
-    set_tests_properties(ps2netplaytest ps2queuestresstest ps2lobbylinktest ps2tilelisttest ps2striplisttest PROPERTIES RUN_SERIAL ON TIMEOUT 900)
+    set_tests_properties(ps2netplaytest ps2queuestresstest ps2lobbylinktest ps2tilelisttest ps2striplisttest PROPERTIES RUN_SERIAL ON TIMEOUT ${PS2_SERIAL_TEST_TIMEOUT})
 endif()
 
 if(PS2_GENERATED)
