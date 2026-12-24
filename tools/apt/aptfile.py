@@ -387,11 +387,11 @@ class _Reader:
                     if any(v >= len(self.constants) for v in i.value): raise AptError("the movie is damaged: it names a constant it does not have")
                 elif kind == "1":
                     i.value, to = self.string(w[0]), end + w[3]
-                    i.params = [self.string(p) for p in (self.words(w[2], w[1]) if w[1] else ())]
+                    i.params = [self.string(p) or "" for p in (self.words(w[2], w[1]) if w[1] else ())]
                 else:
                     i.value, i.flags, to = self.string(w[0]), w[2], end + w[4]
                     flat = self.words(w[3], 2 * w[1]) if w[1] else ()
-                    i.params = [(r, self.string(s)) for r, s in zip(flat[::2], flat[1::2])]
+                    i.params = [(r, self.string(s) or "") for r, s in zip(flat[::2], flat[1::2])]
                 if to is not None:
                     goes.append((i, to))
                     furthest = max(furthest, to)
