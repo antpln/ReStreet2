@@ -26,8 +26,9 @@ function modSet(name, key, to) {
 }
 
 function modRandom(name, key, n) {
+  error = "";
   command("mod?sub=random&key=" + key + "&n=" + n, this);
-  modSet(name, key, Number(value));
+  if (error == "") { modSet(name, key, Number(value)); }
 }
 
 // Rows from single ones and lists of them.

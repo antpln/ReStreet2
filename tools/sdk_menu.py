@@ -370,7 +370,7 @@ def main(a) -> int:
         folders = [sdk.mod_folder(m) for m in a.mods]
         if a.action == "test": steps = menu_test.read_steps(a.what)
         else:
-            m = re.fullmatch(r"f_([A-Za-z]+)_(?:i_)?(\w+)", a.what)
+            m = re.fullmatch(r"f_([A-Za-z0-9]+)_(?:i_)?(\w+)", a.what)
             if not m: raise ValueError(f"{a.what} is not a screen's name (f_MAIN_i_0300). Parts and backgrounds show only inside a screen.")
             steps = [*menu_test.TO_MAIN, f"go {m[1]} {m[2]} {a.background} {a.context}", "wait 150", "shot screen",
                      *(x for b in a.press for x in (f"press {b}", "wait 60", f"shot after-{b}"))]

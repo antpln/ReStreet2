@@ -307,7 +307,7 @@ class Content:
         self.base_players = self.base_teams = None
         self.folder = Path()
         self.radios = radio_content.Radios()
-        self.menus = menu_content.Menus(layer)
+        self.menus, self.saved = menu_content.Menus(layer), {}  # saved: {mod: the keys of its menus' values that go with the save}
         self.ids: dict[str, dict[str, int]] = {}  # by mod (id, else folder): "player:NAME", "team:NAME", "stadium:NAME", "squad:TEAM:SOURCE" -> its id (saves name it)
 
     def existing_player(self, where: str, like) -> int:
@@ -881,6 +881,7 @@ class Content:
         self.menus.finish(self.named, lambda: [(r[0], self.db.get("xdbteams", r, "country_key")) for r in self.db.table("xdbteams").rows if r[0] < 500])
         if self.menus.sizes:
             self.metrics["menus"] = self.menus.sizes
+        self.saved = self.menus.saved()
         if self.flags and all(archive in self.layer.rows for archive, _, _ in FLAGS):
             self.add_flags()
         if self.previews and PREVIEWS[0] in self.layer.rows:

@@ -103,7 +103,7 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
             except subprocess.TimeoutExpired: code = 124
         text = (out / "game.log").read_text(errors="replace")
         shots = {}
-        for name, frame in re.findall(r"\[menu-test\] shot (\S+) frame (\d+)", text):
+        for name, frame in re.findall(r"\[menu-test\] shot ([A-Za-z0-9_-]+) frame (\d+)", text):
             p = tmp / "frames" / f"frame_{int(frame):05d}.ppm"
             if p.is_file(): Image.open(p).save(out / f"{name}.png"); shots[name] = str(out / f"{name}.png")
         if shots:
@@ -122,4 +122,7 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
 
 def read_steps(path: Path) -> list[str]:
     lines = Path(path).read_text(encoding="utf-8").splitlines()
+    for n, l in enumerate(lines, 1):  # the name becomes a file in the output folder
+        if l.split()[:1] == ["shot"] and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", l.strip()[4:].strip()):
+            raise ValueError(f"{path} line {n}: a picture's name is letters, digits, - and _: shot menu")
     return [x for l in lines for x in (TO_MAIN if l.strip() == "main menu" else [l])]

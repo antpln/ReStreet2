@@ -8,6 +8,7 @@ nothing it says can keep the game busy, and nothing in it can reach a file or th
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import sys
@@ -44,6 +45,13 @@ def section(owner: str) -> str:
     return "X" + name
 
 
+def storage(owner: str) -> str:
+    """The mod in the names of its values: letters, digits and . _ - % only (a mod without an id is named by its folder), and short enough for
+    the engine (kMaxKey in menu_link.hpp). The ":" behind it is in none of the engine's own names."""
+    name = re.sub(r"[^A-Za-z0-9._-]", lambda m: "".join(f"%{b:02X}" for b in m[0].encode("utf-8", "surrogatepass")), owner)
+    return name if len(name) <= 50 else f"{name[:33]}~{hashlib.sha256(owner.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}"
+
+
 def screen_name(owner: str, key: str) -> str: return f"f_{section(owner)}_i_{key}"
 
 
@@ -67,8 +75,9 @@ class Pack:
     def __init__(self, owner: str, data: dict):
         self.owner, self.find, self.teams = owner, None, None  # find(kind, where, name) -> number, teams() -> [(number, name)]: from Menus.finish
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
+        self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
         self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
-        d = fields("menus", data, {"version", "values", "texts", "screens", "add", "change"})
+        d = fields("menus", data, {"version", "values", "saved", "texts", "screens", "add", "change"})
         version = d.get("version", MENUS_VERSION)
         if type(version) is not int or not 1 <= version <= MENUS_VERSION:
             raise MenuError(f"menus: version {version!r} is not one this ReStreet knows (1 to {MENUS_VERSION}); update ReStreet or the mod")
@@ -80,6 +89,10 @@ class Pack:
             if isinstance(v, str): self.plain(where, v)
             elif not isinstance(v, bool): number(where, v, -1e9, 1e9)
             self.values[name] = v
+        self.saved = d.get("saved", [])
+        if not isinstance(self.saved, list) or any(not isinstance(n, str) for n in self.saved): raise MenuError("menus.saved must be a list of values' names")
+        for n in self.saved:
+            if n not in self.values: raise MenuError(f"menus.saved: there is no value {n!r}; menus.values has {', '.join(sorted(self.values)) or 'none'}")
         self.texts = {}
         for name, langs in fields("menus.texts", d.get("texts", {}), d.get("texts", {})).items():
             where = f"menus.texts.{name}"
@@ -140,7 +153,7 @@ class Pack:
                 out.append(word)
             elif word in ("true", "false"): out.append("1" if word == "true" else "0")
             elif word in FUNCTIONS: out.append({"int": "int"}.get(word, f"mod_{word}"))
-            elif word in self.values: out.append(f'modV["{word}"]')
+            elif word in self.values: out.append(f'modV["{self.scope}{word}"]')
             elif word in ("item", "item_name") and self.each: out.append(f"this.{word}")
             elif word in RESULTS: self.results.add(word); out.append(f'modV["{word}"]')
             else: raise MenuError(f"{where}: there is no value {word!r}; menus.values has {', '.join(sorted(self.values)) or 'none'}")
@@ -191,11 +204,11 @@ class Pack:
             elif kind == "back": fields(w, a, {"back"}); out.append("modBack();")
             elif kind == "set":
                 fields(w, a, {"set"})
-                for name, e in fields(f"{w}.set", a["set"], self.values).items(): out.append(f'modSet("{name}", "{self.key(name)}", {self.expression(f"{w}.set.{name}", e)});')
+                for name, e in fields(f"{w}.set", a["set"], self.values).items(): out.append(f'modSet("{self.scope}{name}", "{self.key(name)}", {self.expression(f"{w}.set.{name}", e)});')
             elif kind == "random":
                 fields(w, a, {"random", "of"}, ("of",))
                 if a["random"] not in self.values: raise MenuError(f"{w}: there is no value {a['random']!r}")
-                out.append(f'modRandom("{a["random"]}", "{self.key(a["random"])}", {self.expression(f"{w}.of", a["of"])});')
+                out.append(f'modRandom("{self.scope}{a["random"]}", "{self.key(a["random"])}", {self.expression(f"{w}.of", a["of"])});')
             elif kind == "sound":
                 fields(w, a, {"sound"})
                 if not isinstance(a["sound"], str) or not SOUNDS.match(a["sound"]): raise MenuError(f"{w}.sound must be one of the game's sound names, such as kCMN_MENU_SELECT")
@@ -207,7 +220,7 @@ class Pack:
             else: raise MenuError(f"{w}: unknown action {next(iter(a))!r}; there are open, back, set, random, sound, match and if")
         return " ".join(out)
 
-    def key(self, name): return f"{self.owner}.{name}"
+    def key(self, name): return f"{storage(self.owner)}:{name}"
 
     def thing(self, where, kind, v) -> str:
         """A team, stadium or player: {"value": "expression"} (its number), or its name, a mod's key, or its number."""
@@ -282,7 +295,7 @@ class Pack:
                                                          ("value", "options") if kind == "choice" else ("value", "min", "max"))["value"]
                 if not isinstance(name, str) or name not in self.values: raise MenuError(f"{w}.{kind}: there is no value {name!r} in menus.values")
                 if isinstance(self.values[name], str): raise MenuError(f"{w}.{kind}: the value {name} must start as a number" + (" or true or false" if kind == "toggle" else ""))
-                v, put = f'modV["{name}"]', f'modSet("{name}", "{self.key(name)}", %s);'
+                v, put = f'modV["{self.scope}{name}"]', f'modSet("{self.scope}{name}", "{self.key(name).replace("%", "%%")}", %s);'
                 if kind == "toggle":
                     f["value"] = f'return {v} ? "~kMENU_ON" : "~kMENU_OFF";'
                     f["turn"] = put % f"{v} ? 0 : 1"
@@ -315,7 +328,7 @@ class Pack:
     def values_script(self) -> str:
         number_of = lambda v: "0" if isinstance(v, str) else "1"
         start = lambda v: quoted(v) if isinstance(v, str) else self.expression("menus.values", v)
-        own = [f'modLoad("{n}", "{self.key(n)}", {start(v)}, {number_of(v)});' for n, v in self.values.items()]
+        own = [f'modLoad("{self.scope}{n}", "{self.key(n)}", {start(v)}, {number_of(v)});' for n, v in self.values.items()]
         return "\n".join(own + [f'modLoad("{n}", "match.{n[6:]}", {quoted(RESULTS[n]) if isinstance(RESULTS[n], str) else 0}, {number_of(RESULTS[n])});' for n in sorted(self.results)])
 
     def screen(self, where, s) -> str:
@@ -388,6 +401,7 @@ def schema() -> dict:
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
     clip = obj(x=num(-2000, 2000), y=num(-2000, 2000), scale=num(0.01, 20), colour=ink, visible={"type": "boolean"}, text=text)
     return {**obj(version={"type": "integer", "minimum": 1, "maximum": MENUS_VERSION}, values=names({"type": ["number", "boolean", "string"]}),
+                  saved={"type": "array", "items": {"type": "string"}, "description": "the values that go with the player's save"},
                   texts=names(obj(("en",), **{l: text for l in LANGUAGES})), screens={**names(ref("screen")), "propertyNames": {"pattern": "^[a-z][a-z0-9]{0,15}$"}},
                   add=names(rows), change=names(obj(clips=names(clip), texts=names(text)))),
             "$defs": {"action": {"oneOf": actions}, "row": row, "screen": screen}}
@@ -406,9 +420,10 @@ def resources(owner: str, data) -> dict:
     if data.get("screens"): out["section", section(owner)] = f"the menu section {section(owner)} (from the mod's id)"
     for name, c in (data.get("change") or {}).items() if isinstance(data.get("change"), dict) else ():
         if not isinstance(c, dict): continue
-        for clip, e in (c.get("clips") or {}).items():
+        clips, texts = (c.get(k) if isinstance(c.get(k), dict) else {} for k in ("clips", "texts"))
+        for clip, e in clips.items():
             for k in e if isinstance(e, dict) else (): out["clip", name, clip, k] = f"the {k} of {clip} in the menu {name}"
-        for old in c.get("texts") or {}: out["text", name, old] = f"the text {old!r} in the menu {name}"
+        for old in texts: out["text", name, old] = f"the text {old!r} in the menu {name}"
     return out
 
 
@@ -434,6 +449,10 @@ class Menus:
                 if name not in fe: raise MenuError(f"menus.{kind}.{name}: the game has no such screen (sdk menu list)")
                 if kind == "add": spots(name, fe.read(name).movie)
         self.packs.append(pack)
+
+    def saved(self) -> dict:
+        """{mod: the names its saved values have in the engine}, for the save extension."""
+        return {p.owner: [p.key(n) for n in dict.fromkeys(p.saved)] for p in self.packs if p.saved}
 
     def finish(self, find=None, teams=None) -> None:
         """find(kind, where, name): the number of a team, stadium or player; teams(): every team's number and name."""
@@ -481,13 +500,12 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
     m.characters.append(A.Font("EAS SansCondensed", [])); font = len(m.characters) - 1
     first = m.frames[0]
 
-    def field(variable, x, y, width, size, align, ink):
+    def field(*what):
         nonlocal top
-        m.characters.append(A.EditText((-2.0, -2.0, float(width), size * 1.3), font, ALIGN[align], ink, float(size), 1, 0, 0, "", variable))
-        first.append(place(top, len(m.characters) - 1, x, y)); top += 1
+        text_field(m, top, font, *what); top += 1
     for k in range(r["count"]):
         first.append(place(top, row, r["x"], r["y"] + k * r["step"], f"r_{k}", variables(m, cp_label='""', cp_bDynamicLabel="false"))); top += 1
-    if any(k in i for i in d.get("items", []) for k in ("value", "toggle", "choice", "slider")):
+    if any(k in i for i in d.get("items", []) for k in VALUES):
         for k in range(r["count"]): field(f"modValue{k}", r["value_x"] - 200, r["y"] + k * r["step"] - 14, 200, 22, "right", 0xFFB22222)
     for n, p in enumerate(d.get("parts", [])):
         field(f"modField{n}", p["x"], p["y"], p.get("width", 640 - p["x"]), p.get("size", 22), p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020)
@@ -516,6 +534,15 @@ modStart();
     return s
 
 
+VALUES = ("value", "toggle", "choice", "slider")
+
+
+def text_field(movie, depth, font, variable, x, y, width, size, align, ink) -> None:
+    """A text that shows a variable of the screen's script."""
+    movie.characters.append(A.EditText((-2.0, -2.0, float(width), size * 1.3), font, ALIGN[align], ink, float(size), 1, 0, 0, "", variable))
+    movie.frames[0].append(place(depth, len(movie.characters) - 1, x, y))
+
+
 def compiled(where, movie, script):
     try: return actionscript.compile_script(movie, script)
     except actionscript.ScriptError as e: raise MenuError(f"{where}: {e}") from None
@@ -533,14 +560,19 @@ def spots(name, movie):
 
 def extend(name, movie, more) -> None:
     """More rows after a native menu's own, which keep their script: the parts' list takes over the cursor and hands them their buttons."""
-    spots(name, movie)
+    places = spots(name, movie)
+    if any(k in r for _, rows in more for r in rows for k in VALUES):
+        top = max(i.depth for items in movie.frames for i in items if isinstance(i, (A.Place, A.Remove))) + 1
+        movie.characters.append(A.Font("EAS SansCondensed", [])); font = len(movie.characters) - 1
+        for k, i in enumerate(places): text_field(movie, top + k, font, f"modValue{k}", i.x + 67, i.y - 14, 200, 22, "right", 0xFFB22222)
     script = [PARTS.read_text(encoding="utf-8"), HELPERS, "modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modRows = [];",
               "modNativeRow = function (k) { return {text: function () { return this.label; }, label: this[\"r_\" + k].cp_label, act: undefined, native: k + 1}; };",
               "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }"]
-    for p, rows in more:
-        p.results = set()
+    for n, (p, rows) in enumerate(more):
+        p.results, p.scope = set(), f"m{n}_"
         more_rows = p.rows_script(f"menus.add.{name}", rows, native=True)
         script += [p.values_script(), f"modMore = {more_rows};", "for (var k = 0; k < modMore.length; k++) { modRows[modRows.length] = modMore[k]; }"]
+        p.scope = ""
     script.append("""
 TriggerButton = function (currentButton, buttonId) {
   if (modShown[modCursor].native || buttonId != "next") { mCurSlot = modShown[modCursor].native ? modShown[modCursor].native - 1 : 0; this.modNativeTrigger(currentButton, buttonId); }
@@ -548,6 +580,7 @@ TriggerButton = function (currentButton, buttonId) {
 };
 OnPressButton = function (currentButton, buttonId) {
   if (buttonId == "up" || buttonId == "down") { modPress(buttonId); if (modShown[modCursor].native) { mCurSlot = modShown[modCursor].native - 1; } }
+  else if (!modShown[modCursor].native && (buttonId == "left" || buttonId == "right")) { modPress(buttonId); }
   else { this.modNativePress(currentButton, buttonId); }
 };
 modReturn();

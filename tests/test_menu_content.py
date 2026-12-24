@@ -136,13 +136,13 @@ class Behaviour(unittest.TestCase):
         g = Game(self.pack, "club")
         self.assertEqual(g.labels(), ["Win", "Sound", "Level", "Speed", "More", "Play"])
         g.press("next", "next")
-        self.assertEqual((g.kept["a.mod.wins"], g.labels()[4], g.clip["modField1"]), ("5", "Secret", "Many"))
-        g.press("down", "right"); self.assertEqual((g.kept["a.mod.sound"], g.clip["modValue1"]), ("0", "~kMENU_OFF"))
-        g.press("down", "left", "left"); self.assertEqual((g.kept["a.mod.level"], g.clip["modValue2"]), ("2", "Hard"))
-        g.press("down", "right", "right", "right", "right"); self.assertEqual(g.kept["a.mod.speed"], "60")
+        self.assertEqual((g.kept["a.mod:wins"], g.labels()[4], g.clip["modField1"]), ("5", "Secret", "Many"))
+        g.press("down", "right"); self.assertEqual((g.kept["a.mod:sound"], g.clip["modValue1"]), ("0", "~kMENU_OFF"))
+        g.press("down", "left", "left"); self.assertEqual((g.kept["a.mod:level"], g.clip["modValue2"]), ("2", "Hard"))
+        g.press("down", "right", "right", "right", "right"); self.assertEqual(g.kept["a.mod:speed"], "60")
 
     def test_kept_values_come_back(self):
-        g = Game(self.pack, "club", {"a.mod.wins": "7", "a.mod.name": "Zoë"})
+        g = Game(self.pack, "club", {"a.mod:wins": "7", "a.mod:name": "Zoë"})
         self.assertIn("Secret", g.labels()); self.assertEqual(g.clip["modField0"], "Hello Zoë")
 
     def test_language(self):
@@ -165,7 +165,7 @@ class Behaviour(unittest.TestCase):
 
     def test_lists_leave_out_what_is_locked(self):
         g = Game(self.pack, "more", {"match.home_shots": "4"}); self.assertEqual(g.labels(), ["City 4", "City 9", "Shots 4"])
-        g.press("down", "next"); self.assertEqual(g.kept["a.mod.level"], "9")
+        g.press("down", "next"); self.assertEqual(g.kept["a.mod:level"], "9")
 
     def test_a_match(self):
         g = Game(self.pack, "club"); g.press("up", "next")
@@ -190,6 +190,64 @@ class Guide(unittest.TestCase):
         for kind, make in menu_templates.KINDS.items():
             menus, steps = make("my-mod", "My Mod")
             M.Pack("my-mod", menus); self.assertTrue(steps.startswith("main menu\n"), kind)
+
+
+class Findings(unittest.TestCase):
+    """What a review found."""
+    def test_mods_in_one_native_menu_do_not_share_values(self):
+        packs = []
+        for owner, start in (("one", 1), ("two", 50)):
+            packs.append((M.Pack(owner, {"values": {"wins": start}, "add": {"f_A_i_1": [
+                {"text": "{wins}", "do": [{"set": {"wins": "wins + 1"}}]}, {"text": "S", "slider": {"value": "wins", "min": 0, "max": 90, "step": 1}}]}}),))
+        movie = A.Movie(1, 1, 16, [[], []], [None], [], [], [])
+        def row(k): return A.Place(A.Place.CHARACTER | A.Place.MATRIX | A.Place.NAME, k + 1, 0, (1.0, 0.0, 0.0, 1.0), 10.0, 20.0, name=f"r_{k}")
+        movie.frames[0] += [row(0), row(1), row(2), A.Action(actionscript.compile_script(movie, "kNUM_SLOTS = 3; mCurSlot = 0; TriggerButton = function (c, b) { native = b; }; OnPressButton = function (c, b) { native = b; };"))]
+        M.extend("f_A_i_1", movie, [(p, p.add["f_A_i_1"]) for p, in packs])
+        kept, manager = {}, Clip({"setSection": "A", "setSubSection": "1", "setBackground": "b", "setContext": "c"}, Click=lambda t: None)
+        clip = Clip({"_parent": manager})
+        for k in range(3): clip[f"r_{k}"] = Clip({"topText": Clip(), "cp_label": f"native {k}"}, gotoAndPlay=lambda f: None, gotoAndStop=lambda f: None)
+
+        def answer(text):
+            a = dict(p.partition("=")[::2] for p in text.partition("?")[2].split("&"))
+            if a.get("sub") == "get": return f"value={kept.get(a['key'], '')}&has={int(a['key'] in kept)}"
+            if a.get("sub") == "set": kept[a["key"]] = a["value"]; return "ok=1"
+        for i in movie.frames[0] + movie.frames[1]:
+            if isinstance(i, A.Action): run(movie, i.code, clip, answer, limit=2_000_000)
+        press = lambda b: clip["call"]("OnPressButton", None, b)
+        for _ in range(3): press("down")
+        clip["call"]("TriggerButton", None, "next")
+        self.assertEqual(kept, {"one:wins": "2"})
+        press("down"); press("right"); self.assertEqual((kept, clip["modValue2"]), ({"one:wins": "3"}, "3"))  # a slider in a native menu turns and shows
+        press("down"); clip["call"]("TriggerButton", None, "next"); self.assertEqual(kept, {"one:wins": "3", "two:wins": "51"})
+
+    def test_a_folders_name_cannot_become_script(self):
+        for owner in ('a"); command("x', "back\\slash", "Street Team", "é&=:%", "x" * 300):
+            pack = M.Pack(owner, copy.deepcopy(GOOD)); key = pack.key("wins")
+            self.assertRegex(key, r"\A[A-Za-z0-9._%~-]+:wins\Z"); self.assertLess(len("random:" + pack.key("w" * 32)), 96)
+            self.assertEqual(Game(pack, "club").press("next").kept, {key: "4"})
+        self.assertNotEqual(M.storage("x" * 300), M.storage("x" * 301))
+
+    def test_a_mod_named_match_is_apart_from_the_match(self):
+        pack = M.Pack("match", {"values": {"state": 1}, "screens": {"s": {"title": "t"}}}); self.assertNotEqual(pack.key("state"), "match.state")
+
+    def test_pictures_stay_in_their_folder(self):
+        import menu_test
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "a.menu"
+            for name in ("../x", "/tmp/x", "a/b", "", "a b", ".x"):
+                p.write_text(f"wait 1\nshot {name}\n")
+                with self.assertRaisesRegex(ValueError, "line 2: a picture's name"): menu_test.read_steps(p)
+
+    def test_damaged_menus_reach_the_checks(self):
+        for c in ([1], 5, "x", {"clips": [1]}, {"clips": 3, "texts": [2]}, {"clips": {"a": 1}}): M.resources("a", {"change": {"f_A_i_1": c}, "screens": []})
+
+    def test_saved_values(self):
+        data = copy.deepcopy(GOOD); data["saved"] = ["wins", "name"]
+        menus = M.Menus(None); menus.packs = [M.Pack("a.mod", data), M.Pack("b", copy.deepcopy(GOOD))]
+        self.assertEqual(menus.saved(), {"a.mod": ["a.mod:wins", "a.mod:name"]})
+        for bad in ("wins", [1], ["nothing"]):
+            data["saved"] = bad
+            with self.assertRaisesRegex(M.MenuError, "menus.saved"): M.Pack("a.mod", data)
 
 
 class Together(unittest.TestCase):

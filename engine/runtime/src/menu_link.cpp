@@ -170,18 +170,23 @@ bool get_value(const std::string &key, std::string &value) {
     return true;
 }
 
+void erase_value(const std::string &key) {
+    std::uint32_t size, used;
+    const std::uint32_t at = find(key, size, used), end = kValues + 4u + used;
+    if (!at) return;
+    std::memmove(g_ram + at, g_ram + at + size, end - at - size);  // the others move up, and what is left behind is zero: equal values
+    std::memset(g_ram + end - size, 0, size);                      // are equal memory
+    put_word(kValues, used - size);
+}
+
 std::string set_value(const std::string &key, const std::string &value) {
     if (key.empty() || key.size() > kMaxKey || !plain(key)) return "a key has 1 to 96 characters and no &";
     if (value.size() > kMaxValue || !plain(value)) return "a value has up to 1024 characters and no &";
     std::uint32_t size, used;
     const std::uint32_t at = find(key, size, used), first = kValues + 4u, add = static_cast<std::uint32_t>(key.size() + value.size()) + 2u;
     if (used - size + add > kMaxValues) return "no room for more values";
-    std::uint32_t end = first + used;
-    if (at) {  // the others move up, and what is left behind is zero: equal values are equal memory
-        std::memmove(g_ram + at, g_ram + at + size, end - at - size);
-        end -= size;
-        std::memset(g_ram + end, 0, size);
-    }
+    erase_value(key);
+    const std::uint32_t end = first + used - (at ? size : 0u);
     std::memcpy(g_ram + end, key.c_str(), key.size() + 1u);
     std::memcpy(g_ram + end + key.size() + 1u, value.c_str(), value.size() + 1u);
     put_word(kValues, end + add - first);

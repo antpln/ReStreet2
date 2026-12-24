@@ -22,7 +22,7 @@ TOP = {"restreet", "versions.json", "release-key.pub", "LICENSE", "LEGAL.md", "R
 GAME = {"code-edits.json", "discs.json", "entries.txt", "hooks.inc", "hw-pipelines.txt", "mods.json"}
 EXTENSIONS = {
     "engine": {".cpp", ".hpp", ".cmake", ".inc", ".wgsl", ".sh", ".ps1", ".py", ".md"},
-    "tools": {".py", ".json", ".sh"},
+    "tools": {".as", ".py", ".json", ".sh"},
     "tests": {".py", ".json"},
     "examples": {".md", ".py", ".json", ".yml"},
 }

@@ -200,13 +200,15 @@ def forget_mod(data: Path, mod: str, card: Path) -> tuple[dict, Path | None]:
     return old[mod], backup
 
 
-def save_keys(path: Path, ids: dict, versions: dict) -> None:
+def save_keys(path: Path, ids: dict, versions: dict, values: dict | None = None) -> None:
     """PS2_SAVE_KEYS for the engine (engine/runtime/src/save_extension.cpp): who owns each player id in this build, so the save
-    extension keeps a mod's players in the mod's block. ids: {mod: {"player:NAME": id, ...}}, versions: {mod: its version}."""
+    extension keeps a mod's players in the mod's block. ids: {mod: {"player:NAME": id, ...}}, versions: {mod: its version}, values: {mod: the keys of
+    its menus' values that are saved}."""
     lines = [f"mod {save_extension.mod_name(m)} {v or ''}".rstrip() for m, v in sorted(versions.items())]
     for mod, entities in sorted(ids.items()):
         for entity, i in sorted(entities.items(), key=lambda e: e[1]):
             if id_space(entity) == "player": lines.append(f"player {i} {save_extension.mod_name(mod)} {entity}")
+    for mod, keys in sorted((values or {}).items()): lines += [f"value {save_extension.mod_name(mod)} {key}" for key in keys]
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(("\n".join(lines) + "\n").encode("utf-8")); os.replace(tmp, path)

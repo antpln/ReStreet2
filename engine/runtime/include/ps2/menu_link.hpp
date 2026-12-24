@@ -29,6 +29,7 @@ bool command(const std::string &text, std::string &answer);
 bool get_value(const std::string &key, std::string &value);
 // why it was refused, or empty
 std::string set_value(const std::string &key, const std::string &value);
+void erase_value(const std::string &key);
 
 // PS2_MENU_SCRIPT=file: steps for a menu test, one a line (docs/menus.md, Testing). Called once a frame, before the pads are read.
 void frame();

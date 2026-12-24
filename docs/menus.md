@@ -37,6 +37,7 @@ The first line prints the folder it made. The last one plays the game without a 
 |---|---|
 | `version` | the version of this section, 1 |
 | `values` | what your menus remember: a number, `true` or `false`, or a text each starts as |
+| `saved` | the names of the values that go with the player's save, such as `["wins"]` |
 | `texts` | texts in several languages |
 | `screens` | your screens, by name: lowercase letters and digits, up to 16 |
 | `add` | rows after the last one of a menu of the game |
@@ -87,6 +88,15 @@ A text has up to 200 characters, only letters of western European languages, and
 
 Numbers, `"texts"`, `true`, `false`, the names of your values, `+ - * / %`, `< > <= >= == !=`, `&& || !`, `a ? b : c`, brackets, `min(a, b)`, `max(a, b)`
 and `int(a)`. There are no loops, so a menu always comes to an end.
+
+### What is remembered
+
+Every value lasts while the game runs, and is part of a quick save. The ones in `saved` are also written when the game saves, to `card.restreet` beside the
+memory card, and come back when that save is loaded:
+
+- They always match the save they were written with. Another save has other values, and a new one starts with yours from `values`.
+- They stay when your mod is updated or turned off. A value you no longer declare is dropped at the next save, so do not rename them.
+- The game's own save is not touched. A change made after the last save is lost when the game is closed, as the game's own progress is.
 
 ### Actions
 
@@ -175,7 +185,6 @@ Your screens are named `f_X`, the letters and digits of the mod's id in capitals
 ## Limits
 
 - 200 rows in a list, 1000 actions in a mod, ifs up to 6 deep, 16 screens to go back through, about 128 KB of values for all mods together.
-- Values are kept while the game runs, and in save states. They are not yet on the memory card.
 - No pictures of your own in a menu yet. `like` gives you those of any screen, and `textures/` repaints them.
 - Menus inside a match cannot be added yet; `change` works on front-end screens only.
 

@@ -42,6 +42,7 @@ screen f_MAIN_0350
 def listing(name, title):
     """A screen with a list of the game's teams that remembers the choice, and rows that hold values."""
     return {"values": {"team": 20, "team_name": "Brazil", "music": True, "level": 1},
+            "saved": ["team", "team_name", "level"],
             "texts": {"choice": {"en": "Your team: {team_name}", "fr": "Votre \u00e9quipe : {team_name}", "de": "Dein Team: {team_name}",
                                  "es": "Tu equipo: {team_name}", "it": "La tua squadra: {team_name}"}},
             "screens": {
