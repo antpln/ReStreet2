@@ -611,7 +611,7 @@
     "sbEarned": "skill bills"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "MiniGame?sub=getLeaderboard": {
    "does": "The table of the best games.",
@@ -643,7 +643,7 @@
     "sbEarnedN": "skill bills"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "MiniGame?sub=getType": {
    "does": "The kind of juggling game.",
@@ -652,7 +652,7 @@
     "type": "0 to 2"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "MiniGame?sub=isGameOver": {
    "does": "Whether everyone has had their turn.",
@@ -1671,7 +1671,7 @@
     "RTSTeam": "side of the team of Rule the Street, as far as the code shows"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gamestats?sub=matchtime": {
    "does": "How long the match took.",
@@ -1747,7 +1747,7 @@
     "gametype": "as for rules?sub=getgametype"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "ingame?sub=isInGame": {
    "does": "Whether a match is loaded.",
@@ -2656,7 +2656,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "stadium?sub=setvenuebyid": {
    "does": "Chooses the pitch.",
@@ -2698,7 +2698,7 @@
     "trickNameN": "the names"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=getBeatMoves": {
    "does": "One row of the trick book.",
@@ -2747,7 +2747,7 @@
     "trickPoints": "points"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=makeBackup": {
    "does": "Remembers the trick book, to go back to.",

@@ -954,7 +954,7 @@ The statistics of the match, home and away.
 
 ### `gamestats?sub=getSkillBills`
 
-The skill bills earned in the match.
+The skill bills earned in the match. Confirmed in the running game.
 
 - Answer:
   - `goalsSB`: for goals
@@ -1024,7 +1024,7 @@ Meant to give the match up. The program has no such command: it does nothing.
 
 ### `ingame?sub=gametype`
 
-The kind of match, as rules?sub=getgametype.
+The kind of match, as rules?sub=getgametype. Confirmed in the running game.
 
 - Answer:
   - `gametype`: as for rules?sub=getgametype
@@ -1098,7 +1098,7 @@ Tells the juggling game that the player has read the result. Known from the scre
 
 ### `MiniGame?sub=getLastGameStats`
 
-The result of the last turn.
+The result of the last turn. Confirmed in the running game.
 
 - Answer:
   - `trickPoints`: points
@@ -1127,7 +1127,7 @@ The table of the best games. Confirmed in the running game.
 
 ### `MiniGame?sub=getScoreboard`
 
-The table of the players of this game.
+The table of the players of this game. Confirmed in the running game.
 
 - Answer:
   - `count`: how many
@@ -1138,7 +1138,7 @@ The table of the players of this game.
 
 ### `MiniGame?sub=getType`
 
-The kind of juggling game.
+The kind of juggling game. Confirmed in the running game.
 
 - Answer:
   - `type`: 0 to 2
@@ -2036,7 +2036,7 @@ Gives a clip of the screen the pictures of the pitches. Confirmed in the running
 
 ### `stadium?sub=randomvenue`
 
-Chooses any pitch that is not locked.
+Chooses any pitch that is not locked. Confirmed in the running game.
 
 ### `stadium?sub=setvenuebyid`
 
@@ -2066,7 +2066,7 @@ Unlocks a row of the trick book.
 
 ### `tb?sub=getAllRowTrickNames`
 
-The names of the tricks of a row.
+The names of the tricks of a row. Confirmed in the running game.
 
 - Arguments:
   - `trickRow`: row of the trick book, from 0
@@ -2105,7 +2105,7 @@ How many rows of the trick book are unlocked. Confirmed in the running game.
 
 ### `tb?sub=getTrickInfo`
 
-One trick.
+One trick. Confirmed in the running game.
 
 - Arguments:
   - `trickContext`: the situation, 0 to 9: running, shielding, wall, shielding at a wall, juggling with foot, knee and head, shielding with foot, knee and head
