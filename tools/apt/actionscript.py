@@ -149,6 +149,7 @@ class _Compiler:
                 if not self.accept(","): return
         if self.peek() == "command" and self.tokens[self.at + 1][1] == "(":
             self.at += 2; self.expression(); self.expect(","); self.expression(); self.expect(")"); self.emit("command"); return
+        if self.peek() in ("stop", "play") and self.tokens[self.at + 1][1] == "(" and self.tokens[self.at + 2][1] == ")": name = self.take()[1]; self.at += 2; self.emit(name); return
         if self.accept("delete"): self.reference(self.postfix()); self.emit("delete"); self.emit("pop"); return
         start = len(self.out)
         kind = self.postfix()

@@ -25,7 +25,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import disc_layer, mod_content  # noqa: E402
+import disc_layer, menu_content, mod_content  # noqa: E402
 
 
 INDEX = "textures_index.tsv"
@@ -224,6 +224,7 @@ def resources(p: dict) -> dict[str, dict]:
         out["camera"][("view", view)] = f"the {view} camera"
     for venue in (c.get("venue_cameras") or {}):
         out["camera"][("stadium", venue)] = f"the camera of the stadium {venue}"
+    out["menu"] = menu_content.resources(p["key"], c.get("menus"))
     for table, rows in (c.get("tables") or {}).items():
         for key, edits in (rows or {}).items():
             for column in (edits if isinstance(edits, dict) else {}):

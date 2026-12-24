@@ -118,8 +118,8 @@ bool answer_go(const std::string &text, std::string &answer) {
         if (text[i] == ':') part.emplace_back();
         else part.back() += text[i];
     }
-    if (part.size() != 5) return false;
-    part[4].resize(std::min(part[4].size(), part[4].find('_')));
+    if (part.size() != 4) return false;
+    part[3].resize(std::min(part[3].size(), part[3].find('_')));  // the screen manager puts its own context behind it
     answer = "startAtSection=" + part[0] + "&startAtSubSection=" + part[1] + "&startAtBackground=" + (part[2].empty() ? "useCurrent" : part[2]) +
              "&startAtContext=" + part[3] + "&forceReload=1";
     return true;

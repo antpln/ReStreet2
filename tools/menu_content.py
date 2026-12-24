@@ -1,0 +1,472 @@
+#!/usr/bin/env python3
+"""The "menus" of a mod's content.json: new screens, entries added to the game's menus, changes to what its screens show.
+
+All of it is data. Conditions and texts are small expressions over the mod's own values, checked here and turned into the menus' own
+instructions (tools/apt/actionscript.py) together with the SDK's parts (tools/apt/menu_parts.as). There is no loop a mod can write, so
+nothing it says can keep the game busy, and nothing in it can reach a file or the network. docs/menus.md describes every field.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+import sys
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent
+sys.path[:0] = [p for p in (str(TOOLS), str(TOOLS / "apt")) if p not in sys.path]
+import actionscript  # noqa: E402
+import aptfile as A  # noqa: E402
+from archive import Archive  # noqa: E402
+
+MENUS_VERSION = 1
+LOOK = "f_MAIN_i_0350"  # the screen a new one takes its picture from unless it says "like"
+PARTS = TOOLS / "apt" / "menu_parts.as"
+SOUNDS = re.compile(r"k[A-Z][A-Z0-9_]{1,40}\Z")
+KEY = re.compile(r"[a-z][a-z0-9]{0,15}\Z")
+VALUE = re.compile(r"[a-z][a-z0-9_]{0,31}\Z")
+SCREEN = re.compile(r"f_[A-Za-z0-9]+_i_[A-Za-z0-9]+\Z")
+FUNCTIONS = {"min": 2, "max": 2, "int": 1}
+SIGNS = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "!", "?", ":", "(", ")", ","}
+MAX_ROWS, MAX_TEXT, MAX_DEPTH, MAX_ACTIONS = 200, 200, 6, 1000
+BACK = {"MAIN": "MAIN:0100:f_bg_default:MAIN"}
+
+
+class MenuError(ValueError): pass
+
+
+def quoted(text: str) -> str: return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def section(owner: str) -> str:
+    """The section a mod's screens are in: f_SECTION_i_KEY."""
+    name = re.sub(r"[^A-Z0-9]", "", owner.upper())[:16]
+    return "X" + name
+
+
+def screen_name(owner: str, key: str) -> str: return f"f_{section(owner)}_i_{key}"
+
+
+def fields(where: str, data, known, required=()) -> dict:
+    if not isinstance(data, dict): raise MenuError(f"{where} must be one {{...}} object")
+    for k in data:
+        if k not in known: raise MenuError(f"{where}: unknown field {k!r}; it can have {', '.join(sorted(known))}")
+    for k in required:
+        if k not in data: raise MenuError(f"{where}: {k} is missing")
+    return data
+
+
+def number(where, value, low, high):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high: raise MenuError(f"{where} must be a number from {low} to {high}, got {value!r}")
+    return value
+
+
+class Pack:
+    """One mod's menus, checked against themselves; compiling needs the disc's screens (Menus)."""
+
+    def __init__(self, owner: str, data: dict):
+        self.owner = owner
+        d = fields("menus", data, {"version", "values", "texts", "screens", "add", "change"})
+        version = d.get("version", MENUS_VERSION)
+        if type(version) is not int or not 1 <= version <= MENUS_VERSION:
+            raise MenuError(f"menus: version {version!r} is not one this ReStreet knows (1 to {MENUS_VERSION}); update ReStreet or the mod")
+        self.values, self.actions = {}, 0
+        for name, v in fields("menus.values", d.get("values", {}), d.get("values", {})).items():
+            where = f"menus.values.{name}"
+            if not VALUE.match(name) or name in FUNCTIONS or name in ("true", "false"): raise MenuError(f"{where}: a value's name is lowercase letters, digits and _ (up to 32)")
+            if not isinstance(v, (bool, int, float, str)): raise MenuError(f"{where} must be a number, true or false, or a text: what the value starts as")
+            if isinstance(v, str): self.plain(where, v)
+            elif not isinstance(v, bool): number(where, v, -1e9, 1e9)
+            self.values[name] = v
+        self.texts = {}
+        for name, langs in fields("menus.texts", d.get("texts", {}), d.get("texts", {})).items():
+            where = f"menus.texts.{name}"
+            if not VALUE.match(name): raise MenuError(f"{where}: a text's name is lowercase letters, digits and _")
+            fields(where, langs, LANGUAGES, ("en",))
+            for l, t in langs.items(): self.plain(f"{where}.{l}", t)
+            self.texts[name] = langs
+        self.screens = fields("menus.screens", d.get("screens", {}), d.get("screens", {}))
+        for key, s in self.screens.items():
+            where = f"menus.screens.{key}"
+            if not KEY.match(key): raise MenuError(f"{where}: a screen's name is lowercase letters and digits (up to 16)")
+            fields(where, s, {"title", "like", "background", "rows", "items", "parts", "open", "prompts"}, ("title",))
+            self.screen(where, s)
+        self.add = fields("menus.add", d.get("add", {}), d.get("add", {}))
+        for name, rows in self.add.items():
+            where = f"menus.add.{name}"
+            if not SCREEN.match(name): raise MenuError(f"{where}: name one of the game's screens, such as f_MAIN_i_0350 (sdk menu list)")
+            self.rows_script(where, rows, native=True)
+        self.change = fields("menus.change", d.get("change", {}), d.get("change", {}))
+        for name, c in self.change.items():
+            where = f"menus.change.{name}"
+            fields(where, c, {"clips", "texts"})
+            for clip, e in fields(f"{where}.clips", c.get("clips", {}), c.get("clips", {})).items():
+                w = f"{where}.clips.{clip}"
+                fields(w, e, {"x", "y", "scale", "colour", "visible", "text"})
+                for k in ("x", "y"):
+                    if k in e: number(f"{w}.{k}", e[k], -2000, 2000)
+                if "scale" in e: number(f"{w}.scale", e["scale"], 0.01, 20)
+                if "colour" in e: colour(f"{w}.colour", e["colour"])
+                if "visible" in e and not isinstance(e["visible"], bool): raise MenuError(f"{w}.visible must be true or false")
+                if "text" in e: self.plain(f"{w}.text", e["text"])
+            for old, new in fields(f"{where}.texts", c.get("texts", {}), c.get("texts", {})).items(): self.plain(f"{where}.texts.{old}", new)
+
+    # -- texts and expressions
+    def plain(self, where, text):
+        if not isinstance(text, str) or len(text) > MAX_TEXT or any(ord(c) < 32 and c != "\n" for c in text) or "&" in text:
+            raise MenuError(f"{where} must be a text of up to {MAX_TEXT} characters without &")
+        try: text.encode("cp1252")
+        except UnicodeEncodeError as e: raise MenuError(f"{where}: the game's fonts have no {text[e.start]!r}") from None
+        return text
+
+    def expression(self, where, text) -> str:
+        """As script; raises for anything but numbers, texts, the mod's values, FUNCTIONS and SIGNS."""
+        if isinstance(text, bool): return "1" if text else "0"
+        if isinstance(text, (int, float)): return f"(0 - {-text})" if text < 0 else str(text)
+        if not isinstance(text, str) or not text.strip() or len(text) > 500: raise MenuError(f"{where} must be an expression, such as \"wins > 3\"")
+        out, k, last = [], 0, ""
+        while k < len(text):
+            m = actionscript.TOKEN.match(text, k)
+            if not m or text.startswith(("//", "/*"), k): raise MenuError(f"{where}: {text[k]!r} cannot be used in an expression")
+            k, kind, word = m.end(), m.lastgroup, m[0]
+            if not kind: continue
+            if kind == "text": self.plain(where, actionscript.unquote(word)); out.append(word)
+            elif kind == "number": out.append(word)
+            elif kind == "sign":
+                if word not in SIGNS: raise MenuError(f"{where}: {word!r} cannot be used in an expression" + ("; compare with ==" if word == "=" else ""))
+                out.append(word)
+            elif word in ("true", "false"): out.append("1" if word == "true" else "0")
+            elif word in FUNCTIONS: out.append({"int": "int"}.get(word, f"mod_{word}"))
+            elif word in self.values: out.append(f'modV["{word}"]')
+            else: raise MenuError(f"{where}: there is no value {word!r}; menus.values has {', '.join(sorted(self.values)) or 'none'}")
+        script = "(" + " ".join(out) + ")"
+        depth = 0
+        for w in out:
+            depth += (w == "(") - (w == ")")
+            if depth < 0: break
+        try:
+            if depth: raise actionscript.ScriptError("line 1: the brackets do not match")
+            actionscript.compile_script(A.Movie(1, 1, 16, [[]], [None], [], [], []), f"x = {script};")
+        except actionscript.ScriptError as e: raise MenuError(f"{where}: {text!r}: {str(e).split(': ', 1)[1]}") from None
+        return script
+
+    def text(self, where, text) -> str:
+        """A text as a script expression: "@name" from menus.texts, "~kNAME" one of the game's, "{expression}" inside any other."""
+        self.plain(where, text)
+        if text.startswith("@"):
+            if text[1:] not in self.texts: raise MenuError(f"{where}: menus.texts has no {text[1:]!r}")
+            langs = self.texts[text[1:]]
+            out = self.filled(where, langs["en"])
+            for l, t in langs.items():
+                if l != "en" and t != langs["en"]: out = f"(_parent.setLanguage == _parent.{LANGUAGES[l]} ? {self.filled(where, t)} : {out})"
+            return out
+        return self.filled(where, text)
+
+    def filled(self, where, text):
+        parts, out = re.split(r"\{([^{}]*)\}", text), []
+        for k, p in enumerate(parts):
+            if k % 2: out.append(f"({self.expression(where, p)} + \"\")")
+            elif p: out.append(quoted(p))
+        return " + ".join(out) if out else '""'
+
+    # -- actions
+    def do(self, where, actions, native=False, depth=0) -> str:
+        if not isinstance(actions, list): raise MenuError(f"{where} must be a list of actions")
+        if depth > MAX_DEPTH: raise MenuError(f"{where}: more than {MAX_DEPTH} ifs inside each other")
+        out = []
+        for n, a in enumerate(actions):
+            w = f"{where}[{n}]"
+            self.actions += 1
+            if self.actions > MAX_ACTIONS: raise MenuError(f"{w}: a mod can have {MAX_ACTIONS} actions")
+            if not isinstance(a, dict) or not a: raise MenuError(f"{w} must be one action, such as {{\"open\": \"screen\"}}")
+            kind = next((k for k in ("open", "back", "set", "if", "sound", "random") if k in a), None)
+            if kind == "open":
+                fields(w, a, {"open", "background", "context"})
+                out.append(f'modOpen("{self.target(w, a)}", {1 if native else 0});')
+            elif kind == "back": fields(w, a, {"back"}); out.append("modBack();")
+            elif kind == "set":
+                fields(w, a, {"set"})
+                for name, e in fields(f"{w}.set", a["set"], self.values).items(): out.append(f'modSet("{name}", "{self.key(name)}", {self.expression(f"{w}.set.{name}", e)});')
+            elif kind == "random":
+                fields(w, a, {"random", "of"}, ("of",))
+                if a["random"] not in self.values: raise MenuError(f"{w}: there is no value {a['random']!r}")
+                out.append(f'modRandom("{a["random"]}", "{self.key(a["random"])}", {self.expression(f"{w}.of", a["of"])});')
+            elif kind == "sound":
+                fields(w, a, {"sound"})
+                if not isinstance(a["sound"], str) or not SOUNDS.match(a["sound"]): raise MenuError(f"{w}.sound must be one of the game's sound names, such as kCMN_MENU_SELECT")
+                out.append(f'modSound("{a["sound"]}");')
+            elif kind == "if":
+                fields(w, a, {"if", "then", "else"}, ("then",))
+                out.append(f'if ({self.expression(f"{w}.if", a["if"])}) {{ {self.do(f"{w}.then", a["then"], native, depth + 1)} }} else {{ {self.do(f"{w}.else", a.get("else", []), native, depth + 1)} }}')
+            else: raise MenuError(f"{w}: unknown action {next(iter(a))!r}; there are open, back, set, random, sound and if")
+        return " ".join(out)
+
+    def key(self, name): return f"{self.owner}.{name}"
+
+    def target(self, where, a) -> str:
+        to = a["open"]
+        background, context = a.get("background", ""), a.get("context", "MAIN")
+        for k, v in (("background", background), ("context", context)):
+            if not isinstance(v, str) or not re.match(r"\w*\Z", v, re.A) or k == "context" and "_" in v: raise MenuError(f"{where}.{k} must be a name")
+        if isinstance(to, str) and to in self.screens: return f"{section(self.owner)}:{to}:{background or self.screens[to].get('background', '')}:{context}"
+        if isinstance(to, str) and SCREEN.match(to):
+            _, s, _, sub = to.split("_")
+            return f"{s}:{sub}:{background}:{context}"
+        raise MenuError(f"{where}: there is no screen {to!r}; menus.screens has {', '.join(sorted(self.screens)) or 'none'}, or name one of the game's (f_MAIN_i_0300)")
+
+    # -- rows
+    def rows_script(self, where, rows, native=False) -> str:
+        if not isinstance(rows, list) or len(rows) > MAX_ROWS: raise MenuError(f"{where} must be a list of up to {MAX_ROWS} rows")
+        out = []
+        for n, r in enumerate(rows):
+            w = f"{where}[{n}]"
+            fields(w, r, {"text", "if", "value", "do", "toggle", "choice", "slider"}, ("text",))
+            f = {"text": f"return {self.text(f'{w}.text', r['text'])};"}
+            if "if" in r: f["show"] = f"return {self.expression(f'{w}.if', r['if'])};"
+            if "value" in r: f["value"] = f"return {self.text(f'{w}.value', r['value'])};"
+            special = [k for k in ("toggle", "choice", "slider") if k in r]
+            if len(special) > 1 or special and "value" in r: raise MenuError(f"{w}: a row has one of value, toggle, choice and slider")
+            if special:
+                kind, s = special[0], r[special[0]]
+                name = s if kind == "toggle" else fields(f"{w}.{kind}", s, {"value", "options"} if kind == "choice" else {"value", "min", "max", "step"},
+                                                         ("value", "options") if kind == "choice" else ("value", "min", "max"))["value"]
+                if not isinstance(name, str) or name not in self.values: raise MenuError(f"{w}.{kind}: there is no value {name!r} in menus.values")
+                if isinstance(self.values[name], str): raise MenuError(f"{w}.{kind}: the value {name} must start as a number" + (" or true or false" if kind == "toggle" else ""))
+                v, put = f'modV["{name}"]', f'modSet("{name}", "{self.key(name)}", %s);'
+                if kind == "toggle":
+                    f["value"] = f'return {v} ? "~kMENU_ON" : "~kMENU_OFF";'
+                    f["turn"] = put % f"{v} ? 0 : 1"
+                elif kind == "choice":
+                    options = s["options"]
+                    if not isinstance(options, list) or not 2 <= len(options) <= 64: raise MenuError(f"{w}.choice.options must be a list of 2 to 64 texts; the value is the place in it, from 0")
+                    f["value"] = "var o = [" + ", ".join(self.text(f"{w}.choice.options[{k}]", o) for k, o in enumerate(options)) + f"]; return o[{v}];"
+                    f["turn"] = put % f"({v} + by + {len(options)}) % {len(options)}"
+                else:
+                    low, high = (number(f"{w}.slider.{k}", s[k], -1e6, 1e6) for k in ("min", "max"))
+                    step = number(f"{w}.slider.step", s.get("step", 1), 0.001, 1e6)
+                    if low >= high: raise MenuError(f"{w}.slider: min must be below max")
+                    e = lambda x: self.expression(w, x)
+                    f["value"] = f'return {v} + "";'
+                    f["turn"] = put % f"mod_min({e(high)}, mod_max({e(low)}, {v} + by * {e(step)}))"
+            if "do" in r: f["act"] = self.do(f"{w}.do", r["do"], native)
+            elif special: f["act"] = "this.turn(1);"
+            out.append("{" + ", ".join(f"{k}: function ({'by' if k == 'turn' else ''}) {{ {body} }}" for k, body in f.items()) + "}")
+        return "[" + ", ".join(out) + "]"
+
+    def values_script(self) -> str:
+        number_of = lambda v: "0" if isinstance(v, str) else "1"
+        start = lambda v: quoted(v) if isinstance(v, str) else self.expression("menus.values", v)
+        return "\n".join(f'modLoad("{n}", "{self.key(n)}", {start(v)}, {number_of(v)});' for n, v in self.values.items())
+
+    def screen(self, where, s) -> str:
+        """Everything of a screen but its picture, as script."""
+        if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
+        if "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default")
+        r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x"})
+        for k in ("x", "y", "value_x"):
+            if k in r: number(f"{where}.rows.{k}", r[k], 0, 640)
+        if "step" in r: number(f"{where}.rows.step", r["step"], 8, 200)
+        if "count" in r and (type(r["count"]) is not int or not 1 <= r["count"] <= 14): raise MenuError(f"{where}.rows.count must be a whole number from 1 to 14")
+        texts = []
+        for n, p in enumerate(s.get("parts", []) if isinstance(s.get("parts", []), list) else [None]):
+            w = f"{where}.parts[{n}]"
+            fields(w, p, {"text", "x", "y", "width", "size", "colour", "align", "if"}, ("text", "x", "y"))
+            for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 8, 640), ("size", 8, 80)):
+                if k in p: number(f"{w}.{k}", p[k], low, high)
+            if "colour" in p: colour(f"{w}.colour", p["colour"])
+            if p.get("align", "left") not in ALIGN: raise MenuError(f"{w}.align must be left, right or centre")
+            t = self.text(f"{w}.text", p["text"])
+            texts.append(f"function () {{ return {self.expression(f'{w}.if', p['if']) + ' ? ' + t + ' : ' + quoted('') if 'if' in p else t}; }}")
+        prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
+        for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
+        return "\n".join([self.values_script(), f"modRows = {self.rows_script(f'{where}.items', s.get('items', []))};", f"modFields = [{', '.join(texts)}];",
+                          f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"])
+
+
+ALIGN = {"left": 0, "right": 1, "centre": 2}
+LANGUAGES = {"en": "LANGUAGE_FE_ENGLISH", "fr": "LANGUAGE_FE_FRENCH", "de": "LANGUAGE_FE_GERMAN", "es": "LANGUAGE_FE_SPANISH", "it": "LANGUAGE_FE_ITALIAN"}
+HELPERS = "function mod_min(a, b) { return a < b ? a : b; }\nfunction mod_max(a, b) { return a > b ? a : b; }\n"
+
+
+def colour(where, text) -> int:
+    if not isinstance(text, str) or not re.match(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?\Z", text): raise MenuError(f"{where} must be a colour such as #ffcc00")
+    v = bytes.fromhex(text[1:]) + (b"\xff" if len(text) == 7 else b"")
+    return v[3] << 24 | v[0] << 16 | v[1] << 8 | v[2]
+
+
+def resources(owner: str, data) -> dict:
+    """What another mod's menus could change too: {resource: how to name it}. Rows added to one menu do not clash."""
+    out = {}
+    if not isinstance(data, dict): return out
+    if data.get("screens"): out["section", section(owner)] = f"the menu section {section(owner)} (from the mod's id)"
+    for name, c in (data.get("change") or {}).items() if isinstance(data.get("change"), dict) else ():
+        if not isinstance(c, dict): continue
+        for clip, e in (c.get("clips") or {}).items():
+            for k in e if isinstance(e, dict) else (): out["clip", name, clip, k] = f"the {k} of {clip} in the menu {name}"
+        for old in c.get("texts") or {}: out["text", name, old] = f"the text {old!r} in the menu {name}"
+    return out
+
+
+def place(depth, character, x, y, name=None, code=None, matrix=(1.0, 0.0, 0.0, 1.0)):
+    P = A.Place
+    return P(P.CHARACTER | P.MATRIX | (P.NAME if name else 0) | (P.ACTIONS if code else 0), depth, character, matrix, float(x), float(y), name=name,
+             actions=[A.ClipAction(0x40000, 0, code)] if code else None)
+
+
+class Menus:
+    """Collects the mods' menus, then writes them into the layer."""
+
+    def __init__(self, layer):
+        self.layer, self.packs, self.sizes = layer, [], {}
+
+    def apply(self, owner: str, data) -> None:
+        pack = Pack(owner, data)
+        fe = Archive(self.layer)
+        for key, s in pack.screens.items():
+            if s.get("like", LOOK) not in fe: raise MenuError(f"menus.screens.{key}.like: the game has no screen {s['like']}")
+        for kind in ("add", "change"):
+            for name in getattr(pack, kind):
+                if name not in fe: raise MenuError(f"menus.{kind}.{name}: the game has no such screen (sdk menu list)")
+                if kind == "add": spots(name, fe.read(name).movie)
+        self.packs.append(pack)
+
+    def finish(self) -> None:
+        if not self.packs: return
+        fe, added = Archive(self.layer), {}
+        for p in self.packs:
+            for name, c in p.change.items():
+                s = fe.read(name); change(name, s.movie, c, p); fe.put(s)
+            for key, d in p.screens.items(): fe.put(new_screen(fe, p, key, d))
+            for name, rows in p.add.items(): added.setdefault(name, []).append((p, rows))
+        for name, more in added.items():
+            s = fe.read(name); extend(name, s.movie, more); fe.put(s)
+        self.sizes = fe.save()
+
+
+def character(movie, name):
+    """The number of a clip of CommonComponents in this movie, imported if it is not yet."""
+    for i in movie.imports:
+        if i[:2] == ["CommonComponents", name] or tuple(i[:2]) == ("CommonComponents", name): return i[2]
+    movie.characters.append(None)
+    movie.imports.append(["CommonComponents", name, len(movie.characters) - 1])
+    return len(movie.characters) - 1
+
+
+def variables(movie, **values):
+    return actionscript.compile_script(movie, "".join(f"{k} = {v};" for k, v in values.items()))
+
+
+def new_screen(fe, pack: Pack, key: str, d: dict):
+    s = copy.deepcopy(fe.read(d.get("like", LOOK)))
+    m, r = s.movie, {"x": 153, "y": 177, "step": 31, "count": 4, "value_x": 420, **d.get("rows", {})}
+    s.name = screen_name(pack.owner, key)
+    helps = {character(m, "Help Button")}
+    for items in m.frames:  # its picture stays: shapes and the clips that move them, without its rows, prompts and script
+        items[:] = [i for i in items if not isinstance(i, (A.Action, A.InitAction)) and not (isinstance(i, A.Place) and (i.name or i.character in helps))]
+    m.exports = []
+    top = max([i.depth for items in m.frames for i in items if isinstance(i, (A.Place, A.Remove))], default=0) + 1
+    row = character(m, "Menu Item")
+    m.characters.append(A.Font("EAS SansCondensed", [])); font = len(m.characters) - 1
+    first = m.frames[0]
+
+    def field(variable, x, y, width, size, align, ink):
+        nonlocal top
+        m.characters.append(A.EditText((-2.0, -2.0, float(width), size * 1.3), font, ALIGN[align], ink, float(size), 1, 0, 0, "", variable))
+        first.append(place(top, len(m.characters) - 1, x, y)); top += 1
+    for k in range(r["count"]):
+        first.append(place(top, row, r["x"], r["y"] + k * r["step"], f"r_{k}", variables(m, cp_label='""', cp_bDynamicLabel="false"))); top += 1
+    if any(k in i for i in d.get("items", []) for k in ("value", "toggle", "choice", "slider")):
+        for k in range(r["count"]): field(f"modValue{k}", r["value_x"] - 200, r["y"] + k * r["step"] - 14, 200, 22, "right", 0xFFB22222)
+    for n, p in enumerate(d.get("parts", [])):
+        field(f"modField{n}", p["x"], p["y"], p.get("width", 640 - p["x"]), p.get("size", 22), p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020)
+    prompts = {"back": "~kBUTTON_BACK", **({"select": "~kBUTTON_SELECT"} if d.get("items") else {}), **d.get("prompts", {})}
+    for k, (which, button, x) in enumerate((("back", "B", 71), ("select", "A", 440))):
+        if which in prompts:
+            first.append(place(top, character(m, "Help Button"), x, 419, None, variables(m, m_button=quoted(button), m_label=quoted(prompts[which]), m_position='"As Is"'))); top += 1
+    # DefaultButtons presses "down" for each controller on what is there, so it comes before the list
+    script = f"""_parent.DefaultButtons();
+{PARTS.read_text(encoding="utf-8")}{HELPERS}
+modSpots = {r["count"]}; modHome = "{BACK["MAIN"]}";
+{pack.screen(f"menus.screens.{key}", d)}
+function TriggerButton(currentButton, buttonId) {{ modTrigger(buttonId); }}
+function OnPressButton(currentButton, buttonId) {{ modPress(buttonId); }}
+_parent.SetScreenInfo("f_{section(pack.owner)}_{key}", "{key}");
+_parent.NowAtSection(0, 0, 0);
+_parent.feSetScreenTitle(modTitle);
+_parent.mcGameMode.gotoAndStop("BLANK");
+modReturn();
+modStart();
+"""
+    first.append(A.Action(compiled(f"menus.screens.{key}", m, script)))
+    if len(m.frames) < 2: m.frames.append([])
+    m.frames[1].append(A.Action(actionscript.compile_script(m, "modDraw();")))  # the rows are there from the second frame on
+    m.frames[-1].append(A.Action([actionscript.I("stop"), actionscript.I("end")]))
+    return s
+
+
+def compiled(where, movie, script):
+    try: return actionscript.compile_script(movie, script)
+    except actionscript.ScriptError as e: raise MenuError(f"{where}: {e}") from None
+
+
+def spots(name, movie):
+    """The rows r_0... of a menu that lists them and counts them in kNUM_SLOTS, in order."""
+    rows = {}
+    for i in movie.frames[0]:
+        if isinstance(i, A.Place) and i.name and re.match(r"r_\d+\Z", i.name): rows[int(i.name[2:])] = i
+    named = {i.value for code in movie.streams() for i in code if isinstance(i.value, str)} | {v for _, v in movie.constants if isinstance(v, str)}
+    if not rows or not {"kNUM_SLOTS", "mCurSlot"} <= named: raise MenuError(f"menus.add.{name}: this screen is not a list rows can be added to")
+    return [rows[k] for k in range(len(rows)) if k in rows]
+
+
+def extend(name, movie, more) -> None:
+    """More rows after a native menu's own, which keep their script: the parts' list takes over the cursor and hands them their buttons."""
+    spots(name, movie)
+    script = [PARTS.read_text(encoding="utf-8"), HELPERS, "modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modRows = [];",
+              "modNativeRow = function (k) { return {text: function () { return this.label; }, label: this[\"r_\" + k].cp_label, act: undefined, native: k + 1}; };",
+              "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }"]
+    for p, rows in more:
+        script += [p.values_script(), f"modMore = {p.rows_script(f'menus.add.{name}', rows, native=True)};", "for (var k = 0; k < modMore.length; k++) { modRows[modRows.length] = modMore[k]; }"]
+    script.append("""
+TriggerButton = function (currentButton, buttonId) {
+  if (modShown[modCursor].native || buttonId != "next") { mCurSlot = modShown[modCursor].native ? modShown[modCursor].native - 1 : 0; this.modNativeTrigger(currentButton, buttonId); }
+  else { modTrigger(buttonId); }
+};
+OnPressButton = function (currentButton, buttonId) {
+  if (buttonId == "up" || buttonId == "down") { modPress(buttonId); if (modShown[modCursor].native) { mCurSlot = modShown[modCursor].native - 1; } }
+  else { this.modNativePress(currentButton, buttonId); }
+};
+modReturn();
+""")
+    movie.frames[0].append(A.Action(compiled(f"menus.add.{name}", movie, "\n".join(script))))
+    if len(movie.frames) < 2: raise MenuError(f"menus.add.{name}: this screen has a single frame")
+    movie.frames[1].append(A.Action(actionscript.compile_script(movie, "modDraw();")))
+
+
+def change(name, movie, c, pack) -> None:
+    placed = {}
+    for i in movie.items():
+        if isinstance(i, A.Place) and i.name: placed.setdefault(i.name, []).append(i)
+    for clip, e in c.get("clips", {}).items():
+        if clip not in placed: raise MenuError(f"menus.change.{name}.clips: there is no clip {clip!r}; it has {', '.join(sorted(placed)) or 'none with a name'}")
+        for i in placed[clip]:
+            if i.flags & A.Place.MATRIX or i.character >= 0:
+                i.x, i.y = float(e.get("x", i.x)), float(e.get("y", i.y))
+                if "scale" in e: i.matrix = tuple(v * e["scale"] for v in i.matrix)
+                i.flags |= A.Place.MATRIX
+            if "colour" in e: i.colour = colour("", e["colour"]); i.flags |= A.Place.COLOUR
+            if e.get("visible") is False: i.matrix = (0.0, 0.0, 0.0, 0.0); i.flags |= A.Place.MATRIX
+            if "text" in e:
+                labels = [(a.code, k) for a in i.actions or () for k, x in enumerate(a.code[:-1]) if x.value in ("cp_label", "m_label") and isinstance(a.code[k + 1].value, str)]
+                if not labels: raise MenuError(f"menus.change.{name}.clips.{clip}.text: this clip has no label; use texts")
+                for code, k in labels: code[k + 1].value = e["text"]  # one instruction holds the text and sets the variable
+    for old, new in c.get("texts", {}).items():
+        found = 0
+        for t, (kind, v) in enumerate(movie.constants):
+            if v == old and kind == A.STRING_CONSTANT: movie.constants[t] = (kind, new); found += 1
+        for code in movie.streams():
+            for i in code:
+                if i.name == "push_string" and i.value == old: i.value = new; found += 1
+        for x in movie.characters:
+            if isinstance(x, A.EditText) and x.text == old: x.text = new; found += 1
+        if not found: raise MenuError(f"menus.change.{name}.texts: the screen has no text {old!r} (sdk menu show {name})")
