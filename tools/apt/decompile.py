@@ -17,7 +17,7 @@ BINARY = {0x0A: "+", 0x0B: "-", 0x0C: "*", 0x0D: "/", 0x0E: "==", 0x0F: "<", 0x1
           0x67: ">", 0x68: "gt", 0x54: "instanceof"}
 LEVEL = {"||": 1, "&&": 2, "|": 3, "^": 4, "&": 5, "==": 6, "===": 6, "!=": 6, "!==": 6, "eq": 6, "<": 7, ">": 7, "<=": 7, ">=": 7, "lt": 7, "gt": 7,
          "instanceof": 7, "<<": 8, ">>": 8, ">>>": 8, "+": 9, "-": 9, "*": 10, "/": 10, "%": 10}
-# pushed numbers with a sign, and their bits: every number from 128 to 250 of the disc's menus is stored as a short, so a byte of 255 is -1
+# pushed numbers with a sign, and their bits: a byte of 156 is the smallest saturation of the disc's colour picker, -100
 SIGNED = {0xB5: 8, 0xB6: 16}
 PUSHES = {0x59: "0", 0x5A: "1", 0x70: "this", 0x71: "_global", 0x73: "true", 0x74: "false", 0x75: "null", 0x76: "undefined"}
 NEGATED = {"==": "!=", "!=": "==", "===": "!==", "!==": "===", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}

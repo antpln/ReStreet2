@@ -162,8 +162,9 @@ Read from the program and the screens' scripts, not yet watched in the running g
 - **From screen to screen.** `NavTo` (0x2ddd50, 0x2de1e8) looks the hash of `SCREEN_bCLICK_CONTEXT` up in the table xdbnavto. Eight rows have a condition (column 5) and a second row
   to use instead (column 9). A row whose section is EXIT leaves the menus: GAMEON writes fixed rules (0x2de5ec: goals, target 5, no head start), FRIENDLY keeps the player's.
   Then `Playgame` (0x2e02a0), sent by the loading screen, moves the game's state on. [Setting up a match](menu-commands.md#setting-up-a-match-from-a-menu) has the whole order.
-- **Numbers have a sign.** The byte and short that scripts push are signed: a byte of 255 is -1. In all menus no number from 128 to 250 is stored as a byte except a few that
-  only make sense as negative ones (such as -10); positive ones are shorts. Pick Sides compares with it for home, and the program compares with -1 (0x2e24c0).
+- **Numbers have a sign.** The byte and short that scripts push are signed: a byte of 255 is -1. The menus store positive numbers from 128 on
+  as shorts, and the few larger bytes only make sense as negative ones: the colour picker's smallest saturation is 156, which is -100. Pick Sides uses 255 for
+  home, and the program compares that with -1 (0x2e24c0).
 - **Left over.** Screens send `profile?...` and `ingame?sub=forfeit`, but the program has no such names. `mc?cmd=savegameexists` and the `eatrax` commands `chyronpos` and
   `chyronstate` are known and do nothing.
 
