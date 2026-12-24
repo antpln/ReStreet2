@@ -5362,9 +5362,9 @@ WGPUComputePassEncoder live_encode(WGPUCommandEncoder enc, std::uint32_t upto, W
                 const WGPUExtent3D size = {w, h, 1};
                 wgpuCommandEncoderCopyBufferToTexture(enc, &from, &to, &size);
             } else {
-                for (std::uint32_t r = 0; r < h; ++r) {  // narrower rows one at a time (a copy of one row needs no row pitch)
+                for (std::uint32_t r = 0; r < h; ++r) {  // narrower rows one at a time. With the pitch WebGPU lets one row leave out, Metal copied them wrong (the players' faces)
                     from.layout.offset = (static_cast<std::uint64_t>(op.param) + static_cast<std::uint64_t>(r) * w) * 4;
-                    from.layout.bytesPerRow = WGPU_COPY_STRIDE_UNDEFINED;
+                    from.layout.bytesPerRow = 256;
                     from.layout.rowsPerImage = WGPU_COPY_STRIDE_UNDEFINED;
                     to.origin = {x, y + r, layer};
                     const WGPUExtent3D size = {w, 1, 1};
