@@ -30,6 +30,32 @@ function modRandom(name, key, n) {
   modSet(name, key, Number(value));
 }
 
+// A match with these choices, in the order the game's own screens make them. It leaves the menus by the row of the navigation table the
+// rules screen of a friendly uses, so the game does everything it does for one of its own.
+function modMatch(m) {
+  command("teaminfo?sub=setteam&side=0&teamid=" + m.home, this);
+  command("teaminfo?sub=setteam&side=1&teamid=" + m.away, this);
+  if (m.stadium == undefined) { command("stadium?sub=randomvenue", this); }
+  else { command("stadium?sub=setvenuebyid&venueid=" + m.stadium, this); }
+  if (m.homeplayers != undefined) { modLineup(0, m.homeplayers); }
+  if (m.awayplayers != undefined) { modLineup(1, m.awayplayers); }
+  for (var i = 0; i < 4; i++) {
+    command("controller?sub=setfilter&controllerid=" + i + "&value=0", this);
+    command("controller?sub=setcontrol&controllerid=" + (i + 1) + "&selectedside=" + m.pads[i], this);
+  }
+  command("rules?sub=setrules&difficulty=" + m.difficulty + "&headstarthome=" + m.starthome + "&headstartaway=" + m.startaway + "&endgame=" + m.end + "&matchtimesecs=" + m.seconds + "&goalstowin=" + m.target + "&gameball=" + m.ball, this);
+  command("mod?sub=set&key=match.then&value=" + m.then, this);
+  command("mod?sub=set&key=match.state&value=started", this);
+  _parent.setSection = "GAME";
+  _parent.setSubSection = "0500";
+  _parent.setContext = "FRIENDLY";
+  _parent.Click("next");
+}
+
+function modLineup(side, players) {
+  command("playerinfo?sub=setlineup&side=" + side + "&count=4&player0=" + players[0] + "&player1=" + players[1] + "&player2=" + players[2] + "&player3=" + players[3], this);
+}
+
 // The place this screen is, for the way back. The stack is kept by the screen manager, which outlives the screens.
 function modOpen(to, fresh) {
   if (fresh || _parent.modStack == undefined) { _parent.modStack = []; _parent.modDepth = 0; }

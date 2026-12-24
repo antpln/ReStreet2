@@ -334,6 +334,15 @@ class Content:
             raise ValueError(f"{where}: no team {like!r}")
         return hits[0]
 
+    def named(self, kind: str, where: str, name) -> int:
+        """The number menus call a team, stadium or player by."""
+        if kind == "team": return self.existing_team(where, name)
+        if kind == "player": return self.existing_player(where, name)
+        if name in self.stadiums: return self.stadiums[name]
+        hits = [r[1] for r in self.db.table("xdbvenues").rows if r[15] and r[1] < 100 and name in (r[1], self.db.get("xdbvenues", r, "file").removeprefix("stadium/").removesuffix(".big"))]
+        if len(hits) != 1: raise ValueError(f"{where}: no stadium {name!r} (sdk list stadiums)")
+        return hits[0]
+
     def recorded(self, entity: str):
         own = self.record.get(self.owner)
         if own is None and self.owner in self.aliases:
@@ -869,7 +878,7 @@ class Content:
                 self.db.set("xdbteams", r, "team_index", i)
         self.memory += self.radios.finish(self.layer, self.db, self.cache)
         self.db.save()
-        self.menus.finish()
+        self.menus.finish(self.named)
         if self.menus.sizes:
             self.metrics["menus"] = self.menus.sizes
         if self.flags and all(archive in self.layer.rows for archive, _, _ in FLAGS):

@@ -275,7 +275,8 @@ static inline std::uint32_t stadium_lens(std::uint32_t camera, unsigned offset, 
 // (engine/runtime/include/ps2/menu_link.hpp). Its answer waits at 0xd0000 while the game's own allocator, the function's last
 // argument, makes room for it. A zero handler (r17) with a length in r16 is how the rest of the function knows the answer is ours.
 extern "C" int ps2_menu_command(std::uint32_t at, std::uint32_t answer_at, std::uint32_t room);
-extern "C" void ps2_menu_answered(std::uint32_t at);
+extern "C" std::uint32_t ps2_menu_answer_room();
+extern "C" void ps2_menu_answered(std::uint32_t at, std::uint32_t length);
 extern "C" void ps2_menu_load(std::uint32_t at);
 constexpr std::uint32_t kMenuAnswer = 0xD0000u, kMenuAnswerRoom = 0x2000u;
 static inline void menu_answer_to(std::uint32_t to) {

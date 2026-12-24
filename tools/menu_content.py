@@ -65,7 +65,8 @@ class Pack:
     """One mod's menus, checked against themselves; compiling needs the disc's screens (Menus)."""
 
     def __init__(self, owner: str, data: dict):
-        self.owner = owner
+        self.owner, self.find = owner, None  # find(kind, where, name) -> number, given by Menus.finish
+        self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
         d = fields("menus", data, {"version", "values", "texts", "screens", "add", "change"})
         version = d.get("version", MENUS_VERSION)
         if type(version) is not int or not 1 <= version <= MENUS_VERSION:
@@ -73,7 +74,7 @@ class Pack:
         self.values, self.actions = {}, 0
         for name, v in fields("menus.values", d.get("values", {}), d.get("values", {})).items():
             where = f"menus.values.{name}"
-            if not VALUE.match(name) or name in FUNCTIONS or name in ("true", "false"): raise MenuError(f"{where}: a value's name is lowercase letters, digits and _ (up to 32)")
+            if not VALUE.match(name) or name in FUNCTIONS or name in ("true", "false") or name.startswith("match_"): raise MenuError(f"{where}: a value's name is lowercase letters, digits and _ (up to 32), and does not start with match_")
             if not isinstance(v, (bool, int, float, str)): raise MenuError(f"{where} must be a number, true or false, or a text: what the value starts as")
             if isinstance(v, str): self.plain(where, v)
             elif not isinstance(v, bool): number(where, v, -1e9, 1e9)
@@ -138,6 +139,7 @@ class Pack:
             elif word in ("true", "false"): out.append("1" if word == "true" else "0")
             elif word in FUNCTIONS: out.append({"int": "int"}.get(word, f"mod_{word}"))
             elif word in self.values: out.append(f'modV["{word}"]')
+            elif word in RESULTS: self.results.add(word); out.append(f'modV["{word}"]')
             else: raise MenuError(f"{where}: there is no value {word!r}; menus.values has {', '.join(sorted(self.values)) or 'none'}")
         script = "(" + " ".join(out) + ")"
         depth = 0
@@ -179,7 +181,7 @@ class Pack:
             self.actions += 1
             if self.actions > MAX_ACTIONS: raise MenuError(f"{w}: a mod can have {MAX_ACTIONS} actions")
             if not isinstance(a, dict) or not a: raise MenuError(f"{w} must be one action, such as {{\"open\": \"screen\"}}")
-            kind = next((k for k in ("open", "back", "set", "if", "sound", "random") if k in a), None)
+            kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match") if k in a), None)
             if kind == "open":
                 fields(w, a, {"open", "background", "context"})
                 out.append(f'modOpen("{self.target(w, a)}", {1 if native else 0});')
@@ -198,10 +200,51 @@ class Pack:
             elif kind == "if":
                 fields(w, a, {"if", "then", "else"}, ("then",))
                 out.append(f'if ({self.expression(f"{w}.if", a["if"])}) {{ {self.do(f"{w}.then", a["then"], native, depth + 1)} }} else {{ {self.do(f"{w}.else", a.get("else", []), native, depth + 1)} }}')
-            else: raise MenuError(f"{w}: unknown action {next(iter(a))!r}; there are open, back, set, random, sound and if")
+            elif kind == "match": out.append(self.match(w, fields(w, a, {"match"})["match"]))
+            else: raise MenuError(f"{w}: unknown action {next(iter(a))!r}; there are open, back, set, random, sound, match and if")
         return " ".join(out)
 
     def key(self, name): return f"{self.owner}.{name}"
+
+    def thing(self, where, kind, v) -> str:
+        """A team, stadium or player: {"value": "expression"} (its number), or its name, a mod's key, or its number."""
+        if isinstance(v, dict): return self.expression(where, fields(where, v, {"value"}, ("value",))["value"])
+        if type(v) not in (int, str): raise MenuError(f"{where} must be the name of a {kind}, its number, or {{\"value\": \"an expression\"}}")
+        if self.find is None: return "0"  # what the disc and the other mods have is known when the menus are put together
+        try: return str(self.find(kind, where, v))
+        except ValueError as e: raise MenuError(str(e)) from None
+
+    def match(self, where, m) -> str:
+        self.matches = True
+        fields(where, m, {"home", "away", "stadium", "home_players", "away_players", "difficulty", "end", "target", "seconds", "head_start", "ball", "pads", "then"}, ("home", "away", "then"))
+        out = {"home": self.thing(f"{where}.home", "team", m["home"]), "away": self.thing(f"{where}.away", "team", m["away"])}
+        if "stadium" in m: out["stadium"] = self.thing(f"{where}.stadium", "stadium", m["stadium"])
+        for side in ("home", "away"):
+            if f"{side}_players" in m:
+                four = m[f"{side}_players"]
+                if not isinstance(four, list) or len(four) != 4: raise MenuError(f"{where}.{side}_players must be four players, the goalkeeper first")
+                out[f"{side}players"] = "[" + ", ".join(self.thing(f"{where}.{side}_players[{k}]", "player", p) for k, p in enumerate(four)) + "]"
+        end = m.get("end", "goals")
+        if end not in ENDS: raise MenuError(f"{where}.end must be one of {', '.join(ENDS)}")
+        out["end"] = str(list(ENDS).index(end))
+        level = m.get("difficulty", "medium")
+        if isinstance(level, dict): out["difficulty"] = self.thing(f"{where}.difficulty", "", level)
+        elif level in DIFFICULTY: out["difficulty"] = str(DIFFICULTY.index(level))
+        else: raise MenuError(f"{where}.difficulty must be one of {', '.join(DIFFICULTY)}, or {{\"value\": \"an expression\"}} from 0 to 3")
+        for k, start, low, high in (("target", ENDS[end], 1, 1000000), ("seconds", 360, 10, 3600), ("ball", 1, 1, 13)):
+            v = m.get(k, start)
+            if isinstance(v, dict): out[k] = self.thing(f"{where}.{k}", "", v); continue
+            number(f"{where}.{k}", v, low, high)
+            if type(v) is not int: raise MenuError(f"{where}.{k} must be a whole number")
+            out[k] = str(v)
+        start = m.get("head_start", [0, 0])
+        if not isinstance(start, list) or len(start) != 2 or any(type(v) is not int or not 0 <= v <= 20 for v in start): raise MenuError(f"{where}.head_start must be two whole numbers from 0 to 20, home first")
+        out["starthome"], out["startaway"] = map(str, start)
+        pads = m.get("pads", ["home"])
+        if not isinstance(pads, list) or not len(pads) <= 4 or any(p not in PAD_SIDES for p in pads): raise MenuError(f"{where}.pads must be up to four of home, away and none, controller 1 first")
+        out["pads"] = "[" + ", ".join(f"({PAD_SIDES[p]})" for p in (pads + ["none"] * 4)[:4]) + "]"
+        out["then"] = quoted(self.target(f"{where}.then", {"open": m["then"]}))
+        return "modMatch({" + ", ".join(f"{k}: {v}" for k, v in out.items()) + "});"
 
     def target(self, where, a) -> str:
         to = a["open"]
@@ -256,10 +299,12 @@ class Pack:
     def values_script(self) -> str:
         number_of = lambda v: "0" if isinstance(v, str) else "1"
         start = lambda v: quoted(v) if isinstance(v, str) else self.expression("menus.values", v)
-        return "\n".join(f'modLoad("{n}", "{self.key(n)}", {start(v)}, {number_of(v)});' for n, v in self.values.items())
+        own = [f'modLoad("{n}", "{self.key(n)}", {start(v)}, {number_of(v)});' for n, v in self.values.items()]
+        return "\n".join(own + [f'modLoad("{n}", "match.{n[6:]}", {quoted(RESULTS[n]) if isinstance(RESULTS[n], str) else 0}, {number_of(RESULTS[n])});' for n in sorted(self.results)])
 
     def screen(self, where, s) -> str:
         """Everything of a screen but its picture, as script."""
+        self.results = set()
         if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
         if "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default")
         r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x"})
@@ -279,10 +324,19 @@ class Pack:
             texts.append(f"function () {{ return {self.expression(f'{w}.if', p['if']) + ' ? ' + t + ' : ' + quoted('') if 'if' in p else t}; }}")
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
-        return "\n".join([self.values_script(), f"modRows = {self.rows_script(f'{where}.items', s.get('items', []))};", f"modFields = [{', '.join(texts)}];",
-                          f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"])
+        rest = [f"modRows = {self.rows_script(f'{where}.items', s.get('items', []))};", f"modFields = [{', '.join(texts)}];",
+                f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"]
+        return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
 
+ENDS = {"time": 5, "goals": 5, "gamebreaker points": 4, "trick points": 10000, "goal difference": 2, "back to basics": 5, "panna": 4}  # and the usual target
+DIFFICULTY = ("easy", "medium", "hard", "super hard")
+PAD_SIDES = {"home": "0 - 1", "none": "0", "away": "1"}
+# What a mod's texts and conditions can read after a match, and what each is before the first one.
+STATS = ("score", "shots", "points", "beats", "possession", "goals", "attempted_beats", "blocked_beats", "gamebreakers", "combo", "combo_value")
+RESULTS = {"match_state": "", "match_winner": "", "match_time": "", "match_home_goals": 0, "match_away_goals": 0,
+           **{f"match_{side}_{s}": 0 for side in ("home", "away") for s in STATS}}
+AFTER_MATCH, RESULT = "f_INGAME_i_1000", TOOLS / "apt" / "menu_result.as"
 ALIGN = {"left": 0, "right": 1, "centre": 2}
 LANGUAGES = {"en": "LANGUAGE_FE_ENGLISH", "fr": "LANGUAGE_FE_FRENCH", "de": "LANGUAGE_FE_GERMAN", "es": "LANGUAGE_FE_SPANISH", "it": "LANGUAGE_FE_ITALIAN"}
 HELPERS = "function mod_min(a, b) { return a < b ? a : b; }\nfunction mod_max(a, b) { return a > b ? a : b; }\n"
@@ -330,8 +384,10 @@ class Menus:
                 if kind == "add": spots(name, fe.read(name).movie)
         self.packs.append(pack)
 
-    def finish(self) -> None:
+    def finish(self, find=None) -> None:
+        """find(kind, where, name): the number of a team, stadium or player."""
         if not self.packs: return
+        for p in self.packs: p.find, p.actions = find, 0
         fe, added = Archive(self.layer), {}
         for p in self.packs:
             for name, c in p.change.items():
@@ -341,6 +397,11 @@ class Menus:
         for name, more in added.items():
             s = fe.read(name); extend(name, s.movie, more); fe.put(s)
         self.sizes = fe.save()
+        if any(p.matches for p in self.packs):
+            ig = Archive(self.layer, "IG")
+            s = ig.read(AFTER_MATCH)
+            s.movie.frames[0].append(A.Action(compiled(AFTER_MATCH, s.movie, RESULT.read_text(encoding="utf-8"))))
+            ig.put(s); self.sizes.update(ig.save())
 
 
 def character(movie, name):
@@ -426,7 +487,9 @@ def extend(name, movie, more) -> None:
               "modNativeRow = function (k) { return {text: function () { return this.label; }, label: this[\"r_\" + k].cp_label, act: undefined, native: k + 1}; };",
               "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }"]
     for p, rows in more:
-        script += [p.values_script(), f"modMore = {p.rows_script(f'menus.add.{name}', rows, native=True)};", "for (var k = 0; k < modMore.length; k++) { modRows[modRows.length] = modMore[k]; }"]
+        p.results = set()
+        more_rows = p.rows_script(f"menus.add.{name}", rows, native=True)
+        script += [p.values_script(), f"modMore = {more_rows};", "for (var k = 0; k < modMore.length; k++) { modRows[modRows.length] = modMore[k]; }"]
     script.append("""
 TriggerButton = function (currentButton, buttonId) {
   if (modShown[modCursor].native || buttonId != "next") { mCurSlot = modShown[modCursor].native ? modShown[modCursor].native - 1 : 0; this.modNativeTrigger(currentButton, buttonId); }

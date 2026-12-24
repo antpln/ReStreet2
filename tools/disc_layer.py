@@ -41,12 +41,12 @@ class Layer:
         self.moved: dict[str, int] = {}
         self.added: list[str] = []
         self.extended: dict[str, tuple[int, bytes]] = {}  # name -> (its new sector, the bytes that follow its own)
-        self.attached: dict[str, tuple[int, bytes]] = {}  # name -> (a sector past the end of the disc, bytes its index leads to)
-        for name in [n for n in self.rows if n.endswith("+") and n[:-1] in self.rows]:
+        self.attached: dict[str, list[tuple[int, bytes]]] = {}  # name -> pieces: (a sector past the end of the disc, bytes its index leads to)
+        for name in [n for n in self.rows if n.rstrip("+") != n and n.rstrip("+") in self.rows]:
             i, f = self.rows[name]
-            own = self.rows[name[:-1]][1]
+            own = self.rows[name.rstrip("+")][1]
             if int(f[2]) == int(own[2]) + (int(own[3]) + SECTOR - 1) // SECTOR: continue  # extend(): right after the file's own bytes
-            self.attached[name[:-1]] = (int(f[2]), self.path(name).read_bytes())  # attach() of the layer this one is made from
+            self.attached.setdefault(name.rstrip("+"), []).append((int(f[2]), self.path(name).read_bytes()))  # attach() of the layer this one is made from
             del self.rows[name]
             self.lines[i] = ""
 
@@ -92,30 +92,29 @@ class Layer:
 
     def attach_at(self, name: str) -> int:
         """Where in the file the bytes of the next attach() start."""
-        name = name.upper()
-        start = int(self.rows[name][1][2])
-        if name in self.attached:
-            at, data = self.attached[name]
-            return (at - start + (len(data) + SECTOR - 1) // SECTOR) * SECTOR
-        return (self.past_end() - start) * SECTOR
+        return (self.past_end() - int(self.rows[name.upper()][1][2])) * SECTOR
 
     def attach(self, name: str, data: bytes) -> int:
         """Bytes past the end of the disc that count as part of a file which must keep its sector and has no room to grow: the file's size
         is made to reach them, over the files in between. Only for an archive with an index that says where to read. Bytes attached before
-        stay in front of them. Returns that size."""
+        stay where they are. Returns that size."""
         name = name.upper()
         if name in self.moved or name in self.extended: raise ValueError(f"{name} cannot have bytes attached")
         size = self.attach_at(name) + len(data)
-        at, before = self.attached.get(name, (self.past_end(), b""))
-        self.attached[name] = (at, before + bytes(-len(before) % SECTOR) + data)
+        self.attached.setdefault(name, []).append((self.past_end(), data))
         return size
+
+    def attached_size(self, name: str) -> int:
+        """The file's size when it reaches the last piece attached to it."""
+        at, data = max(self.attached[name])
+        return (at - int(self.rows[name][1][2])) * SECTOR + len(data)
 
     def attached_bytes(self, name: str, at: int, size: int) -> bytes:
         """What an index entry past the file's own bytes leads to."""
-        start, data = self.attached.get(name.upper(), (0, b""))
-        at -= (start - int(self.rows[name.upper()][1][2])) * SECTOR
-        if at < 0 or at + size > len(data): raise ValueError(f"{name}: its index leads outside the file")
-        return data[at:at + size]
+        for start, data in self.attached.get(name.upper(), ()):
+            k = at - (start - int(self.rows[name.upper()][1][2])) * SECTOR
+            if 0 <= k and k + size <= len(data): return data[k:k + size]
+        raise ValueError(f"{name}: its index leads outside the file")
 
     def total_sectors(self) -> int:
         return next((int(l.split("\t")[1]) for l in self.lines if l.startswith("TOTAL_SECTORS")), 0)
@@ -126,8 +125,7 @@ class Layer:
 
         def place(n):
             if n in self.attached:
-                at = int(self.rows[n][1][2])
-                return at, (self.attached[n][0] - at) * SECTOR + len(self.attached[n][1])
+                return int(self.rows[n][1][2]), self.attached_size(n)
             if n in self.extended:
                 return self.extended[n][0], (int(self.rows[n][1][3]) + SECTOR - 1) // SECTOR * SECTOR + len(self.extended[n][1])
             return self.moved.get(n, int(self.rows[n][1][2])), len(self.changed[n]) if n in self.changed else int(self.rows[n][1][3])
@@ -151,8 +149,7 @@ class Layer:
         """Memory edits for before the program starts. FE.VIV is also in the program itself: its size there must reach what was attached."""
         name = "DATA/APTANIMS/FE.VIV"
         if name not in self.attached: return []
-        at, data = self.attached[name]
-        return [f"0 {FE_SIZE_AT:x} 4 {(at - int(self.rows[name][1][2])) * SECTOR + len(data):x}"]
+        return [f"0 {FE_SIZE_AT:x} 4 {self.attached_size(name):x}"]
 
     def hole(self, size: int) -> int:
         """A sector inside the largest gap between files."""
@@ -169,7 +166,7 @@ class Layer:
         ends = [self.total_sectors()] + [int(f[2]) + (int(f[3]) + SECTOR - 1) // SECTOR for _, f in self.rows.values()]
         ends += [at + (len(self.changed[n]) + SECTOR - 1) // SECTOR for n, at in self.moved.items()]
         ends += [at + (int(self.rows[n][1][3]) + SECTOR - 1) // SECTOR + (len(d) + SECTOR - 1) // SECTOR for n, (at, d) in self.extended.items()]
-        ends += [at + (len(d) + SECTOR - 1) // SECTOR for at, d in self.attached.values()]
+        ends += [at + (len(d) + SECTOR - 1) // SECTOR for pieces in self.attached.values() for at, d in pieces]
         return (max(ends) + 15) // 16 * 16
 
     def replace(self, name: str, data: bytes, may_move: bool = False) -> None:
@@ -206,11 +203,13 @@ class Layer:
             lines[i] = "\t".join(f[:2] + [str(start)] + f[3:5] + [str(Path(f[5]) if Path(f[5]).is_absolute() else self.base / f[5])])
             lines.append("\t".join(["FILE", "0", str(start + size // SECTOR), str(len(data)), f"{name}+", str(final / "files" / f"{name}+")]))
             set_directory_record(meta, name.rsplit("/", 1)[-1], int(f[2]), int(f[3]), start, size + len(data))
-        for name, (start, data) in self.attached.items():
-            dest = out / "files" / f"{name}+"
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-            lines.append("\t".join(["FILE", "0", str(start), str(len(data)), f"{name}+", str(final / "files" / f"{name}+")]))
+        for name, pieces in self.attached.items():
+            for k, (start, data) in enumerate(pieces, 1):
+                piece = name + "+" * k
+                dest = out / "files" / piece
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+                lines.append("\t".join(["FILE", "0", str(start), str(len(data)), piece, str(final / "files" / piece)]))
         last = self.past_end()
         lines = [f"TOTAL_SECTORS\t{max(last, int(l.split(chr(9))[1]))}\t" + "\t".join(l.split("\t")[2:]) if l.startswith("TOTAL_SECTORS") else l
                  for l in lines if l]

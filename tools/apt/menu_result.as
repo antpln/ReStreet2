@@ -1,0 +1,36 @@
+// In the first screen after a match (f_INGAME_1000), when a mod has a menu that starts matches: what the mods can read afterwards, and the
+// way back to the menu that started it instead of the game's own rematch screens. A match of the game's own goes on as always.
+function modKeep(name, value) { command("mod?sub=set&key=match." + name + "&value=" + value, this); }
+
+modNativeTrigger = TriggerButton;
+value = "";
+command("mod?sub=get&key=match.state", this);
+modState = value;
+if (modState == "started") {
+  command("gamestats?sub=finalscore", this);
+  modKeep("home_goals", Number(score_0));
+  modKeep("away_goals", Number(score_1));
+  modKeep("winner", winTeam == "" ? "draw" : winTeam);
+  modKeep("time", matchtime);
+  command("gamestats", this);
+  modNames = ["score", "shots", "points", "beats", "possession", "goals", "attempted_beats", "blocked_beats", "gamebreakers", "combo", "combo_value"];
+  if (Number(MAX_NUM_STAT) == modNames.length) {
+    for (var i = 0; i < modNames.length; i++) {
+      modKeep("home_" + modNames[i], this["stat_h_" + i]);
+      modKeep("away_" + modNames[i], this["stat_a_" + i]);
+    }
+  }
+  modKeep("state", "finished");
+}
+TriggerButton = function (currentButton, buttonId) {
+  if (modState == "started") {
+    if (allScreenElements._visible && buttonId == "next") {
+      command("audiosfx?sub=playsfx&name=kCMN_ACCEPT", this);
+      _root.setSubSection = "1200";
+      _root.setContext = "FRIENDLY";
+      _root.Click("exit");
+    }
+  } else {
+    this.modNativeTrigger(currentButton, buttonId);
+  }
+};

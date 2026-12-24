@@ -357,13 +357,25 @@
  },
  {
   "unit": "unit_0075.cpp",
-  "why": "The menus' commands: the game's own answer, for the menu log (PS2_MENU_LOG).",
+  "why": "The menus' commands: room behind the game's answer when it may be replaced by a longer one (the first screen after a mod's match).",
+  "after": "L_002D5C30:",
+  "before": "L_002D5C50:",
+  "edits": [
+   [
+    "set32(c.r[2], c.r[16].w[0] + 3u);",
+    "set32(c.r[2], c.r[16].w[0] + 3u + ps2_menu_answer_room());"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0075.cpp",
+  "why": "The menus' commands: the game's own answer, for the menu log (PS2_MENU_LOG), and where the menus begin after a mod's match.",
   "after": "L_002D5CB8:",
   "before": "L_002D5CC0:",
   "edits": [
    [
     "{ const bool t = 0ull == 0ull;",
-    "ps2_menu_answered(c.r[18].w[0]); { const bool t = 0ull == 0ull;"
+    "ps2_menu_answered(c.r[18].w[0], c.r[16].w[0]); { const bool t = 0ull == 0ull;"
    ]
   ]
  },

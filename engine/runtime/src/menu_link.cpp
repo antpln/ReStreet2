@@ -287,12 +287,15 @@ void frame() {
 }
 
 // What game/hooks.inc calls.
+static bool g_first_screen;  // the command now being answered asks where the menus begin, and a mod's match has a say in it
 extern "C" int ps2_menu_command(std::uint32_t at, std::uint32_t answer_at, std::uint32_t room) {
     using namespace ps2::menu;
     const char *p = reinterpret_cast<const char *>(ps2::g_ram + (at & 0x1FFFFFFu));
     const std::string text(p, strnlen(p, std::min<std::size_t>(0x2000u, 0x2000000u - (at & 0x1FFFFFFu))));
     std::string answer;
     const bool ours = command(text, answer);
+    std::string then;
+    g_first_screen = text == "NavTo?sub=initFIFAST" && get_value("match.then", then) && !then.empty();
     if (logging() && text.rfind("mod?sub=probe", 0) != 0)
         std::fprintf(stderr, "[menu] frame %llu > %s%s%s\n", static_cast<unsigned long long>(ps2::frame_count()), text.c_str(), ours ? "\n[menu] < " : "", ours ? answer.c_str() : "");
     if (!ours) return -1;
@@ -300,7 +303,25 @@ extern "C" int ps2_menu_command(std::uint32_t at, std::uint32_t answer_at, std::
     std::memcpy(ps2::g_ram + answer_at, answer.c_str(), answer.size() + 1u);
     return static_cast<int>(answer.size());
 }
-extern "C" void ps2_menu_answered(std::uint32_t at) {
+// The first screen after the menus were loaded (NavTo?sub=initFIFAST) is the game's choice, but for a match a mod's menu started: then it is
+// the screen that menu named. In a match the same question is about the match's own screens, and the answer is left alone.
+constexpr std::uint32_t kFirstScreenRoom = 256;
+extern "C" std::uint32_t ps2_menu_answer_room() { return g_first_screen ? kFirstScreenRoom : 0u; }
+extern "C" void ps2_menu_answered(std::uint32_t at, std::uint32_t length) {
+    using namespace ps2::menu;
+    if (g_first_screen && at) {
+        char *const text = reinterpret_cast<char *>(ps2::g_ram + (at & 0x1FFFFFFu));
+        std::string then, answer;
+        if (!std::strstr(text, "startAtSection=INGAME&") && !std::strstr(text, "startAtSection=LOADING&") && get_value("match.then", then) &&
+            answer_go("NavTo?sub=navTo&currentId=_bgo:" + then + "_", answer) && answer.size() < length + kFirstScreenRoom) {
+            std::memcpy(text, answer.c_str(), answer.size() + 1u);
+            std::string state;
+            get_value("match.state", state);
+            set_value("match.state", state == "started" ? "left" : state);
+            set_value("match.then", "");
+        }
+    }
+    g_first_screen = false;
     if (ps2::menu::logging()) std::fprintf(stderr, "[menu] < %s\n", at ? reinterpret_cast<const char *>(ps2::g_ram + (at & 0x1FFFFFFu)) : "");
 }
 extern "C" void ps2_menu_load(std::uint32_t at) {

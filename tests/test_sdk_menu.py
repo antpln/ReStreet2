@@ -103,6 +103,18 @@ class Menus(unittest.TestCase):
             self.assertIn(title, [i.value for i in whole.read(name).movie.frames[1][-1].code])
         self.assertEqual(reads(self.at / "two", start, len(first.read(FE))), first.read(FE))
 
+    def test_two_archives_added_to_twice_do_not_overwrite_each_other(self):
+        layer = disc_layer.Layer(self.disc)
+        layer.attach(FE, b"a" * 3000); layer.attach(NEXT, b"b" * 5000); layer.write(self.at / "one")
+        layer = disc_layer.Layer(self.at / "one")
+        at = layer.attach_at(FE); layer.attach(FE, b"c" * 7000); layer.write(self.at / "two")
+        layer = disc_layer.Layer(self.at / "two")
+        start = {n: int(layer.rows[n][1][2]) * 2048 for n in (FE, NEXT)}
+        self.assertEqual(reads(self.at / "two", start[FE] + at, 7000), b"c" * 7000)
+        first, second = layer.attached[FE][0], layer.attached[NEXT][0]
+        self.assertEqual(reads(self.at / "two", first[0] * 2048, 3000), b"a" * 3000)
+        self.assertEqual(reads(self.at / "two", second[0] * 2048, 5000), b"b" * 5000)
+
     def test_nothing_changed_leaves_the_layer_alone(self):
         layer = disc_layer.Layer(self.disc)
         self.assertEqual(archive.Archive(layer).save(), {})
