@@ -30,6 +30,61 @@ function modRandom(name, key, n) {
   modSet(name, key, Number(value));
 }
 
+// Rows from single ones and lists of them.
+function modJoin(parts) {
+  var rows = [];
+  for (var i = 0; i < parts.length; i++) {
+    if (parts[i].length == undefined) { rows[rows.length] = parts[i]; }
+    else { for (var k = 0; k < parts[i].length; k++) { rows[rows.length] = parts[i][k]; } }
+  }
+  return rows;
+}
+
+// The words behind one of the game's text keys, so that they can stand inside a sentence.
+function modWords(text) {
+  if (text.substr(0, 2) != "~k") { return text; }
+  stringvalue = "";
+  command("options?sub=getstringbykstring&kstring=" + text.substr(1, text.length - 1), this);
+  return stringvalue == "" ? text : stringvalue;
+}
+
+function modEach(things, make) {
+  var rows = [];
+  for (var i = 0; i < things.length; i++) { rows[i] = make(things[i][0], modWords(things[i][1])); }
+  return rows;
+}
+
+// [number, name] of what the game has now; a pitch that is still locked is left out.
+function modStadiums() {
+  var things = [];
+  count = 0;
+  command("stadium?sub=venuelist", this);
+  var n = Number(count);
+  for (var i = 0; i < n && i < 200; i++) {
+    if (this["venuestate" + i] == "0") {
+      city = "";
+      country = "";
+      command("stadium?sub=details&venueid=" + this["venueid" + i], this);
+      things[things.length] = [Number(this["venueid" + i]), city == "" ? country : city];
+    }
+  }
+  return things;
+}
+
+function modPlayers(team) {
+  var things = [];
+  count = 0;
+  command("playerinfo?sub=fulllineupCT&side=" + team, this);
+  var n = Number(count);
+  for (var i = 0; i < n && i < 200; i++) { things[i] = [Number(this["player" + i]), ""]; }
+  for (var k = 0; k < things.length; k++) {
+    playername = "";
+    command("playerinfo?sub=playername&player=" + things[k][0], this);
+    things[k][1] = playername;
+  }
+  return things;
+}
+
 // A match with these choices, in the order the game's own screens make them. It leaves the menus by the row of the navigation table the
 // rules screen of a friendly uses, so the game does everything it does for one of its own.
 function modMatch(m) {

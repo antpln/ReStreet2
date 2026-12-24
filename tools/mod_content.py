@@ -878,7 +878,7 @@ class Content:
                 self.db.set("xdbteams", r, "team_index", i)
         self.memory += self.radios.finish(self.layer, self.db, self.cache)
         self.db.save()
-        self.menus.finish(self.named)
+        self.menus.finish(self.named, lambda: [(r[0], self.db.get("xdbteams", r, "country_key")) for r in self.db.table("xdbteams").rows if r[0] < 500])
         if self.menus.sizes:
             self.metrics["menus"] = self.menus.sizes
         if self.flags and all(archive in self.layer.rows for archive, _, _ in FLAGS):

@@ -22,15 +22,31 @@ if (modState == "started") {
   }
   modKeep("state", "finished");
 }
+function modLeave() {
+  command("audiosfx?sub=playsfx&name=kCMN_ACCEPT", this);
+  _root.setSubSection = "1200";
+  _root.setContext = "FRIENDLY";
+  _root.Click("exit");
+}
 TriggerButton = function (currentButton, buttonId) {
   if (modState == "started") {
-    if (allScreenElements._visible && buttonId == "next") {
-      command("audiosfx?sub=playsfx&name=kCMN_ACCEPT", this);
-      _root.setSubSection = "1200";
-      _root.setContext = "FRIENDLY";
-      _root.Click("exit");
-    }
+    if (allScreenElements._visible && buttonId == "next") { modLeave(); }
   } else {
     this.modNativeTrigger(currentButton, buttonId);
   }
 };
+if (modState == "started") {
+  // The game hears only the controllers that play. When both sides were the computer's, nobody could leave: the screen goes on by itself.
+  modPlayed = 0;
+  for (var i = 1; i <= 4; i++) {
+    command("controller?sub=getcontrol&controllerid=" + i, this);
+    if (Number(selectedside) != 0) { modPlayed = 1; }
+  }
+  modWaited = 0;
+  if (!modPlayed) {
+    onEnterFrame = function () {
+      if (allScreenElements._visible) { modWaited++; }
+      if (modWaited == 300) { modLeave(); _root.ExecuteClick(); }
+    };
+  }
+}

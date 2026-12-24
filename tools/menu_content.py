@@ -65,7 +65,8 @@ class Pack:
     """One mod's menus, checked against themselves; compiling needs the disc's screens (Menus)."""
 
     def __init__(self, owner: str, data: dict):
-        self.owner, self.find = owner, None  # find(kind, where, name) -> number, given by Menus.finish
+        self.owner, self.find, self.teams = owner, None, None  # find(kind, where, name) -> number, teams() -> [(number, name)]: from Menus.finish
+        self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
         d = fields("menus", data, {"version", "values", "texts", "screens", "add", "change"})
         version = d.get("version", MENUS_VERSION)
@@ -139,6 +140,7 @@ class Pack:
             elif word in ("true", "false"): out.append("1" if word == "true" else "0")
             elif word in FUNCTIONS: out.append({"int": "int"}.get(word, f"mod_{word}"))
             elif word in self.values: out.append(f'modV["{word}"]')
+            elif word in ("item", "item_name") and self.each: out.append(f"this.{word}")
             elif word in RESULTS: self.results.add(word); out.append(f'modV["{word}"]')
             else: raise MenuError(f"{where}: there is no value {word!r}; menus.values has {', '.join(sorted(self.values)) or 'none'}")
         script = "(" + " ".join(out) + ")"
@@ -243,7 +245,9 @@ class Pack:
         pads = m.get("pads", ["home"])
         if not isinstance(pads, list) or not len(pads) <= 4 or any(p not in PAD_SIDES for p in pads): raise MenuError(f"{where}.pads must be up to four of home, away and none, controller 1 first")
         out["pads"] = "[" + ", ".join(f"({PAD_SIDES[p]})" for p in (pads + ["none"] * 4)[:4]) + "]"
-        out["then"] = quoted(self.target(f"{where}.then", {"open": m["then"]}))
+        # nothing is on the screen when the menus come back, so there is no background to keep
+        then = {"open": m["then"], **({} if self.screens.get(m["then"] if isinstance(m["then"], str) else "", {}).get("background") else {"background": "f_bg_default"})}
+        out["then"] = quoted(self.target(f"{where}.then", then))
         return "modMatch({" + ", ".join(f"{k}: {v}" for k, v in out.items()) + "});"
 
     def target(self, where, a) -> str:
@@ -263,7 +267,9 @@ class Pack:
         out = []
         for n, r in enumerate(rows):
             w = f"{where}[{n}]"
-            fields(w, r, {"text", "if", "value", "do", "toggle", "choice", "slider"}, ("text",))
+            fields(w, r, {"text", "if", "value", "do", "toggle", "choice", "slider", "each"}, ("text",))
+            each = self.source(f"{w}.each", r["each"]) if "each" in r else None
+            self.each = each is not None
             f = {"text": f"return {self.text(f'{w}.text', r['text'])};"}
             if "if" in r: f["show"] = f"return {self.expression(f'{w}.if', r['if'])};"
             if "value" in r: f["value"] = f"return {self.text(f'{w}.value', r['value'])};"
@@ -293,8 +299,17 @@ class Pack:
                     f["turn"] = put % f"mod_min({e(high)}, mod_max({e(low)}, {v} + by * {e(step)}))"
             if "do" in r: f["act"] = self.do(f"{w}.do", r["do"], native)
             elif special: f["act"] = "this.turn(1);"
-            out.append("{" + ", ".join(f"{k}: function ({'by' if k == 'turn' else ''}) {{ {body} }}" for k, body in f.items()) + "}")
-        return "[" + ", ".join(out) + "]"
+            row = ", ".join(f"{k}: function ({'by' if k == 'turn' else ''}) {{ {body} }}" for k, body in f.items())
+            out.append(f"modEach({each}, function (item, name) {{ return {{item: item, item_name: name, {row}}}; }})" if self.each else "{" + row + "}")
+            self.each = False
+        return "modJoin([" + ", ".join(out) + "])"
+
+    def source(self, where, what) -> str:
+        """The list a row is made for each thing of."""
+        if what == "teams": return "[" + ", ".join(f"[{n}, {quoted(t)}]" for n, t in (self.teams() if self.teams else [])) + "]"
+        if what == "stadiums": return "modStadiums()"
+        if isinstance(what, dict) and set(what) == {"players"}: return f"modPlayers({self.thing(f'{where}.players', 'team', what['players'])})"
+        raise MenuError(f"{where} must be \"teams\", \"stadiums\" or {{\"players\": a team}}")
 
     def values_script(self) -> str:
         number_of = lambda v: "0" if isinstance(v, str) else "1"
@@ -384,10 +399,10 @@ class Menus:
                 if kind == "add": spots(name, fe.read(name).movie)
         self.packs.append(pack)
 
-    def finish(self, find=None) -> None:
-        """find(kind, where, name): the number of a team, stadium or player."""
+    def finish(self, find=None, teams=None) -> None:
+        """find(kind, where, name): the number of a team, stadium or player; teams(): every team's number and name."""
         if not self.packs: return
-        for p in self.packs: p.find, p.actions = find, 0
+        for p in self.packs: p.find, p.teams, p.actions = find, teams, 0
         fe, added = Archive(self.layer), {}
         for p in self.packs:
             for name, c in p.change.items():
