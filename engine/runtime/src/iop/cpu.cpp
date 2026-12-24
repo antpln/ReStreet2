@@ -159,10 +159,22 @@ namespace {
 // the operation takes its fields from it), and where its code is
 struct BlockOp {
     std::uint32_t w;
+#ifndef PS2_SANITIZED
     std::int16_t code;   // the operation's block label, as an offset from the block code's first label
     std::uint8_t idx;    // the instruction's place in the block
-    std::uint8_t unused;
+    std::uint8_t unused = 0;
+#else  // the checks of the sanitizers make the block code larger than 16 bits reach
+    std::int32_t code : 24;
+    std::uint32_t idx : 8;
+#endif
 };
+#ifndef PS2_SANITIZED
+using BlockOff = std::int16_t;
+constexpr std::ptrdiff_t kBlockReach = 1 << 15;
+#else
+using BlockOff = std::int32_t;
+constexpr std::ptrdiff_t kBlockReach = 1 << 23;
+#endif
 static_assert(sizeof(BlockOp) == 8);
 
 // A block in the arena: this head (four BlockOp places), then its n operations and its end (whose word is the first word for an
@@ -205,7 +217,7 @@ void drop_blocks() {
 
 // builds the block that starts at the physical byte offset p (below kRamSize, word aligned) and returns its arena index; `code` maps
 // an Op to its block label and kBad to the block's end, as offsets from the first label
-std::uint32_t build_block(std::uint32_t p, const std::int16_t *code) {
+std::uint32_t build_block(std::uint32_t p, const BlockOff *code) {
     if (g_arena.size() > kMaxArena) drop_blocks();
     const std::uint32_t first = p >> 2, last = kRamSize / 4;
     unsigned n = 0;
@@ -227,9 +239,9 @@ std::uint32_t build_block(std::uint32_t p, const std::int16_t *code) {
     BlockOp *ops = g_arena.data() + at + kHeadOps;
     for (unsigned i = 0; i < n; ++i) {
         const std::uint32_t w = ram32(p + i * 4);
-        ops[i] = BlockOp{w, code[decode(w).op], static_cast<std::uint8_t>(i), 0};
+        ops[i] = BlockOp{w, code[decode(w).op], static_cast<std::uint8_t>(i)};
     }
-    ops[n] = BlockOp{n ? 0u : ram32(p), code[kBad], static_cast<std::uint8_t>(n), 0};
+    ops[n] = BlockOp{n ? 0u : ram32(p), code[kBad], static_cast<std::uint8_t>(n)};
     for (std::uint32_t q = p; q < p + (n ? n : 1) * 4; q += 4) g_code_lines[q >> 12] |= std::uint64_t{1} << ((q >> 6) & 63u);
     g_block_at[first] = at;
     return at;
@@ -279,12 +291,12 @@ void execute(Cpu &c, std::int64_t &budget_out) {
         &&b_lb, &&b_lh, &&b_lwl, &&b_lw, &&b_lbu, &&b_lhu, &&b_lwr, &&b_sb, &&b_sh, &&b_swl, &&b_sw, &&b_swr, nullptr,
         &&b_end};
     static_assert(std::size(kBlockCode) == kBad + 1);
-    static const std::array<std::int16_t, kBad + 1> kBlockOff = [] {
-        std::array<std::int16_t, kBad + 1> off{};
+    static const std::array<BlockOff, kBad + 1> kBlockOff = [] {
+        std::array<BlockOff, kBad + 1> off{};
         for (unsigned i = 0; i <= kBad; ++i) {
             const std::ptrdiff_t d = kBlockCode[i] ? static_cast<const char *>(kBlockCode[i]) - static_cast<const char *>(kBlockCode[0]) : 0;
-            if (d < INT16_MIN || d > INT16_MAX) std::abort();  // the block code is a few kilobytes
-            off[i] = static_cast<std::int16_t>(d);
+            if (d < -kBlockReach || d >= kBlockReach) std::abort();  // the block code is a few kilobytes
+            off[i] = static_cast<BlockOff>(d);
         }
         return off;
     }();
