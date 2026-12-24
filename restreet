@@ -403,7 +403,8 @@ def tune():
     if not profdata: sys.exit("llvm-profdata is needed (package llvm).")
     build()
     jobs, work, raw = os.environ.get("JOBS", str(os.cpu_count() or 4)), paths.BUILD / "tune", paths.BUILD / "tune-data"
-    compile_game(work, f"{cpu_flags()} -fprofile-generate={raw} -fprofile-update=atomic -DPS2_PROFILE_GENERATE", jobs)
+    import install_state
+    compile_game(work, f"{cpu_flags()} -fprofile-generate={install_state.flag_path(raw)} -fprofile-update=atomic -DPS2_PROFILE_GENERATE", jobs)
     shutil.rmtree(raw, ignore_errors=True)
     for renderer in ("classic", "gpu"):  # both renderers: trained on one only, the other's drawing thread is laid out as cold code
         run(*PY, ROOT / "tools/sdk.py", "shot", "--out", paths.BUILD / "tune-pictures" / renderer, "--frames", "1500", "--every", "500", "--renderer", renderer,

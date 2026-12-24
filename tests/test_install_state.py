@@ -1,6 +1,6 @@
 """Install state and data safety: the data folder's persistent and regenerable lists, install.json, `restreet status`
 and `repair`, an install from before install records, and the save card's backup when mods' ids change. Temporary folders only."""
-import datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile, unittest
+import datetime, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -54,6 +54,20 @@ class Layout(unittest.TestCase):
             self.assertEqual(len(kept), 10)
             self.assertEqual(kept[0].read_bytes(), bytes([2])); self.assertEqual(kept[-1].read_bytes(), bytes([11]))
             self.assertTrue(kept[-1].name.startswith("card-2026") and kept[-1].name.endswith("Z.ps2"))
+
+
+class GameFlags(unittest.TestCase):
+    def test_the_profile_is_one_argument_in_a_folder_with_a_space(self):
+        """restreet tune's profile in "Application Support": CMake gives the flags to the compiler's command line as they are."""
+        with tempfile.TemporaryDirectory() as t:
+            for name in ("plain", "with space"):
+                build = Path(t) / name; build.mkdir()
+                (build / "game.profdata").write_bytes(b"profile")
+                flags = install_state.game_flags(build)
+                if os.name != "nt": self.assertIn(f"-fprofile-use={build / 'game.profdata'}", shlex.split(flags))
+                self.assertEqual('"' in flags, " " in str(build))
+        self.assertEqual(install_state.flag_path("/a/b"), "/a/b")  # as before: nobody's tuned build is compiled again for this
+        self.assertEqual(install_state.flag_path("/a b/c"), '"/a b/c"')
 
 
 class SaveExtension(unittest.TestCase):

@@ -68,13 +68,18 @@ def text_hash(*parts) -> str:
 
 # --- the inputs restreet build uses (it calls these, so both always agree) ---
 
+def flag_path(path) -> str:
+    """A path inside the compiler flags, which CMake passes on as one line of text: with a space in it (macOS's Application Support) it needs quotes."""
+    return f'"{path}"' if " " in str(path) else str(path)
+
+
 def game_flags(build: Path) -> str:
     """The compiler flags of the game: the processor's (tools/host_cpu.py) and the profile of restreet tune, by its hash."""
     import host_cpu
     flags, profile = host_cpu.flags(), build / "game.profdata"
     if profile.is_file():  # the profile's hash in the flags: a new profile (./restreet tune again) compiles everything again with it
         stamp = hashlib.sha256(profile.read_bytes()).hexdigest()[:12]
-        flags += f" -fprofile-use={profile} -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -DPS2_PGO_STAMP=0x{stamp}"
+        flags += f" -fprofile-use={flag_path(profile)} -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -DPS2_PGO_STAMP=0x{stamp}"
     return flags
 
 
