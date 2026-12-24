@@ -173,6 +173,25 @@ class Behaviour(unittest.TestCase):
         self.assertIn("teaminfo?sub=setteam&side=0&teamid=0", g.clip["commands"])  # names are looked up when the mods are put together
 
 
+class Guide(unittest.TestCase):
+    def test_the_examples_of_the_guide_are_good_packs(self):
+        import re
+        text, found = (ROOT / "docs" / "menus.md").read_text(encoding="utf-8"), 0
+        for block in re.findall(r"```json\n(.*?)```", text, re.S):
+            data = json.loads(block)
+            if "match" in data: data = {"menus": {"screens": {"result": {"title": "x", "open": [data]}}}}
+            M.Pack("a.mod", data["menus"]); found += 1
+        for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
+            M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
+        self.assertEqual(found, 10)
+
+    def test_the_templates_are_good_packs(self):
+        import menu_templates
+        for kind, make in menu_templates.KINDS.items():
+            menus, steps = make("my-mod", "My Mod")
+            M.Pack("my-mod", menus); self.assertTrue(steps.startswith("main menu\n"), kind)
+
+
 class Together(unittest.TestCase):
     def test_overlaps(self):
         def pack(key, menus, over=()): return {"key": key, "folder": key, "content": {"menus": menus}, "files": {}, "rows": {}, "declares": set(over), "priority": 1}

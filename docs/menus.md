@@ -1,0 +1,190 @@
+# Menus
+
+A mod can change the game's menus, add rows to them and bring screens of its own. All of it is data in `content.json`: no programs, no knowledge of the
+file format, no change to the engine.
+
+## Your first menu
+
+```sh
+./restreet sdk new menu-entry my-menu        # also: menu-style, menu-list, menu-match
+./restreet sdk check my-menu
+./restreet sdk menu test ~/.local/share/restreet/mods/my-menu/test.menu my-menu --out /tmp/my-menu
+```
+
+The first line prints the folder it made. The last one plays the game without a window, walks through your menu and writes pictures; open `sheet.png`.
+`./restreet play` shows it for real: Options in the main menu now has one more row.
+
+| Template | Shows |
+|---|---|
+| `menu-style` | a screen of the game with other colours, places and words |
+| `menu-entry` | a new row in a menu of the game, and the screen it opens |
+| `menu-list` | a list of teams, a choice that is remembered, a toggle, five languages |
+| `menu-match` | a match set up from a menu, and its result |
+
+## The menus section
+
+```json
+{"menus": {
+  "version": 1,
+  "values": {"wins": 0, "team_name": "Brazil"},
+  "screens": {"club": {"title": "MY CLUB", "items": [
+    {"text": "Win", "value": "{wins}", "do": [{"set": {"wins": "wins + 1"}}]},
+    {"text": "Back", "do": [{"back": true}]}]}},
+  "add": {"f_MAIN_i_0350": [{"text": "My club", "do": [{"open": "club"}]}]}}}
+```
+
+| Field | Holds |
+|---|---|
+| `version` | the version of this section, 1 |
+| `values` | what your menus remember: a number, `true` or `false`, or a text each starts as |
+| `texts` | texts in several languages |
+| `screens` | your screens, by name: lowercase letters and digits, up to 16 |
+| `add` | rows after the last one of a menu of the game |
+| `change` | changes to what a screen of the game shows |
+
+`./restreet sdk schema` prints all of it as a JSON Schema for your editor.
+
+### Screens
+
+| Field | Holds |
+|---|---|
+| `title` | the title at the top |
+| `items` | the rows, up to 200; the list scrolls |
+| `parts` | texts anywhere on the screen: `text`, `x`, `y`, and if you like `width`, `size`, `colour`, `align`, `if` |
+| `like` | the screen of the game whose picture yours takes; `f_MAIN_i_0350` unless you say so |
+| `background` | a background of the game, such as `f_bg_default` |
+| `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values |
+| `open` | actions done each time the screen opens |
+| `prompts` | the words next to the buttons: `select`, `back` |
+
+The screen is 640 wide and 480 high. The top left corner is 0, 0. Colours are `#rrggbb`, or `#rrggbbaa` with an opacity.
+
+### Rows
+
+Every row has a `text`. It can also have:
+
+- `if`: the row is there only while this is true.
+- `do`: actions for the select button.
+- `value`: a text on the right.
+- `toggle`: the name of a value to turn on and off.
+- `choice`: `{"value": "level", "options": ["Easy", "Hard"]}`. The value is the place in the list, from 0. Left and right change it.
+- `slider`: `{"value": "speed", "min": 0, "max": 100, "step": 5}`.
+- `each`: one row for each thing of a list: `"teams"`, `"stadiums"` (those that are unlocked) or `{"players": "Brazil"}`. In such a row `item` is the thing's
+  number and `item_name` its name. Created teams are not in the list.
+
+### Texts
+
+`"Wins: {wins}"` puts an expression between other words. `"@hello"` takes a text from `texts`:
+
+```json
+{"menus": {"texts": {"hello": {"en": "Welcome", "fr": "Bienvenue", "de": "Willkommen", "es": "Bienvenido", "it": "Benvenuto"}}}}
+```
+
+English must be there. It is shown for a language you leave out. A text that starts with `~k` is one of the game's own, in all its languages: `~kBUTTON_BACK`.
+A text has up to 200 characters, only letters of western European languages, and no `&`.
+
+### Expressions
+
+Numbers, `"texts"`, `true`, `false`, the names of your values, `+ - * / %`, `< > <= >= == !=`, `&& || !`, `a ? b : c`, brackets, `min(a, b)`, `max(a, b)`
+and `int(a)`. There are no loops, so a menu always comes to an end.
+
+### Actions
+
+| Action | Does |
+|---|---|
+| `{"open": "club"}` | opens a screen of yours, or one of the game's: `{"open": "f_MAIN_i_0300", "background": "f_bg_options"}` |
+| `{"back": true}` | goes back to the screen before, with the cursor where it was. The back button does this too |
+| `{"set": {"wins": "wins + 1"}}` | changes values |
+| `{"random": "luck", "of": 6}` | a whole number from 0 to 5. The same steps give the same numbers |
+| `{"sound": "kCMN_MENU_ACCEPT"}` | plays one of the game's sounds ([names](menu-commands.md#audiosfx)) |
+| `{"if": "wins > 3", "then": [], "else": []}` | one or the other |
+| `{"match": {}}` | starts a match, see below |
+
+## A match from a menu
+
+```json
+{"match": {"home": "Brazil", "away": "England", "stadium": "westway", "end": "goals", "target": 3, "difficulty": "hard", "then": "result"}}
+```
+
+| Field | Holds |
+|---|---|
+| `home`, `away` | a team by name, by its key in your `teams`, or by number |
+| `then` | the screen of yours that opens after the match |
+| `stadium` | a stadium (`sdk list stadiums`) or your own by its key; without it, any |
+| `home_players`, `away_players` | four players, the goalkeeper first |
+| `end` | `time`, `goals`, `gamebreaker points`, `trick points`, `goal difference`, `back to basics` or `panna` |
+| `target`, `seconds` | what `end` needs |
+| `difficulty` | `easy`, `medium`, `hard` or `super hard` |
+| `head_start` | goals to begin with, `[home, away]` |
+| `ball` | 1 to 13 |
+| `pads` | the side of each controller, `home`, `away` or `none`. `["home"]` unless you say so. A side without one is the computer's |
+
+Where a number can stand, `{"value": "an expression"}` can too: `"home": {"value": "team"}`.
+
+Afterwards these can be read in expressions and texts: `match_state` (`finished`, or `left` when the player quit), `match_winner` (`home`, `away`, `draw`),
+`match_time`, and for each side, `match_home_...` and `match_away_...`: `goals`, `shots`, `points`, `beats`, `possession`, `attempted_beats`, `blocked_beats`,
+`gamebreakers`, `combo`, `combo_value`.
+
+In a match without controllers nobody can pause or skip. The screen after it goes on by itself.
+
+## Changing a screen of the game
+
+```json
+{"menus": {"change": {"f_MAIN_i_0350": {
+  "clips": {"r_1": {"text": "Lessons", "x": 170, "colour": "#ffcc00"}, "r_2": {"visible": false}},
+  "texts": {"~kTITLE_MYFIFASTREET2ZONE": "MY ZONE"}}}}}
+```
+
+`clips` changes a named clip: `x`, `y`, `scale`, `colour`, `visible`, `text`. `texts` replaces a text wherever the screen has it. To find both:
+
+```sh
+./restreet sdk menu list OPTIONS          # screens, with what each is for
+./restreet sdk menu show f_MAIN_i_0350    # its clips, texts and script
+./restreet sdk menu find "Tutorials"      # which screens have a text, clip or command
+./restreet sdk menu preview f_MAIN_i_0350 my-menu --out /tmp/look      # a picture of it, with your mod
+```
+
+`add` works for menus that are a plain list. `sdk check` says so when one is not.
+
+## Several mods
+
+- Any number of mods can add rows to the same menu. They come in the order of the mods' `priority`.
+- Two mods that change the same thing of the same clip are refused, and the message names both and the thing. `overrides` in `mod.json` allows it on purpose.
+- Values belong to their mod. Another mod cannot read or change them.
+- With a mod turned off the menus are the game's own again: its files are never changed.
+
+## Testing
+
+A menu test is a text file with one step a line. `sdk menu test FILE MOD... --out DIR` plays it and writes `result.json`, `sheet.png` and `game.log`. The game
+gets a memory card and folders of its own, never yours.
+
+| Step | Does |
+|---|---|
+| `main menu` | from the title to the main menu |
+| `go XMYMENU club f_bg_default MAIN` | opens a screen at once: section, name, background, context |
+| `screen f_XMYMENU_club 600` | waits until this screen is there, up to 600 frames |
+| `press cross` | presses a button. `press p2.down 20` holds down on controller 2 for 20 frames |
+| `wait 60` | waits 60 frames, a little over a second |
+| `expect interactive.modV.wins 4` | fails unless a variable has this value |
+| `value interactive.modCursor` | writes a variable to `result.json` |
+| `shot name` | takes a picture |
+
+Your screens are named `f_X`, the letters and digits of the mod's id in capitals, `_` and the screen's name. `interactive` is the open screen, `modV` its values, `modCursor` the chosen row,
+`r_0.topText.text` the words of the first row on screen.
+
+## Limits
+
+- 200 rows in a list, 1000 actions in a mod, ifs up to 6 deep, 16 screens to go back through, about 128 KB of values for all mods together.
+- Values are kept while the game runs, and in save states. They are not yet on the memory card.
+- No pictures of your own in a menu yet. `like` gives you those of any screen, and `textures/` repaints them.
+- Menus inside a match cannot be added yet; `change` works on front-end screens only.
+
+## When something is wrong
+
+| You see | Do this |
+|---|---|
+| `unknown field` | the message lists the fields there are |
+| `there is no value 'x'` | add it to `values` |
+| `this screen is not a list rows can be added to` | add your row to `f_MAIN_i_0350` or `f_MAIN_i_0100` instead |
+| `the screen has no text` | copy it from `sdk menu show`, with its `~k` |
+| a test stops with `still not at` | look at `sheet.png` and the `[menu]` lines of `game.log`: they show every command and its answer |
