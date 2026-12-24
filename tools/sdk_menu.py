@@ -339,7 +339,7 @@ def reference(known):
         head = key.partition("?")[0]
         if head != group: out.append(f"## {head}\n"); group = head
         rows = named("Arguments", c["arguments"]) + named("Answer", c["results"])
-        seen = [t for t, yes in (("Known from the screens only.", c["source"] == "script"), ("Seen in the game.", c["confirmed"])) if yes]
+        seen = [t for t, yes in (("Known from the screens only.", c["source"] == "script"), ("Confirmed in the running game.", c["confirmed"])) if yes]
         out.append("\n".join([f"### `{key}`\n", " ".join([c["does"], *seen]), *([""] + rows if rows else [])]) + "\n")
     out.append("## Commands no screen sends\n\nThe program answers these as well, so a screen of your own can use them. In brackets: arguments; answer.\n")
     out.append("\n".join(f"- `{k}`: {v}" for k, v in known["unsent"].items()) + "\n")

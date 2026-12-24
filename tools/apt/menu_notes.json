@@ -201,7 +201,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=CreateTeam": {
    "does": "Makes a team in the chosen place.",
@@ -304,7 +304,7 @@
     "teamName": "name"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=GetTeamPlayer": {
    "does": "A player of the chosen team.",
@@ -316,7 +316,7 @@
     "nationalID": "number of the player's national team, 32765 if there is none"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=GetTeamRating": {
    "does": "Rating of the chosen team.",
@@ -374,14 +374,14 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=clearActivePlayer": {
    "does": "Forgets the player to edit.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=clearchanges": {
    "does": "Drops the changes on trial of one part.",
@@ -464,10 +464,11 @@
    "arguments": {},
    "results": {
     "cpplayerid": "number of the player",
-    "playername": "name"
+    "playername": "name",
+    "firsttime": "seen as 2 before a player was made; the other numbers were not checked"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=grayed": {
    "does": "Which options of a group cannot be used with what is worn.",
@@ -478,7 +479,7 @@
     "grayedN": "1 if row N cannot be used"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=init": {
    "does": "What can be chosen for one part of the player.",
@@ -495,7 +496,7 @@
     "thumbprefix": "start of their names"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=initheight": {
    "does": "The range of the player's height.",
@@ -539,14 +540,16 @@
    "arguments": {},
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=rotdis": {
    "does": "Sets a switch for turning the figure with the stick, judging by its name; the effect was not checked.",
    "arguments": {},
-   "results": {},
+   "results": {
+    "rotdis": "the switch, 0 or 1"
+   },
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=setActivePlayer": {
    "does": "Chooses the player to edit, before the editor is opened.",
@@ -627,7 +630,7 @@
     "accuracyN": "accuracy"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "MiniGame?sub=getScoreboard": {
    "does": "The table of the players of this game.",
@@ -701,7 +704,7 @@
     "forceReload": "as for navTo"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "NavTo?sub=navTo": {
    "does": "Looks a choice up in the navigation table (xdbnavto) and answers with the screen it leads to; CommonComponents then loads that screen. A row whose section is EXIT leaves the menus: with the context GAMEON, FRIENDLY, MINIGAME, RTS, RTSINTRO or RTSGAME it prepares the match and answers with a loading screen picked at random.",
@@ -719,7 +722,7 @@
     "lastNavTo": "NORECORDFOUND if the table has no such row"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "OnInitScreen": {
    "does": "Tells the game that a screen has started and asks which item had the focus the last time.",
@@ -732,14 +735,14 @@
     "tokenTabIndex": "the remembered item, or 99 if there is none"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Playgame": {
    "does": "Sent by every loading screen once it is on screen: lets the game go on and load what was prepared (a match, or the menus). It chooses nothing itself; without a match prepared by NavTo it does not start one.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=acceptchanges": {
    "does": "Copied from the player editor (EditAvatar?sub=acceptchanges). The program's Rewards has no such command: it does nothing.",
@@ -804,7 +807,7 @@
     "rating": "the rating"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=haschanged": {
    "does": "Whether skill bills were spent since startbackup.",
@@ -832,7 +835,7 @@
     "name_N": "name, empty for clothes"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=reverttobackup": {
    "does": "Goes back to what startbackup remembered.",
@@ -869,7 +872,7 @@
     "isgoalie": "1 for a goalkeeper"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=skillbills": {
    "does": "The skill bills of the player.",
@@ -878,7 +881,7 @@
     "skillbills": "how many"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=spendskillbills": {
    "does": "Takes skill bills away.",
@@ -894,7 +897,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=stopbackup": {
    "does": "Drops what startbackup remembered, and keeps the purchases.",
@@ -920,7 +923,7 @@
     "language": "0 English, 1 French, 2 German, 3 Spanish, 4 Italian, 5 Dutch, 6 Mexican Spanish; the program also knows 7, Japanese"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "SetLang?sub=set": {
    "does": "Sets the language.",
@@ -940,7 +943,7 @@
     "value": "a volume from 0 to 10; for option 4, 0 stereo, 1 mono, 2 Pro Logic II"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "audiooptions?sub=musicstate": {
    "does": "Turns the menu music on, or off for a video.",
@@ -949,7 +952,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "audiooptions?sub=setfocus": {
    "does": "Tells the music player which row of the sound settings is selected, so that music pauses or plays. Which of the two happens when was not worked out.",
@@ -977,7 +980,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "controller?sub=getcontrol": {
    "does": "Which side a pad is on.",
@@ -988,7 +991,7 @@
     "selectedside": "-1 home, 0 none, 1 away"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "controller?sub=getvibration": {
    "does": "Whether a pad vibrates.",
@@ -999,7 +1002,7 @@
     "value": "1 on, 0 off"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "controller?sub=ispluggedin": {
    "does": "Whether a pad is connected.",
@@ -1010,7 +1013,7 @@
     "pluggedin": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "controller?sub=resetunplugged": {
    "does": "Forgets that a pad was pulled out.",
@@ -1019,7 +1022,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "controller?sub=setcontrol": {
    "does": "Puts a pad on a side. This is what makes a side human: a side without a pad is played by the computer.",
@@ -1029,7 +1032,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "controller?sub=setfilter": {
    "does": "Ignores a pad, or listens to it again.",
@@ -1039,7 +1042,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "controller?sub=setvibration": {
    "does": "Turns vibration on or off. The program sets all four pads, whichever is named.",
@@ -1080,7 +1083,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=clearchanges": {
    "does": "Drops the changes on trial.",
@@ -1186,7 +1189,7 @@
     "emptyN": "1 if the place is empty"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=grayed": {
    "does": "Which options of a group cannot be used with what is there.",
@@ -1273,7 +1276,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createplayer?sub=createPlayer": {
    "does": "Makes a player in the chosen place.",
@@ -1360,7 +1363,7 @@
     "value": "number of the presenter"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=SetCustomPlaylist": {
    "does": "Tells the music player to take the custom playlist over.",
@@ -1385,7 +1388,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=chyronstate": {
    "does": "Meant to turn the box that names the song on or off. The program reads the number and does nothing with it.",
@@ -1394,7 +1397,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=cleartrax": {
    "does": "Empties the custom playlist.",
@@ -1415,7 +1418,7 @@
     "album": "album, empty text if none"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=exitnotify": {
    "does": "Tells the music player that the playlist screen is being left.",
@@ -1438,7 +1441,7 @@
     "songindexN": "its place in the playlist"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=getoneradiotrax": {
    "does": "Title and artist of one song.",
@@ -1454,7 +1457,7 @@
     "radioID": "its station"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=getoneradiotraxid": {
    "does": "Number and station of one song, without its texts.",
@@ -1466,7 +1469,7 @@
     "radioID": "its station"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=getradioartists": {
    "does": "The artists of one station.",
@@ -1487,7 +1490,7 @@
     "radioid": "number of the station; the radio screen writes its row, 0 to 3"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=getroaming": {
    "does": "Whether international roaming is on.",
@@ -1496,7 +1499,7 @@
     "value": "1 on, 0 off"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=getstation": {
    "does": "The radio station that is playing.",
@@ -1505,7 +1508,7 @@
     "radioid": "number of the station"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=getstationbeforecustom": {
    "does": "The station to go back to when the player gives up the custom playlist.",
@@ -1523,7 +1526,7 @@
     "traxCount": "number of songs"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=playsong": {
    "does": "Plays one song.",
@@ -1550,7 +1553,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=setsongbyslot": {
    "does": "Puts a song in the custom playlist.",
@@ -1569,7 +1572,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gameplay?sub=getcamera": {
    "does": "The camera.",
@@ -1578,7 +1581,7 @@
     "value": "0 end close, 1 end medium, 2 end far, 3 side close, 4 side far"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gameplay?sub=getdifficulty": {
    "does": "The difficulty.",
@@ -1587,7 +1590,7 @@
     "value": "0 easy, 1 medium, 2 hard, 3 super hard"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gameplay?sub=gethudoption": {
    "does": "Whether one part of the match display is shown.",
@@ -1607,7 +1610,7 @@
     "value": "1 on, 0 off"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gameplay?sub=setcamera": {
    "does": "Sets the camera, during a match at once.",
@@ -1677,7 +1680,7 @@
     "matchtime": "as 00:00:00"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gamestats?sub=scoredesc": {
    "does": "How the match was won.",
@@ -1687,7 +1690,7 @@
     "winTeam": "home or away, empty for a draw"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gamestats?sub=venueinfo": {
    "does": "Teams and place of the match.",
@@ -1699,7 +1702,7 @@
     "venuecountry": "country"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "getConsole": {
    "does": "The console.",
@@ -1710,7 +1713,7 @@
     "sku": "pal"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "getRandom": {
    "does": "A random number.",
@@ -1728,7 +1731,7 @@
     "runlevel": "release"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "ingame?sub=forfeit": {
    "does": "Meant to give the match up. The program has no such command: it does nothing.",
@@ -1753,7 +1756,7 @@
     "inGame": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "ingame?sub=rematch": {
    "does": "Starts the match again with the same sides.",
@@ -1776,7 +1779,7 @@
     "option": "0 off, 1 ask, 2 automatic, 3 the card was pulled out"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "mc?cmd=load": {
    "does": "Loads from the memory card, with the game's own messages.",
@@ -1785,7 +1788,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "mc?cmd=save": {
    "does": "Saves to the memory card, with the game's own messages.",
@@ -1794,14 +1797,14 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "mc?cmd=savegameexists": {
    "does": "Meant to ask whether there is a save. The program does nothing.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "mc?cmd=select": {
    "does": "Answers a message of the memory card.",
@@ -1810,7 +1813,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "mc?cmd=setautosave": {
    "does": "Sets how saving works.",
@@ -1820,14 +1823,14 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "mc?cmd=startgame": {
    "does": "Tells the memory card part that the start of the game is over and play may begin.",
    "arguments": {},
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "movieflipper?sub=mode": {
    "does": "Changes the state of one of the layers movies are played in. The main menu uses it for its transition; the meaning of the states is unknown.",
@@ -1837,7 +1840,7 @@
    },
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "movieflipper?sub=swap": {
    "does": "Swaps two of the layers movies are played in.",
@@ -1847,7 +1850,7 @@
    },
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "onFocusGain": {
    "does": "Remembers which item of a screen has the focus, for OnInitScreen.",
@@ -1859,7 +1862,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "options?sub=done": {
    "does": "Keeps the options as they are now: later changes are compared with these.",
@@ -1877,7 +1880,7 @@
     "stringvalue": "the text"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "options?sub=haveoptionschanged": {
    "does": "Whether an option differs from what was kept.",
@@ -1895,7 +1898,7 @@
     "menutimer": "18000, in frames"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "options?sub=revert": {
    "does": "Puts the options back as they were at the last options?sub=done, volumes included.",
@@ -1911,7 +1914,7 @@
     "starttimer": "5400, in frames"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "pause?gameControl": {
    "does": "Sent by the match screen with the name of the pad button that was pressed (start, plug, unplug and so on). The program only answers to the words it knows; the others do nothing.",
@@ -1927,21 +1930,21 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "pause?gameControl=paused": {
    "does": "Pauses the match.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "pause?gameControl=resume": {
    "does": "Goes on with the match.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=fulllineup": {
    "does": "All players of the team of a side.",
@@ -1954,7 +1957,7 @@
     "playerN": "numbers of the players"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=fulllineupCT": {
    "does": "All players of any team.",
@@ -1968,7 +1971,7 @@
     "positionN": "their positions, 0 goalkeeper"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=getlineup": {
    "does": "The four who start for a side.",
@@ -1983,7 +1986,7 @@
     "player3": "a field player"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=playername": {
    "does": "A player's name.",
@@ -1995,7 +1998,7 @@
     "playername": "the name"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=playerrating": {
    "does": "A player's overall rating.",
@@ -2006,7 +2009,7 @@
     "player": "the rating (the answer has the same name as the argument)"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=playerskill": {
    "does": "A player's skill rating.",
@@ -2017,7 +2020,7 @@
     "player": "the rating (the answer has the same name as the argument)"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=position": {
    "does": "A player's position.",
@@ -2030,7 +2033,7 @@
     "playerfullstrpos": "the position as a text key"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=setlineup": {
    "does": "Chooses the four who start for a side.",
@@ -2070,7 +2073,7 @@
     "teamName": "the name"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "profile?sub=clearactiveprofile": {
    "does": "Meant to forget the profile. The program has no profile commands: it does nothing.",
@@ -2110,14 +2113,14 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=clearActiveWorld": {
    "does": "Leaves the career.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=createWorld": {
    "does": "Starts a new career with the player being edited.",
@@ -2334,7 +2337,7 @@
     "shirtID": "shirt won, -1 for none"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getSeries": {
    "does": "The series of this part.",
@@ -2379,7 +2382,7 @@
     "skillBills": "how many"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getSquadRating": {
    "does": "The rating of the squad.",
@@ -2457,14 +2460,14 @@
    "arguments": {},
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=onEnterMainHub": {
    "does": "Tells the career that the street world is on screen, so that it can prepare its messages; read from its name and place only.",
    "arguments": {},
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=replaceTeammate": {
    "does": "Takes a player into the squad in the place of another.",
@@ -2581,7 +2584,7 @@
     "gametype": "0 Play Now, 1 friendly, 2 the introduction of Rule the Street, 3 a match of Rule the Street, 4 the juggling game"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rules?sub=getrules": {
    "does": "The rules and difficulty that are set.",
@@ -2597,7 +2600,7 @@
     "numballs": "how many balls there are (13)"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rules?sub=setrules": {
    "does": "Sets the rules and the difficulty. Only a friendly keeps the rules: Play Now puts its own in their place when it starts (first to five goals, no head start).",
@@ -2612,7 +2615,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "stadium?sub=details": {
    "does": "What a pitch is called.",
@@ -2626,7 +2629,7 @@
     "venueBio": "its description as a text key; noBio for a created pitch"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "stadium?sub=getcount": {
    "does": "How many pitches there are.",
@@ -2635,7 +2638,7 @@
     "count": "how many"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "stadium?sub=init": {
    "does": "Gives a clip of the screen the pictures of the pitches.",
@@ -2646,7 +2649,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "stadium?sub=randomvenue": {
    "does": "Chooses any pitch that is not locked.",
@@ -2662,7 +2665,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "stadium?sub=venuelist": {
    "does": "All pitches.",
@@ -2674,7 +2677,7 @@
     "cur": "row of the chosen pitch"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=buyRow": {
    "does": "Unlocks a row of the trick book.",
@@ -2710,7 +2713,7 @@
     "trickPointsN": "points"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=getJuggleMoves": {
    "does": "The juggling tricks.",
@@ -2721,7 +2724,7 @@
     "trickPointsN": "points"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=getNumUnlockedRows": {
    "does": "How many rows of the trick book are unlocked.",
@@ -2730,7 +2733,7 @@
     "numUnlockedRows": "how many"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=getTrickInfo": {
    "does": "One trick.",
@@ -2751,7 +2754,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=revertToBackup": {
    "does": "Goes back to what makeBackup remembered.",
@@ -2792,7 +2795,7 @@
     "teamnameN": "their names"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "teaminfo?sub=details": {
    "does": "The ratings of the team of a side. It also writes the team's name straight into the screen, in interactive.r0_teamname and r1_teamname.",
@@ -2818,7 +2821,7 @@
     "logoid": "number of its badge"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "teaminfo?sub=getteamids": {
    "does": "The teams that can be chosen now: the game's own, then complete created teams, then complete teams of Rule the Street.",
@@ -2831,7 +2834,7 @@
     "teamidN": "the teams"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "teaminfo?sub=rtslogoid": {
    "does": "The badge of a team of Rule the Street.",
@@ -2852,7 +2855,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "thumb?sub=init": {
    "does": "Starts a thumbnail clip.",
@@ -2862,7 +2865,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "thumb?sub=reinit": {
    "does": "Gives a thumbnail clip another file of pictures.",
@@ -2875,7 +2878,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "thumb?sub=setteamthumb": {
    "does": "Shows the badge of a side in a thumbnail clip.",
@@ -2885,7 +2888,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "thumb?sub=setthumb": {
    "does": "Shows another picture in a thumbnail clip.",
@@ -2896,7 +2899,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "visualoptions?sub=getoptions": {
    "does": "Reads the picture settings.",
@@ -2908,7 +2911,7 @@
     "valueN": "with option 4, each of the four; the name was read from the code only"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "visualoptions?sub=getprompt": {
    "does": "Which question the display screen asks at the start.",
@@ -2917,7 +2920,7 @@
     "prompttype": "3 PAL or NTSC, 2 progressive scan"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "visualoptions?sub=setoptions": {
    "does": "Changes a picture setting. Widescreen also loads the background again; the others change the television mode.",
@@ -2927,7 +2930,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   }
  },
  "unsent": {
