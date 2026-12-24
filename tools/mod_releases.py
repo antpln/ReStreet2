@@ -362,7 +362,7 @@ def validate(source, data, selection, work, env, event):
     proc = subprocess.run(
         [sys.executable, str(source / "restreet"), "mod-validate", str(request), "--json"],
         cwd=source, env={**env, "RESTREET_PREPARE_RUNTIME": "1"}, capture_output=True,
-        text=True, encoding="utf-8", errors="replace",
+        text=True, encoding="utf-8", errors="replace", **data_layout.keep_lock(data),
     )
     result, errors, done = None, [], False
     for line in proc.stdout.splitlines():

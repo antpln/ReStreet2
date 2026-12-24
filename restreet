@@ -113,8 +113,10 @@ def progress(done, total):
 
 def run(*argv, quiet=False, **kw):
     """A child process. With --json its output becomes log lines (ninja's [n/m] lines progress); quiet output is shown only if it fails."""
+    import data_layout
     argv = [*map(str, argv)]
-    if JSON and argv[0] == "cmake": kw["env"] = {**os.environ, "NINJA_STATUS": "[%f/%t] "}
+    if JSON and "env" not in kw: kw["env"] = {**os.environ, "NINJA_STATUS": "[%f/%t] "}
+    kw.update(data_layout.keep_lock(paths.HOME))
     if not JSON:
         print("+", " ".join(argv), flush=True)
         subprocess.run(argv, check=True, stdout=subprocess.DEVNULL if quiet else None, **kw); return
@@ -133,7 +135,10 @@ def run(*argv, quiet=False, **kw):
             elif quiet: tail.append(line)
             elif line.strip(): say(line)
     except BaseException:
-        p.kill(); p.wait(); raise
+        p.terminate()  # ninja stops its compilers; killed, it would leave them running
+        try: p.wait(10)
+        except subprocess.TimeoutExpired: p.kill(); p.wait()
+        raise
     if p.wait():
         for line in tail: say(line, "error")
         raise subprocess.CalledProcessError(p.returncode, argv)
@@ -354,13 +359,20 @@ def cmake_configure(out, *extra):
     run("cmake", "-S", ROOT / "engine", "-B", out, *install_state.configure_args(), *extra, quiet=True)
 
 
+def compile_target(out, target, jobs):
+    """What cmake --build does, without a cmake in between: it would not hand its children the install lock (data_layout.keep_lock)."""
+    cache = (out / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
+    ninja = re.search(r"^CMAKE_MAKE_PROGRAM:\w+=(.+)$", cache, re.M)[1]
+    run(ninja, "-C", out, "-j", jobs, target)
+
+
 def build(stages=BUILD_STAGES, *, report=True):
     """The game's program becomes C++ (build/generated, never shared), which is compiled together with the engine."""
     game, jobs = elf(), os.environ.get("JOBS", str(os.cpu_count() or 4))
     stage("tools", stages)
     tools = paths.BUILD / "tools"
     cmake_configure(tools)
-    run("cmake", "--build", tools, "--target", "eerecomp", "-j", jobs)
+    compile_target(tools, "eerecomp", jobs)
     import install_state  # the stamp's inputs: install_state.TRANSLATION_INPUTS, with the translator and the game's program
     want = install_state.translation_fingerprint(tools / f"eerecomp{EXE}", game, ROOT)
     stamp = paths.GENERATED / "stamp"
@@ -394,7 +406,7 @@ def build(stages=BUILD_STAGES, *, report=True):
 def compile_game(out, flags, jobs):
     import install_state  # the flags and options install_state's toolchain fingerprint names
     cmake_configure(out, *install_state.game_args(flags, paths.GENERATED))
-    run("cmake", "--build", out, "--target", "ps2run", "-j", jobs)
+    compile_target(out, "ps2run", jobs)
 
 
 def tune():
@@ -856,7 +868,9 @@ def main(argv):
                       or (cmd == "mod-releases" and args[:1] == ["install"]))
     if writes_install and not os.environ.get("RESTREET_PREPARE_RUNTIME"):
         import data_layout, mod_releases
-        with data_layout.install_operation(paths.HOME):
+        doing = {"play": data_layout.PLAYING, "setup": "setting up the game", "build": "building the game",
+                 "repair": "repairing the installation"}.get(cmd, "changing mods")
+        with data_layout.install_operation(paths.HOME, doing):
             mod_releases.recover(paths.HOME)
             return dispatch(cmd, args)
     return dispatch(cmd, args)
