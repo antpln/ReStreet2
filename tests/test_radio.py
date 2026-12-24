@@ -102,6 +102,20 @@ def table(rows, floats):
     return struct.pack("<6I", nf, len(rows), end, end + len(side), end + len(side), 0) + bytes(hdr - 24) + body + side + pool
 
 
+class Screen(unittest.TestCase):
+    def test_names_are_written_as_utf8(self):
+        """What the game reads: a Latin-1 accent made it drop that letter and the ones after it."""
+        apt = Path(__file__).resolve().parent.parent / "tools" / "apt"
+        sys.path[:0] = [str(apt), str(apt / "edits")]
+        import radio_stations
+
+        class Movie:
+            strings = []
+            def append_string(self, s): self.strings.append(s.encode("latin-1")); return 0  # as movie.py writes it
+        radio_stations.entries(Movie(), 0, 1, [{"name": "Caf\u00e9 FM", "description": "\u00c9t\u00e9"}])
+        self.assertEqual([b.decode("utf-8") for b in Movie.strings], ["Caf\u00e9 FM", "\u00c9t\u00e9"])
+
+
 class Pack(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
