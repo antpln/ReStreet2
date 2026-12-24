@@ -145,6 +145,28 @@ The render hooks check the sequence ID and active profile at +0x288. For a match
 they change the temporary look-at vectors at 0x251620, roll at 0x251740 and 0x25288c, and FOV at
 0x252594. The tracking state keeps updating underneath the override.
 
+## Menus
+
+Read from the program and the screens' scripts, not yet watched in the running game. [Menu commands](menu-commands.md) lists every command.
+
+- **Commands.** A screen's `command("name?sub=x&a=b", clip)` reaches `cAptManager::InterpretCommand` (0x2d5bc0). 0x2d3208 finds the handler by the name before `?`;
+  the handlers lie between 0x2dcc00 and 0x2f9600. Each hashes `sub` and compares it with the ones it knows, and reads arguments with 0x470c78.
+  The answer is put together with 0x2d24e8 (text), 0x2d2740 (whole number) and 0x2d2be0 (fraction). Names of handlers come from the log texts that are left in them.
+- **What a match is made of.** One object at `[0x4779b4]` holds the choices: +24 pitch (10 for a created one, with +28 its data), +32 the side of each of four pads
+  (0 home, 1 away, 2 none), +64 the two teams, +72 four players for each side (16 bytes a side), +0x158 difficulty, +0x160 how to save, +200 a pointer to the rules
+  in use. In the rules: +4 how the match ends, +8 its length in seconds, +12 target, +16 ball, +20 and +24 head starts, +28, +32 and +36 the targets for gamebreaker
+  points, trick points and goal difference. Found through `teaminfo` (0x2e16f0), `playerinfo` (0x2e4d88), `controller` (0x2e24c0), `stadium` (0x2e32f8) and
+  `rules` (0x2e2b08, 0x2e2c88), which write and read them.
+- **The match itself.** `[[0x4779b0]+12]` holds the kind of match at +88 (0 Play Now, 1 friendly, 2 first match of Rule the Street, 3 its other matches, 4 juggling; the names are
+  in the restart screen's script) and the goals at +104 (home) and +0x130 (away). `gamestats` (0x2dc678) reads them.
+- **From screen to screen.** `NavTo` (0x2ddd50, 0x2de1e8) looks the hash of `SCREEN_bCLICK_CONTEXT` up in the table xdbnavto. Eight rows have a condition (column 5) and a second row
+  to use instead (column 9). A row whose section is EXIT leaves the menus: GAMEON writes fixed rules (0x2de5ec: goals, target 5, no head start), FRIENDLY keeps the player's.
+  Then `Playgame` (0x2e02a0), sent by the loading screen, moves the game's state on. [Setting up a match](menu-commands.md#setting-up-a-match-from-a-menu) has the whole order.
+- **Numbers have a sign.** The byte and short that scripts push are signed: a byte of 255 is -1. In all menus no number from 128 to 250 is stored as a byte except a few that
+  only make sense as negative ones (such as -10); positive ones are shorts. Pick Sides compares with it for home, and the program compares with -1 (0x2e24c0).
+- **Left over.** Screens send `profile?...` and `ingame?sub=forfeit`, but the program has no such names. `mc?cmd=savegameexists` and the `eatrax` commands `chyronpos` and
+  `chyronstate` are known and do nothing.
+
 ## Checking custom squads and venues in game
 
 On a fresh card, Play Now reached a match with one fitted player and four players borrowed from the game.

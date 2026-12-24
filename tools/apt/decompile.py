@@ -17,6 +17,8 @@ BINARY = {0x0A: "+", 0x0B: "-", 0x0C: "*", 0x0D: "/", 0x0E: "==", 0x0F: "<", 0x1
           0x67: ">", 0x68: "gt", 0x54: "instanceof"}
 LEVEL = {"||": 1, "&&": 2, "|": 3, "^": 4, "&": 5, "==": 6, "===": 6, "!=": 6, "!==": 6, "eq": 6, "<": 7, ">": 7, "<=": 7, ">=": 7, "lt": 7, "gt": 7,
          "instanceof": 7, "<<": 8, ">>": 8, ">>>": 8, "+": 9, "-": 9, "*": 10, "/": 10, "%": 10}
+# pushed numbers with a sign, and their bits: every number from 128 to 250 of the disc's menus is stored as a short, so a byte of 255 is -1
+SIGNED = {0xB5: 8, 0xB6: 16}
 PUSHES = {0x59: "0", 0x5A: "1", 0x70: "this", 0x71: "_global", 0x73: "true", 0x74: "false", 0x75: "null", 0x76: "undefined"}
 NEGATED = {"==": "!=", "!=": "==", "===": "!==", "!==": "===", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 # what function2 puts in registers from 1 on, by the bit of its flags that asks for it
@@ -106,7 +108,8 @@ class _Script:
             elif op == 0x96: stack.extend(self.constant(v) for v in i.value)
             elif op == 0xA1: stack.append(quoted(i.value))
             elif op in (0xA2, 0xA3): stack.append(quoted(self.names[k]) if self.names[k] is not None else E(f"constant({i.value})"))
-            elif op in (0xB4, 0xB5, 0xB6, 0xB7): stack.append(E(f"{i.value:g}" if op == 0xB4 else str(i.value)))
+            elif op in SIGNED: stack.append(E(str(i.value - (i.value >> SIGNED[op] - 1 << SIGNED[op]))))
+            elif op in (0xB4, 0xB7): stack.append(E(f"{i.value:g}" if op == 0xB4 else str(i.value)))
             elif op == 0xB9: stack.append(E(self.registers[-1].get(i.value, f"r{i.value}")))
             elif op == 0xAE: stack.append(self.variable(quoted(self.names[k] or "?")))
             elif op == 0xAF: stack.append(self.member(pop(), quoted(self.names[k] or "?")))

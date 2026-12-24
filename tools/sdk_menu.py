@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""The game's own menus, read from the player's disc (docs/menus.md).
+"""The game's own menus, read from the player's disc (docs/menu-commands.md, docs/sdk.md "Menus").
 
   ./restreet sdk menu list [WORD]             every screen, part and background: size, title, how many commands it uses
   ./restreet sdk menu show SCREEN             one of them as readable text: layout, clips, texts, navigation, actions as script
   ./restreet sdk menu show SCREEN --json      the same as data, with every action disassembled
   ./restreet sdk menu find TEXT               where a text, command, clip, sound or picture is used
   ./restreet sdk menu commands [WORD]         the commands screens send to the game, and who sends them
+  ./restreet sdk menu reference               writes docs/menu-commands.md from our own notes (tools/apt/menu_notes.json); needs no disc
   ./restreet sdk menu map --out DIR           the whole map of the menus, as map.json and map.md (kept out of Git: it quotes the disc)
   ./restreet sdk menu verify                  reads and writes every movie of the disc and compares
 """
@@ -24,7 +25,8 @@ import decompile  # noqa: E402
 import sdk_errors  # noqa: E402
 from archive import Archive, name_hash  # noqa: E402
 
-NOTES = TOOLS / "apt" / "menu_notes.json"  # what each screen is for, in our own words
+NOTES = TOOLS / "apt" / "menu_notes.json"  # what each screen and command is for, in our own words
+REFERENCE = TOOLS.parent / "docs" / "menu-commands.md"  # the same for reading
 SOUND = re.compile(r"playsfx&name=(\w+)")
 SCREEN = re.compile(r"f_([A-Z]+)_i_(\w+)")
 # what a choice is called in the navigation table; the rest are the numbers and words screens give to Click()
@@ -116,21 +118,56 @@ def texts(movie):
     return out
 
 
+PICKS = {"mc": "cmd", "pause": "gameControl"}  # the argument that says what a command does, where it is not `sub`
+
+
 def commands(movie):
-    """The commands a movie sends, as `name?sub=what`, with the names of their other arguments."""
-    out = {}
-    for code in movie.streams():
-        for line in script(movie, code):
-            for m in re.finditer(r'command\((.*)\);', line):
-                parts = re.findall(r'"((?:[^"\\]|\\.)*)"', m[1].rsplit(",", 1)[0])
-                whole = "*".join(parts)
-                if not parts or whole.endswith(".swf") or not re.match(r"[A-Za-z]\w*(\?|$)", whole): continue
+    """The commands a movie sends, as `name?sub=what` (`mc?cmd=what`, `pause?gameControl=what`), with the names of their other arguments.
+    Where the screen only knows the `what` as it runs, the name stands alone (`pause?gameControl`)."""
+    out, scripts = {}, [script(movie, code) for code in movie.streams()]
+    for lines in scripts:
+        for k, line in enumerate(lines):
+            for m in re.finditer(r"command\((.*)\);", line):
+                sent = m[1].rsplit(",", 1)[0]
+                if re.fullmatch(r"\w+", sent): sent = _built(lines[:k], sent)
+                # the text with a * for each part the screen fills in
+                whole = "".join(part[1] or "*" for part in re.finditer(r'"((?:[^"\\]|\\.)*)"|[^"+]*[^"+ ][^"+]*', sent))
+                if whole.endswith(".swf") or not re.match(r"[A-Za-z]\w*(\?|$)", whole): continue
                 head, _, args = whole.partition("?")
                 keys = dict(a.split("=", 1) if "=" in a else (a, "") for a in args.split("&") if a)
-                sub = keys.pop("sub", None)
-                name = head + (f"?sub={sub.rstrip('*')}" if sub else "?" + "&".join(sorted(keys)) if head in ("mc", "pause") else "")
-                out.setdefault(name, set()).update(k.strip("*") for k in keys if k.strip("*"))
+                pick = PICKS.get(head, "sub")
+                whats = [keys.pop(pick)] if pick in keys else []
+                if "*" in whats:
+                    name = re.search(rf"[?&]{pick}=\" \+ (\w+)", sent)
+                    whats = name and _given(scripts, lines[:k], name[1]) or [""]
+                for what in whats or [None]:
+                    name = head if what is None else f"{head}?{pick}" + (f"={what}" if what else "")
+                    out.setdefault(name, set()).update(re.sub(r"\*", "N", a) for a in keys if a != "*")
     return out
+
+
+def _built(before, name):
+    """What a variable holds that was put together over several lines."""
+    sent = ""
+    for line in reversed(before):
+        m = re.fullmatch(rf"\s*(?:var )?{name} = (.*);", line)
+        if not m: continue
+        more = m[1].removeprefix(f"{name} + ")
+        sent = more + (" + " + sent if sent else "")
+        if more == m[1]: break
+    return sent
+
+
+def _given(scripts, before, name):
+    """The texts that the callers of the function around a line give for one of its parameters."""
+    for line in reversed(before):
+        m = re.match(r"\s*function (\w+)\((.*)\) \{", line)
+        if not m: continue
+        if name not in m[2].split(", "): return []
+        at = m[2].split(", ").index(name)
+        calls = [c.split(", ") for lines in scripts for l in lines for c in re.findall(rf"(?<!function )\b{m[1]}\((.*)\);", l)]
+        return sorted({c[at].strip('"') for c in calls if len(c) > at and c[at].startswith('"')})
+    return []
 
 
 def summary(menus, name):
@@ -235,18 +272,98 @@ def map_(menus, out):
     return data
 
 
+INTRO = """# Menu commands
+
+Made by `./restreet sdk menu reference` from `tools/apt/menu_notes.json`: change the notes, not this page.
+
+The game's menus are small Flash-like movies (EA calls them APT). A screen draws itself and reads the pad; everything else, from the chosen team to the
+memory card, belongs to the game's program. The two talk through commands:
+
+```
+command("teaminfo?sub=getteam&side=0", this);
+```
+
+- The text before `?` names the command. `sub` says what to do; `mc` uses `cmd` for that, and `pause` uses `gameControl`. The rest are arguments, as `name=value`.
+- The answer is a text such as `teamid=12&logoid=12`. Each part becomes a variable of the clip given as second argument, here `this`, so the next line
+  of the script can read `teamid`. All values arrive as text: use `Number()` before you calculate.
+- A command or `sub` the program does not know does nothing, and says nothing on screen. Mind the spelling, capitals included.
+- `N` in a name stands for a number that counts from 0: `teamid0`, `teamid1` and so on, usually with a `count`.
+- A text that starts with `~` is a key of the game's language files, such as `~kMENU_YES`.
+
+`./restreet sdk menu commands WORD` names the screens that send a command, and `./restreet sdk menu show SCREEN` shows how they use it.
+
+**How sure is this?** Most of it was read from the program's code that answers the command. "Known from the screens only" marks what comes from the menus that
+send it and from its name. Nothing here was watched in the running game yet, except where it says "seen in the game".
+
+## Setting up a match from a menu
+
+The game keeps one set of choices: sides, teams, players, pitch, rules, difficulty. The commands fill it in, and leaving the menus through `NavTo` starts the match.
+This is the order the game's own screens use for a friendly:
+
+1. Pick sides (`f_GAME_i_0100`): `controller?sub=setcontrol&controllerid=1&selectedside=-1` for each pad, 1 to 4. -1 is home, 0 nobody, 1 away. A side without
+   a pad is played by the computer. `controller?sub=setfilter&controllerid=1&value=1` ignores a pad that does not play; here pads count from 0.
+2. Teams (`f_GAME_i_0400`): `teaminfo?sub=setteam&side=0&teamid=12`, then the same with `side=1`. Each also fills in the team's default four players.
+   `teaminfo?sub=getteamids&side=0` lists what can be chosen. Then `stadium?sub=randomvenue`, so that there is a pitch in any case.
+3. Players (`f_GAME_i_0200`): `playerinfo?sub=fulllineup&side=0` lists them, `playerinfo?sub=setlineup&side=0&count=4&player0=...&player1=...&player2=...&player3=...`
+   chooses them, the goalkeeper as `player0`. Always after `setteam`, which would undo it.
+4. Pitch (`f_GAME_i_0300`): `stadium?sub=venuelist` lists the pitches, `stadium?sub=setvenuebyid&venueid=3` chooses one.
+5. Rules (`f_GAME_i_0500`): `rules?sub=setrules&difficulty=1&headstarthome=0&headstartaway=0&endgame=1&matchtimesecs=360&goalstowin=5&gameball=1`, all seven at once.
+6. Start: `_parent.Click("next")`. CommonComponents turns it into `NavTo?sub=navTo&currentId=f_GAME_0500_bnext_FRIENDLY`. That row of the navigation table leads
+   to the section EXIT with the context FRIENDLY: the program marks the match as a friendly, takes the rules above, and answers with a loading screen.
+   The loading screen sends `Playgame`, and the match loads.
+
+Play Now is shorter: sides, then teams, then `f_GAME_0400_bdefault_GAMEON`. The program then puts its own rules in place (first to five goals, no head start, a fixed
+ball), so `setrules` has no effect there; the difficulty stays. A screen of your own can send steps 1 to 5 by itself in this order, but it needs a way out:
+a row of the navigation table whose section is EXIT and whose context is GAMEON or FRIENDLY. No command starts a match without one.
+
+The contexts MINIGAME, RTSINTRO and RTSGAME start the juggling game (after `MiniGame?sub=setupGame`) and the matches of Rule the Street (after
+`rts?sub=setupIntroGame`, or `rts?sub=selectEvent` and `rts?sub=runSelectedEvent`).
+
+## Reading the result
+
+After the match the screens of the match archive ask for it:
+
+- `gamestats?sub=finalscore` gives both names and the score (`score_0` home, `score_1` away). No screen of the disc uses it, but the program answers it.
+- `gamestats?sub=scoredesc` says how it was won and by which side (`winTeam`), `gamestats?sub=matchtime` how long it took.
+- `gamestats` gives the table of statistics, `gamestats?sub=venueinfo` the teams and the place.
+- `gamestats?sub=getSkillBills` and, in Rule the Street, `rts?sub=getRewards` give what was earned.
+- `rules?sub=getgametype` tells which kind of match it was, `ingame?sub=rematch` and `ingame?sub=rematchswitch` play it again.
+"""
+
+
+def reference(known):
+    """docs/menu-commands.md: every command and screen of our notes, for reading."""
+    out, group = [INTRO], None
+    named = lambda what, listed: [f"- {what}:"] + [f"  - `{k}`: {v}" for k, v in listed.items()] if listed else []
+    for key, c in sorted(known["commands"].items(), key=lambda kc: (kc[0].partition("?")[0].lower(), kc[0])):
+        head = key.partition("?")[0]
+        if head != group: out.append(f"## {head}\n"); group = head
+        rows = named("Arguments", c["arguments"]) + named("Answer", c["results"])
+        seen = [t for t, yes in (("Known from the screens only.", c["source"] == "script"), ("Seen in the game.", c["confirmed"])) if yes]
+        out.append("\n".join([f"### `{key}`\n", " ".join([c["does"], *seen]), *([""] + rows if rows else [])]) + "\n")
+    out.append("## Commands no screen sends\n\nThe program answers these as well, so a screen of your own can use them. In brackets: arguments; answer.\n")
+    out.append("\n".join(f"- `{k}`: {v}" for k, v in known["unsent"].items()) + "\n")
+    out.append("## Screens\n\nWhat every screen, part and background is for. In the navigation table `f_GAME_i_0100` is called `f_GAME_0100`.\n\n| Name | What it is for |\n| --- | --- |")
+    return "\n".join(out) + "\n" + "".join(f"| `{k}` | {v} |\n" for k, v in known["screens"].items())
+
+
 def add_arguments(sub):
-    p = sub.add_parser("menu", help="the game's own menus: list, show, find, commands, map, verify")
+    p = sub.add_parser("menu", help="the game's own menus: list, show, find, commands, reference, map, verify")
     s = p.add_subparsers(dest="action", required=True)
     q = s.add_parser("list"); q.add_argument("word", nargs="?"); q.add_argument("--json", action="store_true")
     q = s.add_parser("show"); q.add_argument("screen"); q.add_argument("--json", action="store_true")
     q = s.add_parser("find"); q.add_argument("text"); q.add_argument("--in", dest="kind", choices=("text", "clip", "command", "part", "label")); q.add_argument("--json", action="store_true")
     q = s.add_parser("commands"); q.add_argument("word", nargs="?"); q.add_argument("--json", action="store_true")
+    q = s.add_parser("reference"); q.add_argument("--out", type=Path, default=REFERENCE)
     q = s.add_parser("map"); q.add_argument("--out", type=Path, required=True)
     s.add_parser("verify")
 
 
 def main(a) -> int:
+    if a.action == "reference":
+        a.out.write_text(reference(notes()), encoding="utf-8")
+        print(json.dumps({"commands": len(notes()["commands"]), "screens": len(notes()["screens"]), "out": str(a.out)}))
+        return 0
     menus = Menus()
     if a.action == "list":
         rows = []

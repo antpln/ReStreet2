@@ -3,6 +3,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -89,10 +90,40 @@ class Menus(unittest.TestCase):
         self.assertEqual(archive.Archive(layer).save(), {})
         self.assertFalse(layer.changed or layer.attached)
 
+    def test_small_numbers_have_a_sign(self):
+        m = movie("Title")
+        code = [x for op, v in (("push_byte", 255), ("push_byte", 7), ("push_short", 65356), ("push_short", 200)) for x in (I("push_string", "x"), I(op, v), I("set_variable"))]
+        self.assertEqual(sdk_menu.script(m, [*code, I("end")]), ["x = -1;", "x = 7;", "x = -180;", "x = 200;"])
+
     def test_commands_and_texts(self):
         m = movie("Title")
         self.assertEqual(sdk_menu.commands(m)["stadium?sub=setvenuebyid"], {"venueid"})
         self.assertIn("Title", sdk_menu.texts(m))
+
+    def sent(self, *lines):
+        """What `commands` finds in a movie whose script reads like this."""
+        with unittest.mock.patch.object(sdk_menu, "script", lambda movie, code: list(lines)):
+            return sdk_menu.commands(type("Movie", (), {"streams": lambda self: [None]})())
+
+    def test_commands_are_named_by_what_they_do(self):
+        self.assertEqual(self.sent('command("mc?cmd=load&data=gamedata", this);', 'command("mc?cmd=select&option=" + r2, this);',
+                                   'command("pause?gameControl=" + buttonId, this);', 'command("Playgame", this);', 'command(r1 + ".swf", clip);'),
+                         {"mc?cmd=load": {"data"}, "mc?cmd=select": {"option"}, "pause?gameControl": set(), "Playgame": set()})
+
+    def test_a_command_given_to_a_function_or_put_together_first(self):
+        self.assertEqual(self.sent('Load("init", 1);', 'Load("height", 2);', "function Load(what, row) {", '  command("Avatar?sub=" + what + "&cat=" + row, this);', "}"),
+                         {"Avatar?sub=init": {"cat"}, "Avatar?sub=height": {"cat"}})
+        self.assertEqual(self.sent('  r4 = "Game?sub=setup&users=" + n;', "  while (i < n) {", '    r4 = r4 + "&name" + i + "=" + names[i];', "  }", "  command(r4, this);"),
+                         {"Game?sub=setup": {"users", "nameN"}})
+
+    def test_the_reference_is_what_the_notes_say(self):
+        known = sdk_menu.notes()
+        self.assertEqual(sdk_menu.REFERENCE.read_text(encoding="utf-8"), sdk_menu.reference(known), "run ./restreet sdk menu reference")
+        for key, c in known["commands"].items():
+            self.assertRegex(key, r"^\w+(\?(sub|cmd|gameControl)(=\w+)?)?$")
+            self.assertEqual(set(c), {"does", "arguments", "results", "source", "confirmed"}, key)
+            self.assertIn(c["source"], ("script", "program"), key)
+        self.assertFalse(set(known["unsent"]) & set(known["commands"]))
 
 
 if __name__ == "__main__":
