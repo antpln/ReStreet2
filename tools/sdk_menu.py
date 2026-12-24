@@ -339,7 +339,7 @@ def reference(known):
         head = key.partition("?")[0]
         if head != group: out.append(f"## {head}\n"); group = head
         rows = named("Arguments", c["arguments"]) + named("Answer", c["results"])
-        seen = [t for t, yes in (("Known from the screens only.", c["source"] == "script"), ("Seen in the game.", c["confirmed"])) if yes]
+        seen = [t for t, yes in (("Known from the screens only.", c["source"] == "script"), ("Confirmed in the running game.", c["confirmed"])) if yes]
         out.append("\n".join([f"### `{key}`\n", " ".join([c["does"], *seen]), *([""] + rows if rows else [])]) + "\n")
     out.append("## Commands no screen sends\n\nThe program answers these as well, so a screen of your own can use them. In brackets: arguments; answer.\n")
     out.append("\n".join(f"- `{k}`: {v}" for k, v in known["unsent"].items()) + "\n")
@@ -355,11 +355,36 @@ def add_arguments(sub):
     q = s.add_parser("find"); q.add_argument("text"); q.add_argument("--in", dest="kind", choices=("text", "clip", "command", "part", "label")); q.add_argument("--json", action="store_true")
     q = s.add_parser("commands"); q.add_argument("word", nargs="?"); q.add_argument("--json", action="store_true")
     q = s.add_parser("reference"); q.add_argument("--out", type=Path, default=REFERENCE)
+    q = s.add_parser("sweep"); q.add_argument("mods", nargs="*"); q.add_argument("--out", type=Path, required=True)
+    q.add_argument("--only", metavar="REGEX"); q.add_argument("--renderer", choices=("classic", "gpu"), default="gpu")
     q = s.add_parser("map"); q.add_argument("--out", type=Path, required=True)
     s.add_parser("verify")
+    for name in ("test", "preview"):
+        q = s.add_parser(name, help="play a menu test" if name == "test" else "open one screen and take its picture")
+        q.add_argument("what", help="a file of steps" if name == "test" else "a screen"); q.add_argument("mods", nargs="*"); q.add_argument("--out", type=Path, required=True)
+        q.add_argument("--renderer", choices=("classic", "gpu"), default="gpu"); q.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
+        q.add_argument("--card", type=Path, help="a memory card file to use and keep, for tests of saving; without it a new one each time")
+        if name == "preview": q.add_argument("--background", default="f_bg_default"); q.add_argument("--context", default="MAIN"); q.add_argument("--press", action="append", default=[], help="buttons to press before the last picture")
 
 
 def main(a) -> int:
+    if a.action == "sweep":
+        import menu_sweep, sdk
+        r = menu_sweep.sweep(a.out, [sdk.mod_folder(m) for m in a.mods], a.only, renderer=a.renderer)
+        print(f"{r['opened']} of {r['of']} screens open; pictures and sweep.json in {a.out}")
+        return 0 if r["ok"] else 1
+    if a.action in ("test", "preview"):
+        import menu_test, sdk
+        folders = [sdk.mod_folder(m) for m in a.mods]
+        if a.action == "test": steps = menu_test.read_steps(a.what)
+        else:
+            m = re.fullmatch(r"f_([A-Za-z0-9]+)_(?:i_)?(\w+)", a.what)
+            if not m: raise ValueError(f"{a.what} is not a screen's name (f_MAIN_i_0300). Parts and backgrounds show only inside a screen.")
+            steps = [*menu_test.TO_MAIN, f"go {m[1]} {m[2]} {a.background} {a.context}", "wait 150", "shot screen",
+                     *(x for b in a.press for x in (f"press {b}", "wait 60", f"shot after-{b}"))]
+        r = menu_test.run(steps, a.out, folders, renderer=a.renderer, env=a.env, card=a.card)
+        print(json.dumps(r))
+        return 0 if r["ok"] else 1
     if a.action == "reference":
         a.out.write_text(reference(notes()), encoding="utf-8")
         print(json.dumps({"commands": len(notes()["commands"]), "screens": len(notes()["screens"]), "out": str(a.out)}))

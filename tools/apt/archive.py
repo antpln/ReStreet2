@@ -33,6 +33,12 @@ def name_hash(name: str) -> int:
     return value
 
 
+def unpacked(stored: bytes) -> bytes: return refpack.decode(stored) if stored[:2] == b"\x10\xfb" else stored
+
+
+def package_name(stored: bytes) -> str: return next(n[:-4] for n, _, _ in big_index(unpacked(stored)) if n.endswith(".apt"))
+
+
 @dataclass
 class Screen:
     name: str
@@ -42,7 +48,7 @@ class Screen:
 
     @classmethod
     def unpack(cls, name: str, stored: bytes) -> "Screen":
-        data = refpack.decode(stored) if stored[:2] == b"\x10\xfb" else stored
+        data = unpacked(stored)
         parts = {n: data[at:at + size] for n, at, size in big_index(data)}
         return cls(name, aptfile.read(parts[f"{name}.apt"], parts[f"{name}.const"]), parts.get(f"{name}.o"), parts.get(f"{name}.ssh"))
 
@@ -61,15 +67,18 @@ class Archive:
         bh = layer.read(self.index)
         self.names = [n[:-4] for n, _, _ in big_index(self.data)]
         count, = struct.unpack_from(">I", bh, 8)
-        if bh[:4] != b"VivF" or count != len(self.names): raise ValueError(f"{self.index} does not describe {self.big}")
+        if bh[:4] != b"VivF" or count < len(self.names) or len(bh) < 16 + 16 * count: raise ValueError(f"{self.index} does not describe {self.big}")
         self.head, self.rows = bh[:16], [struct.unpack_from(">4I", bh, 16 + 16 * k) for k in range(count)]
+        for k in range(len(self.names), count): self.names.append(package_name(self.stored_row(k)))  # new screens of the layer this one is made from
         self.changed: dict[str, Screen] = {}
 
     def __contains__(self, name): return name in self.names or name in self.changed
 
-    def stored(self, name: str) -> bytes:
-        at, size, _, _ = self.rows[self.names.index(name)]
-        return self.data[at:at + size]
+    def stored(self, name: str) -> bytes: return self.stored_row(self.names.index(name))
+
+    def stored_row(self, k: int) -> bytes:
+        at, size, _, _ = self.rows[k]
+        return self.data[at:at + size] if at + size <= len(self.data) else self.layer.attached_bytes(self.big, at, size)
 
     def read(self, name: str) -> Screen:
         if name in self.changed: return self.changed[name]

@@ -137,6 +137,36 @@ void mod_off_then_on() {
     check(!kept, "without carry (a new save history) the block of a mod that is off goes");
 }
 
+// Values of a mod's menus: they go with the save, survive an update and being off, and are refused with a damaged block.
+void menu_values() {
+    const Keys on = keys("mod club 1.0\nmod cup 1\nvalue club club:wins\nvalue club club:the name\n");
+    const std::vector<Row> table{row(1, 10)};
+    const std::vector<Chunk> first = build(table, 1, on, {}, true, {{"club:wins", "3"}, {"club:the name", "Zo\xc3\xab = 1"}, {"cup:x", "9"}});
+    check(saved_values(first, on) == Values{{"club:wins", "3"}, {"club:the name", "Zo\xc3\xab = 1"}}, "values: only the declared ones are saved, whole");
+    std::vector<Chunk> read;
+    std::string why;
+    check(parse(serialize(first), read, why) && saved_values(read, on) == saved_values(first, on), "values: read back from the file");
+    std::vector<Row> out;
+    check(rebuild(first, on, table.data(), 1, {}, out) == Paired::yes, "values: the save still pairs");
+
+    const Keys off = keys("mod cup 1\n"), update = keys("mod club 2.0\nvalue club club:wins\nvalue club club:new\n");
+    const std::vector<Chunk> without = build(table, 1, off, first, true);
+    check(saved_values(without, on) == saved_values(first, on), "values: kept while the mod is off");
+    const std::vector<Chunk> later = build(table, 1, update, without, true, {{"club:new", "1"}});
+    check(saved_values(later, on) == Values{{"club:wins", "3"}} && saved_values(later, update) == Values{{"club:new", "1"}, {"club:wins", "3"}},
+          "values: an update keeps what it still has, unset ones included");
+    check(saved_values(build(table, 1, on, first, false), on).empty(), "values: a new save history starts without them");
+
+    // cut inside the block at every length: nothing read past the end, and never half of the values
+    for (std::size_t c = 0; c < first.size(); ++c)
+        for (std::size_t n = 0; first[c].tag == "MOD " && n < first[c].payload.size(); ++n) {
+            std::vector<Chunk> cut = first;
+            cut[c].payload.resize(n);
+            const Values v = saved_values(cut, on);
+            check(v.empty() || v == saved_values(first, on), "values: a cut block gives all or nothing");
+        }
+}
+
 // An update of a mod adds a player (a new id) and drops one: the others keep their records, the new one starts as built, and the
 // dropped one leaves the mod's block at the next save.
 void mod_update_adds_players() {
@@ -401,6 +431,7 @@ int main(int argc, char **argv) {
     crc();
     keys_win_inside_the_save();
     mod_off_then_on();
+    menu_values();
     mod_update_adds_players();
     created_player_deleted();
     unknown_chunks_kept();

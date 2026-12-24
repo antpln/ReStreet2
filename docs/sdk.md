@@ -31,7 +31,7 @@ building and lighting stadiums, checking a pack from a script or agent, and veri
 | change a number in a game table (rules, stats, prices) | `tables` | `new rules` |
 | change a value the running game uses | `memory` | `new memory` |
 | replace a whole file of the disc | `files/` | by hand |
-| change menus (buttons, rows, screens) | `tools/apt/edits/` | below |
+| change menus, add rows and screens, start matches from them | [`content.json` menus](menus.md) | `new menu-style`, `menu-entry`, `menu-list`, `menu-match` |
 | change what the game's code does | `game/code-edits.json` | below |
 | new engine features, graphics, input, pages | `engine/` | below |
 
@@ -130,6 +130,8 @@ program (0x100000 to 0x47b000) are refused. To find an address: use save states 
 compare them, or read the program with a MIPS disassembler.
 
 ## Menus
+
+Mods use [the menus section of content.json](menus.md). The rest of this part is about ReStreet's own built-in edits.
 
 The game's menus are EA's Flash-like APT movies inside `DATA/APTANIMS/FE.VIV`. `tools/apt/make_fe_override_layer.py` gives a screen to an edit script
 and puts it back. Edits are small Python files in `tools/apt/edits/` with one function `edit(movie, screen)`; `menu_prompts.py` (a new button prompt) and
