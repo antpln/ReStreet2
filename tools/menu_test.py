@@ -57,12 +57,16 @@ def add_probe(archive: Archive) -> None:
     archive.put(s)
 
 
-def layer(base: Path, out: Path, folders, probe=True) -> list[Path]:
-    """The layer a test plays: the play layer with the mods and the probe. Returns the patches files to give the game."""
-    import restreet_mods, restreet_play
+def layer(base: Path, out: Path, folders, probe=True) -> tuple[list[Path], Path | None]:
+    """The layer a test plays: the play layer with the mods and the probe. Returns the patches files to give the game, and who owns what in the save."""
+    import data_layout, restreet_mods
+    keys = None
     patches = [base / "fe-table.patches"]
     if folders:
-        report = restreet_mods.build(base, paths.HOME / "mods", out.with_name("mods"), selected=folders)
+        merged = []
+        report = restreet_mods.build(base, paths.HOME / "mods", out.with_name("mods"), selected=folders, packs_out=merged)
+        keys = out.with_name("save-keys.txt")
+        data_layout.save_keys(keys, report.get("ids", {}), {p["key"]: p["version"] for p in merged}, report.get("saved", {}))
         for w in report.get("warnings", []): print(f"warning  {w}", file=sys.stderr)
         base = out.with_name("mods")
         if (base / "layer.patches").is_file(): patches.append(base / "layer.patches")
@@ -74,28 +78,34 @@ def layer(base: Path, out: Path, folders, probe=True) -> list[Path]:
     view.write(out)
     extra = out / "test.patches"
     extra.write_text("\n".join(view.patches() + view.boot_patches()) + "\n")
-    return [*patches, extra]
+    return [*patches, extra], keys
 
 
-def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scale="1", timeout=900) -> dict:
-    """Plays the steps and returns {"ok", "why", "values", "shots", "screens", "log"}."""
+def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scale="1", timeout=900, card=None) -> dict:
+    """Plays the steps and returns {"ok", "why", "values", "shots", "screens", "log"}. card: a memory card file to use and keep, made when it is
+    not there; without one the test has a new card that goes with it."""
     import restreet_play, sdk
     from PIL import Image
     base, out = sdk.play_layer(), Path(out).resolve()
     if not paths.EXE.is_file(): raise ValueError("Run ./restreet setup GAME.iso first.")
+    if card is not None:
+        card = Path(card).resolve()
+        if card.is_relative_to(paths.HOME.resolve()): raise ValueError(f"{card} is in ReStreet's own folder, where your saves are: a test plays on the card. Copy it elsewhere")
+        card.parent.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=paths.HOME) as tmp:
         tmp = Path(tmp)
-        patches = layer(base, tmp / "layer", folders)
+        patches, keys = layer(base, tmp / "layer", folders)
         for d in ("game", "frames"): (tmp / d).mkdir()
         (tmp / "steps").write_text("\n".join(steps) + "\n", encoding="utf-8")
-        cmd = [str(paths.EXE), str(next(paths.DISC.rglob("SLES_537.97"))), "--disc", str(tmp / "layer"), "--memcard", str(tmp / "card.ps2"),
+        cmd = [str(paths.EXE), str(next(paths.DISC.rglob("SLES_537.97"))), "--disc", str(tmp / "layer"), "--memcard", str(card or tmp / "card.ps2"),
                "--game-dir", str(tmp / "game"), "--no-record", "--frames", str(frames), "--frames-dir", str(tmp / "frames"), "--frame-every", "1000000"]
         for p in patches: cmd += ["--patches", str(p)]
         for d in ("ee-live", "vu-live"): (paths.HOME / "live" / d).mkdir(parents=True, exist_ok=True)
         e = {k: v for k, v in os.environ.items() if not k.startswith(("PS2_", "FS2_"))}
         e.update(restreet_play.RUNTIME_ENV, PS2_SCALE=scale, PS2_SCENE="0", PS2_SKIP_INTRO="1", PS2_MENU_LOG="1", PS2_MENU_SCRIPT=str(tmp / "steps"),
                  PS2_EE_LIVE=str(paths.HOME / "live/ee-live"), PS2_VU_LIVE=str(paths.HOME / "live/vu-live"))
+        if keys: e["PS2_SAVE_KEYS"] = str(keys)
         if renderer == "gpu": e.update(restreet_play.GPU_RENDERER_ENV)
         e.update(kv.split("=", 1) for kv in env)
         with (out / "game.log").open("w") as log:
