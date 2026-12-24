@@ -9,6 +9,15 @@
 
 using namespace ps2;
 
+// Under the sanitizers every 67th pattern (an odd step, so all the low bits change; each exponent still gets over 100,000 patterns): the values are
+// compared in full by the normal build, and every pattern runs the same few lines, which is what the sanitizers look at.
+// Only x86 has the vector form: elsewhere vclip_value calls clip_value, and this test compares it with itself.
+#ifdef PS2_SANITIZED
+static constexpr std::uint64_t kStep = 67;
+#else
+static constexpr std::uint64_t kStep = 1;
+#endif
+
 static bool check(const Reg128 &s, std::uint32_t w, std::uint32_t before) {
     Vu0Regs r{};
     r.clip = before;
@@ -26,15 +35,15 @@ int main(int argc, char **argv) {
     static const std::uint32_t limits[] = {0x00000000, 0x007FFFFF, 0x3F800000, 0xBF800001, 0x7F7FFFFF, 0xFFFFFFFF};
     for (std::uint32_t w : limits) {
         if (quick) break;
-        std::uint32_t x = 0;
-        do {
+        for (std::uint64_t pattern = 0; pattern <= 0xFFFFFFFFu; pattern += kStep) {
+            const std::uint32_t x = static_cast<std::uint32_t>(pattern);
             Reg128 s{};
             s.w[0] = x;
             s.w[1] = x ^ 0x80000000u;
             s.w[2] = x + 1u;
             s.w[3] = ~x;
             if (!check(s, w, x & 0xFFFFFFu)) return 1;
-        } while (++x != 0);
+        }
     }
     std::mt19937 rng(7);
     for (int i = 0; i < 50000000; ++i) {
