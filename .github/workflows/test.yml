@@ -98,7 +98,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v5
@@ -108,16 +108,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build libsdl2-dev unzip curl
       - run: sh engine/scripts/fetch_wgpu.sh
       - run: cmake -S engine -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="-ffp-contract=off"
-      - run: cmake --build b --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2dispatchmoduletest ps2lobbylinktest ps2stateidtest ps2saveexttest ps2graphicstest ps2discinputtest ps2padtest -j 4
-      - run: b/ps2netplaytest
-      - run: b/ps2codeentrytest
-      - run: b/ps2dispatchmoduletest
-      - run: b/ps2lobbylinktest
-      - run: b/ps2stateidtest
-      - run: b/ps2saveexttest tests/data/save-extension-sample.json
-      - run: b/ps2graphicstest
-      - run: b/ps2discinputtest
-      - run: b/ps2padtest
+      - run: cmake --build b --target eerecomp ps2runtime ps2tests -j 4
+      - run: ctest --test-dir b --output-on-failure -j 4  # every engine test that needs no game, disc or graphics chip
       - run: for f in main window quickmenu keymap stretch crash; do clang++ -std=gnu++20 -fsyntax-only -DPS2_GPU -DPS2_WINDOW -Iengine/runtime/include -Iengine/runtime/src -Iengine/host -Iengine/recomp -Iengine/third_party/wgpu-native/include -I/usr/include/SDL2 engine/host/$f.cpp; done
   engine-macos:
     needs: changes
