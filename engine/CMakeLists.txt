@@ -207,6 +207,13 @@ if(NOT EMSCRIPTEN)
     if(WIN32)
         target_link_libraries(ps2stateidtest PRIVATE synchronization)
     endif()
+    # a failed state swap leaves pending work on the running machine intact, no game needed: ninja ps2stateundotest
+    add_executable(ps2stateundotest EXCLUDE_FROM_ALL tests/state_undo.cpp)
+    target_include_directories(ps2stateundotest PRIVATE runtime/src)
+    target_link_libraries(ps2stateundotest PRIVATE ps2runtime)
+    if(WIN32)
+        target_link_libraries(ps2stateundotest PRIVATE synchronization)
+    endif()
     # which graphics chips get the draw program without wgpu's run-time checks by default (no game, no graphics): ninja ps2trustedtest
     add_executable(ps2trustedtest EXCLUDE_FROM_ALL tests/trusted_shader.cpp)
     target_include_directories(ps2trustedtest PRIVATE runtime/src)

@@ -22,7 +22,7 @@
 #include "ps2/os.hpp"
 #include "ps2/pace.hpp"
 #include "ps2/save_extension.hpp"
-#include "ps2/state.hpp"
+#include "state_load.hpp"
 #include "ps2/state_request.hpp"
 #include "ps2/system.hpp"
 #include "ps2/video.hpp"
@@ -771,12 +771,12 @@ void machine_state(state::Stream &s) {
     s.field(magic, sizeof magic);
     // Up to 11 a state made without a multitap was written as 10, which engines that knew no 11 could read; every state is 12 now, since
     // 12 holds what it was made with (an older engine refuses it as from another version). The pads of players 3 and 4 are always in it.
-    std::uint32_t version = !s.loading() && g_write_version ? g_write_version : kStateVersion;
+    std::uint32_t version = s.saving() && !state::undo(s) && g_write_version ? g_write_version : kStateVersion;
     s.field(&version, sizeof version);
     if (std::memcmp(magic, kStateMagic, sizeof magic) != 0) throw std::runtime_error("not a state file");
     // A state has no room for PATH1 SIGNAL, FINISH and LABEL writes not yet handed on (gif.hpp): a save hands them on first, before anything
     // is written, and a load forgets those of the run it leaves (after the vector thread below has finished its old work).
-    if (s.saving()) gif::save_path1();
+    if (s.saving() && !state::undo(s)) gif::save_path1();
     // Our version 4 differs from upstream's 4 (Cpu and thread layouts); 5 adds upstream's waiting HLE RPC replies; 6 adds the disc stream
     // of the IOP (sceCdSt*, where it is and whether it runs), so a state saved while a film or a music stream plays goes on streaming;
     // 7 adds the SIF RPC endpoints kept per server (guest servers, their order) and the IOP-to-EE request packet ring (SIF RPC rework, PR #27);
@@ -799,19 +799,22 @@ void machine_state(state::Stream &s) {
     const bool forced_rate = g_options.rate_forced, forced_pal = g_options.pal;
     s.pod(g_options.pal);
     if (forced_rate) g_options.pal = forced_pal;  // --pal / --ntsc win over the state (a 50 Hz disc can be run at 60 Hz to see what a 60 Hz one asks)
-    s.vec(g_events, [&s](Event &e) {
+    // Keep the live callbacks. The file names events by id, which cannot reproduce an arbitrary scheduled action.
+    std::vector<Event> events;
+    s.vec(s.saving() ? g_events : events, [&s](Event &e) {
         s.pod(e.id);
         s.pod(e.at);
-        if (s.loading()) e.action = event_action(e.id, e.at);
+        if (s.loading() && !state::undo(s)) e.action = event_action(e.id, e.at);
     });
+    state::after_load(s, [events = std::move(events)]() mutable { g_events = std::move(events); });
     kernel::state(s);
     hw::state(s);
     dmac::state(s);
     sync_vu_thread();
-    if (s.loading()) {
+    state::after_load(s, [] {
         gif::forget_path1();
         g_path1_fences[0] = g_path1_fences[1] = g_path1_fences[2] = 0;
-    }
+    });
     vif::state(s);
     vu::state(s);
     ipu::state(s);
@@ -838,9 +841,9 @@ void seal_state(std::vector<std::uint8_t> &out) {
 
 // Two variable-length vectors are indexed as fixed-size RAM during load. Check them before the
 // corresponding device can use the bytes. Keep the device layout assumptions here, out of the generic stream.
-class MachineReader : public state::Reader {
+class MachineReader : public state::Load {
 public:
-    using Reader::Reader;
+    using Load::Load;
     void check_section(const char *name) override {
         gs_ = !std::strcmp(name, "gs");
         if (!std::strcmp(name, "spu2")) {
@@ -878,7 +881,7 @@ enum class StateLoad { loaded, refused, kept, lost };
 // undo: the machine runs, so it is copied first and put back when the load fails half way all the same. A run that starts from a state has
 // nothing worth going back to, and ends when the load fails.
 StateLoad load_running(const std::uint8_t *data, std::size_t size, std::string &why, bool undo = true) {
-    state::Writer before;
+    state::Backup before;
     why.clear();
     try {
         if (!data || size < 12 || std::memcmp(data, kStateMagic, 8)) throw std::runtime_error("not a state file");
@@ -893,12 +896,9 @@ StateLoad load_running(const std::uint8_t *data, std::size_t size, std::string &
             if (hash_bytes(data, size - 16) != sum) throw std::runtime_error("damaged state file: its checksum does not match");
             size -= kSealBytes;
         }
-        // Earlier GS layouts reset the FINISH count even on a non-loading pass. Use rollback alone for those.
-        if (version >= 9) {
-            MachineReader check(data, size, true);
-            machine_state(check);
-            if (check.remaining()) throw std::runtime_error("damaged state file: unexpected data after the end");
-        }
+        MachineReader check(data, size, true);
+        machine_state(check);
+        if (check.remaining()) throw std::runtime_error("damaged state file: unexpected data after the end");
     } catch (const StateRefused &e) {
         why = e.what();
         return StateLoad::refused;
@@ -912,13 +912,17 @@ StateLoad load_running(const std::uint8_t *data, std::size_t size, std::string &
     if (undo) try {
         before.out.reserve(48u << 20);
         machine_state(before);
-    } catch (const std::exception &) {  // inside an interrupt handler of the game: there is nothing to go back to, the load still works
-        before.out.clear();
+    } catch (const std::exception &e) {
+        // An interrupt handler or an unsaveable IOP callback can make a checkpoint impossible.
+        // Do not start replacing the running machine without one.
+        why = e.what();
+        return StateLoad::kept;
     }
     try {
         MachineReader r(data, size);
         machine_state(r);
         if (r.remaining()) throw std::runtime_error("damaged state file: unexpected data after the end");
+        r.commit();
         g_resumed = true;
         return StateLoad::loaded;
     } catch (const std::exception &e) {
@@ -926,7 +930,7 @@ StateLoad load_running(const std::uint8_t *data, std::size_t size, std::string &
     }
     if (before.out.empty()) return StateLoad::lost;
     try {
-        state::Reader back(before.out.data(), before.out.size());
+        state::Restore back(before.out.data(), before.out.size());
         machine_state(back);
         return StateLoad::kept;
     } catch (const std::exception &e) {

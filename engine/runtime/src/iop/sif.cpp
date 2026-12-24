@@ -9,7 +9,7 @@
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
 
-#include "ps2/state.hpp"
+#include "../state_load.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1873,7 +1873,6 @@ void state(ps2::state::Stream &s) {
     s.pod(g_mainaddr);
     s.pod(g_msflag);
     s.pod(g_smflag);
-    if (s.loading()) g_boot_end = 0;
     s.pod(g_ee_recv);
     s.pod(g_data_addr);
     s.pod(g_processed);
@@ -1891,9 +1890,10 @@ void state(ps2::state::Stream &s) {
         }
     };
     std::map<std::uint32_t, Server> servers;
-    if (s.saving()) servers = g_servers;
-    s.map(servers, state_server);
-    if (s.loading()) {
+    // Keep the live callbacks until commit. A candidate can omit a server the running machine needs.
+    // Undo never has to rebind the active server map.
+    s.map(s.saving() ? g_servers : servers, state_server);
+    if (s.loading() && !ps2::state::undo(s)) {
         for (auto &[id, server] : servers) {
             if (s.version() < 7) server.sid = id;
             if (!server.hle) continue;
@@ -1901,7 +1901,6 @@ void state(ps2::state::Stream &s) {
             if (it == g_servers.end() || !it->second.hle) throw std::runtime_error("an HLE RPC server is missing");
             server.invoke = it->second.invoke;
         }
-        g_servers = std::move(servers);
     }
     if (s.version() >= 7) {
         std::map<std::uint32_t, Server> guest_servers;
@@ -1914,7 +1913,7 @@ void state(ps2::state::Stream &s) {
         // SID. Recover that single endpoint as the binding selected in that state.
         g_guest_servers.clear();
         g_server_order.clear();
-        for (auto &[sid, server] : g_servers) {
+        for (auto &[sid, server] : servers) {
             if (server.hle || !server.sd) continue;
             server.sid = sid;
             g_guest_servers[server.sd] = server;
@@ -1922,7 +1921,6 @@ void state(ps2::state::Stream &s) {
         }
     }
     s.map(g_binds);
-    if (s.loading()) g_absent_servers.clear();
     s.map(g_held_calls);
     s.map(g_requests, [&s](std::deque<Request> &queue) {
         s.deque(queue, [&s](Request &r) {
@@ -1953,10 +1951,11 @@ void state(ps2::state::Stream &s) {
     // boot's (and the finish stub right after it, the exec stub after that) is one of those. Any other state has them where this boot
     // does. The state is judged against this boot's place, not the current one: after a load of the first kind the stubs stay in the
     // shifted places, and a state of the other kind moves them back. Nothing moves when the arrangement is the one the state needs.
-    const std::uint32_t booted = g_boot_loop_stub;
     s.pod(g_loop_stub);
     s.pod(g_finish_stub);
-    if (s.loading() && booted) {
+    ps2::state::fixup(s, [] {
+        const std::uint32_t booted = g_boot_loop_stub;
+        if (!booted) return;
         const bool shifted = g_loop_stub == booted + 32 && g_finish_stub == g_loop_stub + 16;
         if (shifted != g_stubs_shifted) {
             // Boot: loop, finish, exec at booted + 0, 16, 32 and the ioman stubs behind them; shifted: the ioman stubs first, then the
@@ -1969,18 +1968,23 @@ void state(ps2::state::Stream &s) {
             g_stubs_shifted = shifted;
         }
         g_exec_stub = g_finish_stub + 16;  // not in the state; right behind the finish stub in both arrangements
-    }
+    });
     s.pod(g_iop_dma_id);
     s.pod(g_ee_dma_id);
     s.pod(g_fileio_async);
     s.pod(g_fileio_result);
-    // Not part of a state: when the last DMA to the EE is over, in IOP time. A load sets the clock back, so a value from the program
-    // that has run on would say "busy" for as long as the clock needs to catch up. A program started to load the state has 0.
-    if (s.loading()) g_ee_dma_done = 0;
     // HLE RPC replies that wait out an IOP call's latency: in the state since version 5 (upstream's 4). An older state had none
     // waiting, and a load into a running program must not keep the replies of the time before the load.
     if (s.version() >= 5) s.deque(g_hle_replies, [&s](Call &c) { s.pod(c); });
     else if (s.loading()) g_hle_replies.clear();
+    // Not part of a state: when the last DMA to the EE is over, in IOP time. A load sets the clock back, so a value from the program
+    // that has run on would say "busy" for as long as the clock needs to catch up. A program started to load the state has 0.
+    ps2::state::after_load(s, [servers = std::move(servers)]() mutable {
+        g_servers = std::move(servers);
+        g_boot_end = 0;
+        g_absent_servers.clear();
+        g_ee_dma_done = 0;
+    });
 }
 
 }
