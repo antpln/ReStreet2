@@ -115,6 +115,32 @@ void commands() {
     check(send("NavTo?sub=navTo&currentId=f_MAIN_0350_bnext_MAIN") == "-", "the game's own ways stay");
 }
 
+// Goals are noted in order while a mod waits for them, from the match's own count, and never through a pointer that leads nowhere.
+void goals() {
+    clear();
+    const std::uint32_t game = 0x300000u, match = 0x310000u;
+    const auto put = [](std::uint32_t at, std::uint32_t v) { std::memcpy(ps2::g_ram + at, &v, 4); };
+    const auto play = [&](std::uint32_t home, std::uint32_t away) {
+        put(match + 104u, home), put(match + 0x130u, away);
+        ps2::menu::frame();
+        std::string scored;
+        get_value("match.scored", scored);
+        return scored;
+    };
+    put(0x4779B0u, game), put(game + 12u, match);
+    play(1, 0);
+    bool zero = true;
+    for (std::uint32_t at = kBase; at < kEnd; ++at) zero = zero && ps2::g_ram[at] == 0;
+    check(zero, "goals: nothing is written when no mod waits");
+    set_value("match.watch", "1");
+    check(play(2, 0).empty(), "goals: a head start is not a goal");
+    check(play(2, 1) == "a0201" && play(2, 1) == "a0201" && play(3, 1) == "a0201h0301", "goals: each once, in order");
+    check(play(0, 0) == "a0201h0301" && play(1, 1) == "a0201h0301h0101a0101", "goals: a restart is not one, two at once are two");
+    for (std::uint32_t bad : {0u, 4u, 0x1FFFFFCu, 0x310001u, 0xFFFFFFFFu}) put(game + 12u, bad), ps2::menu::frame();
+    put(0x4779B0u, 0xFFFFFFFCu), ps2::menu::frame();
+    check(around_untouched(), "goals: damaged pointers");
+}
+
 // The first screen after a match is the mod's; the match's own first screen, and every other start of the menus, are the game's.
 void first_screen() {
     clear();
@@ -146,6 +172,7 @@ int main() {
     damaged();
     commands();
     first_screen();
+    goals();
     std::printf("menu link: %d of %d checks passed, %d failed\n", checks - failed, checks, failed);
     return failed ? 1 : 0;
 }

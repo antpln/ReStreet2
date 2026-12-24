@@ -47,7 +47,7 @@ class Game:
         self.clip = Clip({"_parent": self.manager})
         for k in range(rows): self.clip[f"r_{k}"] = Clip({"topText": Clip()}, gotoAndPlay=lambda f: None, gotoAndStop=lambda f: None)
         movie = A.Movie(1, 1, 16, [[]], [None], [], [], [])
-        script = M.PARTS.read_text() + M.HELPERS + f"modSpots = {rows}; modHome = \"HOME\";\n" + pack.screen("s", pack.screens[key]) + "\nmodReturn(); modStart(); modDraw();"
+        script = M.PARTS + M.HELPERS + f"modSpots = {rows}; modHome = \"HOME\";\n" + pack.screen("s", pack.screens[key]) + "\nmodReturn(); modStart(); modDraw();"
         code = actionscript.compile_script(movie, script)
         movie.frames[0].append(A.Action(code))
         movie = A.read(*A.write(movie))
@@ -173,6 +173,42 @@ class Behaviour(unittest.TestCase):
         self.assertIn("teaminfo?sub=setteam&side=0&teamid=0", g.clip["commands"])  # names are looked up when the mods are put together
 
 
+class Events(unittest.TestCase):
+    def test_what_happens_reaches_every_mod(self):
+        one = M.Pack("one", {"values": {"goals": 0, "last": "", "seen": 0, "paused": 0, "ended": 0}, "on": {
+            "goal": [{"set": {"goals": "goals + 1", "last": "event_side"}}, {"if": "event_home_goals > 1", "then": [{"set": {"goals": 100}}]}],
+            "screen_opened": [{"if": "event_screen == \"f_INGAME_i_0200\"", "then": [{"set": {"seen": "seen + 1"}}]}],
+            "match_paused": [{"set": {"paused": 1}}], "match_resumed": [{"set": {"paused": 2}}], "match_ended": [{"set": {"ended": "match_home_goals"}}]}})
+        two = M.Pack("two", {"values": {"goals": 5}, "on": {"goal": [{"set": {"goals": "goals - 1"}}]}})
+        handlers = []
+        for n, p in enumerate((one, two)): p.scope = f"m{n}_"; handlers.append(p.events_script())
+        movie = A.Movie(1, 1, 16, [[]], [None], [], [], [])
+        kept, calls = {}, []
+
+        def answer(text):
+            a = dict(p.partition("=")[::2] for p in text.partition("?")[2].split("&"))
+            if a.get("sub") == "get": return f"value={kept.get(a['key'], '')}&has={int(a['key'] in kept)}"
+            if a.get("sub") == "set": kept[a["key"]] = a["value"]; return "ok=1"
+        manager = Clip({"SetScreenInfo": lambda args, me: calls.append(args[0])})
+        code = actionscript.compile_script(movie, M.EVENTS + M.HELPERS + f"modHandlers = [{', '.join(handlers)}];")
+        run(movie, code, manager, answer, limit=2_000_000)
+
+        def screen(name): manager["call"]("SetScreenInfo", name, "t")
+        screen("f_INGAME_1400"); screen("f_INGAME_0100"); own = lambda: {k: v for k, v in kept.items() if not k.startswith("match.")}
+        self.assertEqual((own(), kept["match.watch"]), ({}, "1"))
+        kept["match.scored"] = "a0001"; screen("f_INGAME_0200")
+        self.assertEqual(own(), {"one:goals": "1", "one:last": "away", "two:goals": "4", "one:paused": "1", "one:seen": "1"})
+        screen("f_INGAME_0100"); self.assertEqual((kept["one:paused"], kept["one:goals"]), ("2", "1"))  # told once
+        kept.update({"match.scored": "h0101h0201", "match.home_goals": "2"}); manager["call"]("modEnded")
+        self.assertEqual((kept["one:goals"], kept["one:last"], kept["two:goals"], kept["one:ended"], kept["match.watch"]), ("100", "home", "2", "2", "0"))
+        self.assertEqual(calls, ["f_INGAME_1400", "f_INGAME_0100", "f_INGAME_0200", "f_INGAME_0100"])
+
+    def test_what_an_event_may_do(self):
+        for on, message in (({"kick": []}, "it can have goal"), ({"goal": [{"open": "f_MAIN_i_0100"}]}, "an event can only"), ({"goal": [{"back": True}]}, "an event can only")):
+            with self.assertRaisesRegex(M.MenuError, message): M.Pack("a", {"on": on})
+        with self.assertRaisesRegex(M.MenuError, "known only in menus.on"): M.Pack("a", {"screens": {"s": {"title": "{event_side}"}}})
+
+
 class Guide(unittest.TestCase):
     def test_the_examples_of_the_guide_are_good_packs(self):
         import re
@@ -183,7 +219,7 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
-        self.assertEqual(found, 10)
+        self.assertEqual(found, 11)
 
     def test_the_templates_are_good_packs(self):
         import menu_templates

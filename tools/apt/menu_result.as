@@ -6,7 +6,8 @@ modNativeTrigger = TriggerButton;
 value = "";
 command("mod?sub=get&key=match.state", this);
 modState = value;
-if (modState == "started") {
+// _parent.modEvent: a mod waits for the end of any match (menu_events.as)
+if (modState == "started" || _parent.modEvent != undefined) {
   command("gamestats?sub=finalscore", this);
   modKeep("home_goals", Number(score_0));
   modKeep("away_goals", Number(score_1));
@@ -21,6 +22,7 @@ if (modState == "started") {
     }
   }
   modKeep("state", "finished");
+  if (_parent.modEvent != undefined) { _parent.modEnded(); }
 }
 function modLeave() {
   command("audiosfx?sub=playsfx&name=kCMN_ACCEPT", this);

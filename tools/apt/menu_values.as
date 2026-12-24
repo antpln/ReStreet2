@@ -1,0 +1,26 @@
+// The values of a mod's menus, sounds and random numbers: in front of menu_parts.as in a screen, and of menu_events.as in the screen manager.
+modV = {};
+modHere = this;  // the clip the answers of commands go to: inside a row's or a handler's function, this is that row or handler
+
+function modSound(name) { command("audiosfx?sub=playsfx&name=" + name, modHere); }
+
+function modLoad(name, key, start, number) {
+  has = "0";
+  value = "";
+  command("mod?sub=get&key=" + key, modHere);
+  if (has == "1") { modV[name] = number ? Number(value) : value; }
+  else { modV[name] = start; }
+}
+
+function modSet(name, key, to) {
+  modV[name] = to;
+  error = "";
+  command("mod?sub=set&key=" + key + "&value=" + to, modHere);
+}
+
+function modRandom(name, key, n) {
+  error = "";
+  command("mod?sub=random&key=" + key + "&n=" + n, modHere);
+  if (error == "") { modSet(name, key, Number(value)); }
+}
+

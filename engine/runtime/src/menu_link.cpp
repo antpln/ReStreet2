@@ -125,6 +125,36 @@ bool answer_go(const std::string &text, std::string &answer) {
     return true;
 }
 
+// The menus stand still while a match is played, so a mod that waits for goals (menu_events.as sets match.watch) cannot see them come. They
+// are noted here, once a frame, from the match's own count, as "h0100" (who scored, and the score then) one after another in match.scored.
+void note_goals() {
+    if (word(kValues) == 0) return;
+    std::string value;
+    if (!get_value("match.watch", value) || value != "1") return;
+    const auto pointer = [](std::uint32_t at) {
+        const std::uint32_t p = word(at) & 0x1FFFFFFu;
+        return p >= 0x100000u && p < 0x2000000u - 0x200u && (p & 3u) == 0 ? p : 0u;
+    };
+    const std::uint32_t game = pointer(0x4779B0u), match = game ? pointer(game + 12u) : 0u;
+    if (!match) return;
+    const std::uint32_t now[2] = {word(match + 104u), word(match + 0x130u)};
+    if (now[0] > 99u || now[1] > 99u) return;
+    char score[8];
+    std::snprintf(score, sizeof score, "%02u%02u", now[0], now[1]);
+    const bool known = get_value("match.seen", value) && value.size() == 4;
+    if (known && value == score) return;
+    if (known) {
+        std::string scored;
+        get_value("match.scored", scored);
+        for (int side = 0; side < 2; ++side) {
+            const std::uint32_t before = static_cast<std::uint32_t>(std::strtoul(value.substr(static_cast<std::size_t>(side) * 2u, 2).c_str(), nullptr, 10));
+            if (now[side] > before && scored.size() + 5u <= kMaxValue) scored += (side ? "a" : "h") + std::string(score);  // two at once by one side: one event
+        }
+        set_value("match.scored", scored);
+    }
+    set_value("match.seen", score);
+}
+
 bool logging() {
     static const bool on = std::getenv("PS2_MENU_LOG") != nullptr;
     return on;
@@ -207,6 +237,7 @@ bool command(const std::string &text, std::string &answer) {
 }
 
 void frame() {
+    note_goals();
     static const bool loaded = [] {
         const char *path = std::getenv("PS2_MENU_SCRIPT");
         if (!path) return false;

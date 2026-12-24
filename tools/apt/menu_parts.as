@@ -4,32 +4,9 @@
 // The data: modRows, objects with text() and maybe show(), value(), act(), turn(by); modSpots, how many rows are on the screen;
 // modFields, functions that give the texts of modField0, modField1...; modHome, where "back" leads when nothing else is left.
 
-modV = {};
 modCursor = 0;
 modTop = 0;
 modShown = [];
-
-function modSound(name) { command("audiosfx?sub=playsfx&name=" + name, this); }
-
-function modLoad(name, key, start, number) {
-  has = "0";
-  value = "";
-  command("mod?sub=get&key=" + key, this);
-  if (has == "1") { modV[name] = number ? Number(value) : value; }
-  else { modV[name] = start; }
-}
-
-function modSet(name, key, to) {
-  modV[name] = to;
-  error = "";
-  command("mod?sub=set&key=" + key + "&value=" + to, this);
-}
-
-function modRandom(name, key, n) {
-  error = "";
-  command("mod?sub=random&key=" + key + "&n=" + n, this);
-  if (error == "") { modSet(name, key, Number(value)); }
-}
 
 // Rows from single ones and lists of them.
 function modJoin(parts) {
@@ -45,7 +22,7 @@ function modJoin(parts) {
 function modWords(text) {
   if (text.substr(0, 2) != "~k") { return text; }
   stringvalue = "";
-  command("options?sub=getstringbykstring&kstring=" + text.substr(1, text.length - 1), this);
+  command("options?sub=getstringbykstring&kstring=" + text.substr(1, text.length - 1), modHere);
   return stringvalue == "" ? text : stringvalue;
 }
 
@@ -59,14 +36,14 @@ function modEach(things, make) {
 function modStadiums() {
   var things = [];
   count = 0;
-  command("stadium?sub=venuelist", this);
+  command("stadium?sub=venuelist", modHere);
   var n = Number(count);
   for (var i = 0; i < n && i < 200; i++) {
-    if (this["venuestate" + i] == "0") {
+    if (modHere["venuestate" + i] == "0") {
       city = "";
       country = "";
-      command("stadium?sub=details&venueid=" + this["venueid" + i], this);
-      things[things.length] = [Number(this["venueid" + i]), city == "" ? country : city];
+      command("stadium?sub=details&venueid=" + modHere["venueid" + i], modHere);
+      things[things.length] = [Number(modHere["venueid" + i]), city == "" ? country : city];
     }
   }
   return things;
@@ -75,12 +52,12 @@ function modStadiums() {
 function modPlayers(team) {
   var things = [];
   count = 0;
-  command("playerinfo?sub=fulllineupCT&side=" + team, this);
+  command("playerinfo?sub=fulllineupCT&side=" + team, modHere);
   var n = Number(count);
-  for (var i = 0; i < n && i < 200; i++) { things[i] = [Number(this["player" + i]), ""]; }
+  for (var i = 0; i < n && i < 200; i++) { things[i] = [Number(modHere["player" + i]), ""]; }
   for (var k = 0; k < things.length; k++) {
     playername = "";
-    command("playerinfo?sub=playername&player=" + things[k][0], this);
+    command("playerinfo?sub=playername&player=" + things[k][0], modHere);
     things[k][1] = playername;
   }
   return things;
@@ -89,19 +66,19 @@ function modPlayers(team) {
 // A match with these choices, in the order the game's own screens make them. It leaves the menus by the row of the navigation table the
 // rules screen of a friendly uses, so the game does everything it does for one of its own.
 function modMatch(m) {
-  command("teaminfo?sub=setteam&side=0&teamid=" + m.home, this);
-  command("teaminfo?sub=setteam&side=1&teamid=" + m.away, this);
-  if (m.stadium == undefined) { command("stadium?sub=randomvenue", this); }
-  else { command("stadium?sub=setvenuebyid&venueid=" + m.stadium, this); }
+  command("teaminfo?sub=setteam&side=0&teamid=" + m.home, modHere);
+  command("teaminfo?sub=setteam&side=1&teamid=" + m.away, modHere);
+  if (m.stadium == undefined) { command("stadium?sub=randomvenue", modHere); }
+  else { command("stadium?sub=setvenuebyid&venueid=" + m.stadium, modHere); }
   if (m.homeplayers != undefined) { modLineup(0, m.homeplayers); }
   if (m.awayplayers != undefined) { modLineup(1, m.awayplayers); }
   for (var i = 0; i < 4; i++) {
-    command("controller?sub=setfilter&controllerid=" + i + "&value=0", this);
-    command("controller?sub=setcontrol&controllerid=" + (i + 1) + "&selectedside=" + m.pads[i], this);
+    command("controller?sub=setfilter&controllerid=" + i + "&value=0", modHere);
+    command("controller?sub=setcontrol&controllerid=" + (i + 1) + "&selectedside=" + m.pads[i], modHere);
   }
-  command("rules?sub=setrules&difficulty=" + m.difficulty + "&headstarthome=" + m.starthome + "&headstartaway=" + m.startaway + "&endgame=" + m.end + "&matchtimesecs=" + m.seconds + "&goalstowin=" + m.target + "&gameball=" + m.ball, this);
-  command("mod?sub=set&key=match.then&value=" + m.then, this);
-  command("mod?sub=set&key=match.state&value=started", this);
+  command("rules?sub=setrules&difficulty=" + m.difficulty + "&headstarthome=" + m.starthome + "&headstartaway=" + m.startaway + "&endgame=" + m.end + "&matchtimesecs=" + m.seconds + "&goalstowin=" + m.target + "&gameball=" + m.ball, modHere);
+  command("mod?sub=set&key=match.then&value=" + m.then, modHere);
+  command("mod?sub=set&key=match.state&value=started", modHere);
   _parent.setSection = "GAME";
   _parent.setSubSection = "0500";
   _parent.setContext = "FRIENDLY";
@@ -109,7 +86,7 @@ function modMatch(m) {
 }
 
 function modLineup(side, players) {
-  command("playerinfo?sub=setlineup&side=" + side + "&count=4&player0=" + players[0] + "&player1=" + players[1] + "&player2=" + players[2] + "&player3=" + players[3], this);
+  command("playerinfo?sub=setlineup&side=" + side + "&count=4&player0=" + players[0] + "&player1=" + players[1] + "&player2=" + players[2] + "&player3=" + players[3], modHere);
 }
 
 // The place this screen is, for the way back. The stack is kept by the screen manager, which outlives the screens.
@@ -154,20 +131,20 @@ function modDraw() {
   if (modCursor >= modTop + modSpots) { modTop = modCursor - modSpots + 1; }
   if (modTop > 0 && modTop + modSpots > count) { modTop = count > modSpots ? count - modSpots : 0; }
   for (var k = 0; k < modSpots; k++) {
-    var clip = this["r_" + k];
+    var clip = modHere["r_" + k];
     var row = modShown[modTop + k];
     if (modTop + k < count) {
       clip._visible = true;
       clip.cp_label = row.text();
       if (modTop + k == modCursor) { clip.gotoAndPlay("over"); } else { clip.gotoAndStop("up"); }
       clip.topText.text = clip.cp_label;  // a clip already on its "up" frame does not run that frame's script again
-      this["modValue" + k] = row.value == undefined ? "" : row.value();
+      modHere["modValue" + k] = row.value == undefined ? "" : row.value();
     } else {
       clip._visible = false;
-      this["modValue" + k] = "";
+      modHere["modValue" + k] = "";
     }
   }
-  for (var f = 0; f < modFields.length; f++) { this["modField" + f] = modFields[f](); }
+  for (var f = 0; f < modFields.length; f++) { modHere["modField" + f] = modFields[f](); }
 }
 
 function modMove(by) {

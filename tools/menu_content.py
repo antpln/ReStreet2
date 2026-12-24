@@ -22,7 +22,8 @@ from archive import Archive  # noqa: E402
 
 MENUS_VERSION = 1
 LOOK = "f_MAIN_i_0350"  # the screen a new one takes its picture from unless it says "like"
-PARTS = TOOLS / "apt" / "menu_parts.as"
+PARTS = "".join((TOOLS / "apt" / f"menu_{n}.as").read_text(encoding="utf-8") for n in ("values", "parts"))
+EVENTS = "".join((TOOLS / "apt" / f"menu_{n}.as").read_text(encoding="utf-8") for n in ("values", "events"))
 SOUNDS = re.compile(r"k[A-Z][A-Z0-9_]{1,40}\Z")
 KEY = re.compile(r"[a-z][a-z0-9]{0,15}\Z")
 VALUE = re.compile(r"[a-z][a-z0-9_]{0,31}\Z")
@@ -74,17 +75,18 @@ class Pack:
 
     def __init__(self, owner: str, data: dict):
         self.owner, self.find, self.teams = owner, None, None  # find(kind, where, name) -> number, teams() -> [(number, name)]: from Menus.finish
+        self.event = ""  # inside what is done at an event: its words can be read
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
         self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
-        d = fields("menus", data, {"version", "values", "saved", "texts", "screens", "add", "change"})
+        d = fields("menus", data, {"version", "values", "saved", "texts", "screens", "add", "change", "on"})
         version = d.get("version", MENUS_VERSION)
         if type(version) is not int or not 1 <= version <= MENUS_VERSION:
             raise MenuError(f"menus: version {version!r} is not one this ReStreet knows (1 to {MENUS_VERSION}); update ReStreet or the mod")
         self.values, self.actions = {}, 0
         for name, v in fields("menus.values", d.get("values", {}), d.get("values", {})).items():
             where = f"menus.values.{name}"
-            if not VALUE.match(name) or name in FUNCTIONS or name in ("true", "false") or name.startswith("match_"): raise MenuError(f"{where}: a value's name is lowercase letters, digits and _ (up to 32), and does not start with match_")
+            if not VALUE.match(name) or name in FUNCTIONS or name in ("true", "false") or name.startswith(("match_", "event_")): raise MenuError(f"{where}: a value's name is lowercase letters, digits and _ (up to 32), and does not start with match_ or event_")
             if not isinstance(v, (bool, int, float, str)): raise MenuError(f"{where} must be a number, true or false, or a text: what the value starts as")
             if isinstance(v, str): self.plain(where, v)
             elif not isinstance(v, bool): number(where, v, -1e9, 1e9)
@@ -112,6 +114,8 @@ class Pack:
             where = f"menus.add.{name}"
             if not SCREEN.match(name): raise MenuError(f"{where}: name one of the game's screens, such as f_MAIN_i_0350 (sdk menu list)")
             self.rows_script(where, rows, native=True)
+        self.on = fields("menus.on", d.get("on", {}), EVENT_NAMES)
+        self.events_script()
         self.change = fields("menus.change", d.get("change", {}), d.get("change", {}))
         for name, c in self.change.items():
             where = f"menus.change.{name}"
@@ -155,6 +159,8 @@ class Pack:
             elif word in FUNCTIONS: out.append({"int": "int"}.get(word, f"mod_{word}"))
             elif word in self.values: out.append(f'modV["{self.scope}{word}"]')
             elif word in ("item", "item_name") and self.each: out.append(f"this.{word}")
+            elif word in EVENT_WORDS and self.event: out.append(f"modHappened.{word[6:]}")
+            elif word in EVENT_WORDS: raise MenuError(f"{where}: {word} is known only in menus.on")
             elif word in RESULTS: self.results.add(word); out.append(f'modV["{word}"]')
             else: raise MenuError(f"{where}: there is no value {word!r}; menus.values has {', '.join(sorted(self.values)) or 'none'}")
         script = "(" + " ".join(out) + ")"
@@ -197,6 +203,7 @@ class Pack:
             self.actions += 1
             if self.actions > MAX_ACTIONS: raise MenuError(f"{w}: a mod can have {MAX_ACTIONS} actions")
             if not isinstance(a, dict) or not a: raise MenuError(f"{w} must be one action, such as {{\"open\": \"screen\"}}")
+            if self.event and any(k in a for k in ("open", "back", "match")): raise MenuError(f"{w}: an event can only set values, play sounds, and use random and if")
             kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match") if k in a), None)
             if kind == "open":
                 fields(w, a, {"open", "background", "context"})
@@ -219,6 +226,15 @@ class Pack:
             elif kind == "match": out.append(self.match(w, fields(w, a, {"match"})["match"]))
             else: raise MenuError(f"{w}: unknown action {next(iter(a))!r}; there are open, back, set, random, sound, match and if")
         return " ".join(out)
+
+    def events_script(self) -> str:
+        """An object with a function for each event, and values() to read the mod's values before one."""
+        self.results, out = set(), []
+        for name, actions in self.on.items():
+            self.event = name
+            out.append(f"{name}: function () {{ {self.do(f'menus.on.{name}', actions, False)} }}")
+        self.event = ""
+        return "{" + ", ".join([f"values: function () {{ {self.values_script()} }}", *out]) + "}"
 
     def key(self, name): return f"{storage(self.owner)}:{name}"
 
@@ -365,6 +381,9 @@ STATS = ("score", "shots", "points", "beats", "possession", "goals", "attempted_
 RESULTS = {"match_state": "", "match_winner": "", "match_time": "", "match_home_goals": 0, "match_away_goals": 0,
            **{f"match_{side}_{s}": 0 for side in ("home", "away") for s in STATS}}
 AFTER_MATCH, RESULT = "f_INGAME_i_1000", TOOLS / "apt" / "menu_result.as"
+# What happens in the game (tools/apt/menu_events.as), and what can be read then.
+EVENT_NAMES = ("screen_opened", "screen_closed", "match_started", "match_paused", "match_resumed", "goal", "match_ended")
+EVENT_WORDS = ("event_screen", "event_side", "event_home_goals", "event_away_goals")
 ALIGN = {"left": 0, "right": 1, "centre": 2}
 LANGUAGES = {"en": "LANGUAGE_FE_ENGLISH", "fr": "LANGUAGE_FE_FRENCH", "de": "LANGUAGE_FE_GERMAN", "es": "LANGUAGE_FE_SPANISH", "it": "LANGUAGE_FE_ITALIAN"}
 HELPERS = "function mod_min(a, b) { return a < b ? a : b; }\nfunction mod_max(a, b) { return a > b ? a : b; }\n"
@@ -403,7 +422,7 @@ def schema() -> dict:
     return {**obj(version={"type": "integer", "minimum": 1, "maximum": MENUS_VERSION}, values=names({"type": ["number", "boolean", "string"]}),
                   saved={"type": "array", "items": {"type": "string"}, "description": "the values that go with the player's save"},
                   texts=names(obj(("en",), **{l: text for l in LANGUAGES})), screens={**names(ref("screen")), "propertyNames": {"pattern": "^[a-z][a-z0-9]{0,15}$"}},
-                  add=names(rows), change=names(obj(clips=names(clip), texts=names(text)))),
+                  on=obj(**{n: do for n in EVENT_NAMES}), add=names(rows), change=names(obj(clips=names(clip), texts=names(text)))),
             "$defs": {"action": {"oneOf": actions}, "row": row, "screen": screen}}
 
 
@@ -467,7 +486,17 @@ class Menus:
         for name, more in added.items():
             s = fe.read(name); extend(name, s.movie, more); fe.put(s)
         self.sizes = fe.save()
-        if any(p.matches for p in self.packs):
+        waiting = [p for p in self.packs if p.on]
+        if waiting:
+            handlers = []
+            for n, p in enumerate(waiting):
+                p.scope = f"m{n}_"; handlers.append(p.events_script()); p.scope = ""
+            script = EVENTS + HELPERS + f"modHandlers = [{', '.join(handlers)}];\n"
+            for which in ("FE", "IG"):  # the screen manager of the menus, and the one of a match
+                a = Archive(self.layer, which)
+                s = a.read("CommonComponents"); s.movie.frames[0].append(A.Action(compiled("menus.on", s.movie, script)))
+                a.put(s); self.sizes.update(a.save())
+        if waiting or any(p.matches for p in self.packs):
             ig = Archive(self.layer, "IG")
             s = ig.read(AFTER_MATCH)
             s.movie.frames[0].append(A.Action(compiled(AFTER_MATCH, s.movie, RESULT.read_text(encoding="utf-8"))))
@@ -515,7 +544,7 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
             first.append(place(top, character(m, "Help Button"), x, 419, None, variables(m, m_button=quoted(button), m_label=quoted(prompts[which]), m_position='"As Is"'))); top += 1
     # DefaultButtons presses "down" for each controller on what is there, so it comes before the list
     script = f"""_parent.DefaultButtons();
-{PARTS.read_text(encoding="utf-8")}{HELPERS}
+{PARTS}{HELPERS}
 modSpots = {r["count"]}; modHome = "{BACK["MAIN"]}";
 {pack.screen(f"menus.screens.{key}", d)}
 function TriggerButton(currentButton, buttonId) {{ modTrigger(buttonId); }}
@@ -565,7 +594,7 @@ def extend(name, movie, more) -> None:
         top = max(i.depth for items in movie.frames for i in items if isinstance(i, (A.Place, A.Remove))) + 1
         movie.characters.append(A.Font("EAS SansCondensed", [])); font = len(movie.characters) - 1
         for k, i in enumerate(places): text_field(movie, top + k, font, f"modValue{k}", i.x + 67, i.y - 14, 200, 22, "right", 0xFFB22222)
-    script = [PARTS.read_text(encoding="utf-8"), HELPERS, "modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modRows = [];",
+    script = [PARTS, HELPERS, "modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modRows = [];",
               "modNativeRow = function (k) { return {text: function () { return this.label; }, label: this[\"r_\" + k].cp_label, act: undefined, native: k + 1}; };",
               "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }"]
     for n, (p, rows) in enumerate(more):

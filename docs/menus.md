@@ -42,6 +42,7 @@ The first line prints the folder it made. The last one plays the game without a 
 | `screens` | your screens, by name: lowercase letters and digits, up to 16 |
 | `add` | rows after the last one of a menu of the game |
 | `change` | changes to what a screen of the game shows |
+| `on` | actions done when something happens in the game |
 
 `./restreet sdk schema` prints all of it as a JSON Schema for your editor.
 
@@ -137,6 +138,30 @@ Afterwards these can be read in expressions and texts: `match_state` (`finished`
 
 In a match without controllers nobody can pause or skip. The screen after it goes on by itself.
 
+## When something happens
+
+```json
+{"menus": {
+  "values": {"goals": 0, "won": 0}, "saved": ["won"],
+  "on": {
+    "goal": [{"set": {"goals": "goals + 1"}}],
+    "match_ended": [{"if": "match_winner == \"home\"", "then": [{"set": {"won": "won + 1"}}]}]}}}
+```
+
+| Event | When | Can be read |
+|---|---|---|
+| `screen_opened`, `screen_closed` | any screen, the game's or a mod's, comes or goes | `event_screen`, its name, such as `f_MAIN_i_0350` |
+| `match_started` | the score is on the screen for the first time | |
+| `match_paused`, `match_resumed` | the pause menu opens, and the match goes on | |
+| `goal` | a goal was scored | `event_side` (`home` or `away`), `event_home_goals`, `event_away_goals`: the score then |
+| `match_ended` | the match has a winner or is a draw, whoever started it | the results, `match_...` as above |
+
+- Every mod that waits for an event gets it, in the order of `priority`. Actions here are `set`, `random`, `sound` and `if`: an event cannot take the player
+  to another screen.
+- The menus stand still while the ball is in play. So `goal` is told at the next pause or at the end, each goal in its order, before `match_paused` or
+  `match_ended`.
+- A match the player quits has no `match_ended`. Matches that end without the game's result screen, such as juggling, have none either.
+
 ## Changing a screen of the game
 
 ```json
@@ -178,6 +203,10 @@ gets a memory card and folders of its own, never yours.
 | `expect interactive.modV.wins 4` | fails unless a variable has this value |
 | `value interactive.modCursor` | writes a variable to `result.json` |
 | `shot name` | takes a picture |
+
+`--card FILE` lets a test use and keep a memory card, to test what is saved. It must be a file outside ReStreet's own folder.
+
+`./restreet sdk menu sweep my-menu --out DIR` opens every screen of the game's menus with your mod on and says which do not open. It takes about 5 minutes.
 
 Your screens are named `f_X`, the letters and digits of the mod's id in capitals, `_` and the screen's name. `interactive` is the open screen, `modV` its values, `modCursor` the chosen row,
 `r_0.topText.text` the words of the first row on screen.
