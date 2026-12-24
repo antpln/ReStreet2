@@ -31,6 +31,10 @@ class MeetingError(Exception):
     pass
 
 
+class Silent(MeetingError):
+    pass
+
+
 def game_identity(elf: Path, layer: Path) -> str:
     """What must be the same on every computer: the game program and the files of the layer the game reads, except pictures
     (texture packs only change how things look) and files that name local paths."""
@@ -69,26 +73,44 @@ def choose_delay(rtt_ms: float) -> int:
 
 
 class Line:
-    def __init__(self, sock: socket.socket):
-        self.sock, self.buf = sock, b""
+    """Messages over one connection. What arrives comes from a stranger: recv() raises ValueError for anything but a JSON object of at
+    most `limit` bytes."""
+
+    def __init__(self, sock: socket.socket, limit: int = 64 << 20):
+        self.sock, self.buf, self.limit = sock, bytearray(), limit
 
     def send(self, **msg):
         self.sock.sendall(json.dumps(msg).encode() + b"\n")
 
-    def recv(self, timeout: float = 30.0) -> dict:
+    def recv(self, timeout: float = 30.0, whole: bool = False) -> dict:
+        """The next message. `timeout` is for each piece of it (a save card takes long on a slow connection), or with `whole` for all
+        of it, so that a byte now and then does not keep the connection."""
         self.sock.settimeout(timeout)
-        while b"\n" not in self.buf:
+        until, seen = time.monotonic() + timeout, 0
+        while (end := self.buf.find(b"\n", seen)) < 0:
+            seen = len(self.buf)
+            if seen > self.limit:
+                raise ValueError("message too long")
             try:
+                if whole:
+                    self.sock.settimeout(max(0.001, until - time.monotonic()))
                 chunk = self.sock.recv(65536)
             except socket.timeout:
-                raise MeetingError("the other computer stopped answering") from None
+                raise Silent("the other computer stopped answering") from None
             if not chunk:
                 raise MeetingError("the other computer closed the connection")
             self.buf += chunk
-            if len(self.buf) > 64 << 20:
-                raise MeetingError("message too long")
-        line, self.buf = self.buf.split(b"\n", 1)
-        return json.loads(line)
+        if end > self.limit:
+            raise ValueError("message too long")
+        line = bytes(self.buf[:end])
+        del self.buf[:end + 1]
+        try:
+            msg = json.loads(line)
+        except RecursionError:
+            raise ValueError("nested too deep") from None
+        if not isinstance(msg, dict):
+            raise ValueError("not a message")
+        return msg
 
 
 def host_meeting(port: int, computers: int, local_players: int, game: str, engine: str, card: Path | None,
@@ -181,13 +203,18 @@ def join_meeting(address: str, local_players: int, game: str, engine: str, say=p
 
 
 def split_address(address: str) -> tuple[str, int]:
+    """HOST, HOST:PORT, IPv6 or [IPv6]:PORT; ValueError for anything else."""
+    host, port = address, None
     if address.startswith("["):  # [IPv6]:port
-        host, _, rest = address[1:].partition("]")
-        return host, int(rest[1:]) if rest.startswith(":") else DEFAULT_PORT
-    if address.count(":") == 1:
+        host, bracket, rest = address[1:].partition("]")
+        if not bracket or (rest and not rest.startswith(":")):
+            raise ValueError(f"not an address: {address}")
+        port = rest[1:] if rest else None
+    elif address.count(":") == 1:
         host, port = address.split(":")
-        return host, int(port)
-    return address, DEFAULT_PORT
+    if not host or (port is not None and not (port.isascii() and port.isdigit() and len(port) <= 5 and 1 <= int(port) <= 65535)):
+        raise ValueError(f"not an address: {address}")
+    return host, DEFAULT_PORT if port is None else int(port)
 
 
 def net_env(role: str, peer: int, s: dict, host: str) -> dict:

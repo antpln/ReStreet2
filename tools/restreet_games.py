@@ -84,6 +84,7 @@ class GameLoop:
             env["RESTREET_LOBBY_NOTE"] = note
         self.online = online
         self.log(step="play", mode="online" if online else "local", command=argv)
+        self.control.new_game()  # the last one is gone: its quit is not for this one
         self.proc = subprocess.Popen(argv, cwd=self.cwd, env=env)
 
     def _stop_game(self):
@@ -119,7 +120,8 @@ class GameLoop:
                 if kind == "command":
                     self._command(value)
                 elif kind == "start":
-                    self._restart(value)
+                    if self.party.in_game:  # not when the player left, or it ended, before this got its turn
+                        self._restart(value)
                 elif kind == "end":
                     if self.online is not None:
                         self._restart(None, f"{value}. Back in the lobby")

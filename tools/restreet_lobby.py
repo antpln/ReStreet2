@@ -12,8 +12,11 @@ an address given by hand (--public-ip).
 from __future__ import annotations
 
 import hashlib
+import http.client
 import ipaddress
 import socket
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -55,6 +58,14 @@ def reachable_from_internet(ip: str) -> bool:
     return a.is_global and a not in ipaddress.ip_network("100.64.0.0/10")  # 100.64/10: the provider shares the address (CGNAT)
 
 
+def internet_code(ip: str, port: int) -> str:
+    """The code for players on the internet; "" when `ip` (what a router or the player said) is not an address they can reach."""
+    try:
+        return encode(ip, port) if reachable_from_internet(ip) else ""
+    except ValueError:  # not an address, or IPv6: codes hold IPv4
+        return ""
+
+
 def local_ip(toward: str = "192.0.2.1") -> str:
     """This computer's address on the network that leads to `toward` (no packet is sent)."""
     try:
@@ -71,6 +82,7 @@ SERVICES = ("urn:schemas-upnp-org:service:WANIPConnection:2", "urn:schemas-upnp-
             "urn:schemas-upnp-org:service:WANPPPConnection:1")
 LEASE_S = 4 * 3600  # the router forgets the opening by itself after this, if the game ends without closing it
 MAX_BODY = 256 << 10
+MAX_ROUTERS = 8
 
 
 class RouterError(Exception):
@@ -79,15 +91,19 @@ class RouterError(Exception):
 
 def discover(timeout: float = 2.0) -> list[str]:
     """Description URLs of the routers on the local network that answer UPnP."""
-    found = []
+    found, until = [], time.monotonic() + timeout
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.settimeout(timeout)
         s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
         for st in ("urn:schemas-upnp-org:device:InternetGatewayDevice:1", *SERVICES):
             msg = (f"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: {st}\r\n\r\n")
-            s.sendto(msg.encode(), ("239.255.255.250", 1900))
+            try:
+                s.sendto(msg.encode(), ("239.255.255.250", 1900))
+            except OSError:  # no network
+                return []
         try:
-            while True:
+            while len(found) < MAX_ROUTERS and (left := until - time.monotonic()) > 0:
+                s.settimeout(left)
                 data, _ = s.recvfrom(4096)
                 for line in data.decode("latin-1").split("\r\n"):
                     k, _, v = line.partition(":")
@@ -98,17 +114,27 @@ def discover(timeout: float = 2.0) -> list[str]:
     return found
 
 
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # the router is on this network: never through a proxy
+
+
 def _get(url: str, timeout: float, data: bytes | None = None, headers: dict | None = None) -> bytes:
-    if urllib.parse.urlparse(url).scheme != "http":
-        raise RouterError(f"not a router address: {url}")
-    req = urllib.request.Request(url, data=data, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.read(MAX_BODY)
-    except urllib.error.HTTPError as e:
-        return e.read(MAX_BODY)  # SOAP faults come back as HTTP 500 with a body
-    except OSError as e:
-        raise RouterError(str(e)) from None
+        if urllib.parse.urlparse(url).scheme != "http":
+            raise RouterError(f"not a router address: {url}")
+        req = urllib.request.Request(url, data=data, headers=headers or {})
+        try:
+            answer = _DIRECT.open(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            answer = e  # SOAP faults come back as HTTP 500 with a body
+        body, until = b"", time.monotonic() + 2 * timeout  # (the timeout alone is for each piece)
+        with answer:
+            while len(body) < MAX_BODY and (piece := answer.read1(MAX_BODY - len(body))):
+                body += piece
+                if time.monotonic() > until:
+                    raise RouterError("too slow")
+        return body
+    except (OSError, ValueError, http.client.HTTPException) as e:  # no answer, an address that cannot be, an answer that is not HTTP
+        raise RouterError(str(e) or type(e).__name__) from None
 
 
 def _local(tag: str) -> str:
@@ -161,7 +187,11 @@ class Router:
                     raise
                 self._soap("AddPortMapping", **dict(args, NewLeaseDuration=0))
             self.opened.append((port, proto))
-        return {"external_ip": self.external_ip(), "local_ip": client}
+        try:
+            external = self.external_ip()
+        except RouterError:  # the port is open all the same
+            external = ""
+        return {"external_ip": external, "local_ip": client}
 
     def close(self) -> None:
         for port, proto in self.opened:
@@ -175,10 +205,13 @@ class Router:
 def open_port(port: int, say=print, timeout: float = 2.0) -> tuple[Router | None, str | None]:
     """Asks the routers on the network to open `port`; returns the router (to close it later) and the internet address."""
     for location in discover(timeout):
+        router = None
         try:
             router = Router(location)
             got = router.open(port)
             return router, got["external_ip"] or None
-        except (RouterError, ET.ParseError) as e:
-            say(f"router at {urllib.parse.urlparse(location).hostname}: {e}")
+        except (RouterError, ET.ParseError, ValueError) as e:
+            say(f"router at {location[:80]!r}: {e}")
+            if router:
+                router.close()  # TCP may be open and UDP refused
     return None, None
