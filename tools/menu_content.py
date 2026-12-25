@@ -28,6 +28,7 @@ SOUNDS = re.compile(r"k[A-Z][A-Z0-9_]{1,40}\Z")
 KEY = re.compile(r"[a-z][a-z0-9]{0,15}\Z")
 VALUE = re.compile(r"[a-z][a-z0-9_]{0,31}\Z")
 SCREEN = re.compile(r"f_[A-Za-z0-9]+_i_[A-Za-z0-9]+\Z")
+FOCUS = {"cursor": "modCursor", "focus_item": "modFocusItem", "focus_name": "modFocusName"}
 FUNCTIONS = {"min": 2, "max": 2, "int": 1}
 SIGNS = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "!", "?", ":", "(", ")", ","}
 MAX_ROWS, MAX_TEXT, MAX_DEPTH, MAX_ACTIONS = 200, 200, 6, 1000
@@ -88,6 +89,7 @@ class Pack:
         self.owner, self.find, self.teams = owner, None, None  # find(kind, where, name) -> number, teams() -> [(number, name)]: from Menus.finish
         self.asking = False  # inside the answers of a question
         self.event = ""  # inside what is done at an event: its words can be read
+        self.in_parts = False
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
         self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
@@ -170,6 +172,7 @@ class Pack:
             elif word in ("true", "false"): out.append("1" if word == "true" else "0")
             elif word in FUNCTIONS: out.append({"int": "int"}.get(word, f"mod_{word}"))
             elif word in self.values: out.append(f'modV["{self.scope}{word}"]')
+            elif word in FOCUS and self.in_parts: out.append(FOCUS[word])
             elif word in ("item", "item_name") and self.each: out.append(f"this.{word}")
             elif word in EVENT_WORDS and self.event: out.append(f"modHappened.{word[6:]}")
             elif word in EVENT_WORDS: raise MenuError(f"{where}: {word} is known only in menus.on")
@@ -378,11 +381,18 @@ class Pack:
         """Everything of a screen but its picture, as script."""
         self.results = set()
         if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
-        r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x"})
+        r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x", "columns", "column_step"})
         for k in ("x", "y", "value_x"):
             if k in r: number(f"{where}.rows.{k}", r[k], 0, 640)
         if "step" in r: number(f"{where}.rows.step", r["step"], 8, 200)
         if "count" in r and (type(r["count"]) is not int or not 1 <= r["count"] <= 14): raise MenuError(f"{where}.rows.count must be a whole number from 1 to 14")
+        cols = r.get("columns", 1)
+        if type(cols) is not int or cols < 1 or r.get("count", 4) % cols:
+            raise MenuError(f"{where}.rows.columns must be a positive whole number dividing count")
+        if "column_step" in r: number(f"{where}.rows.column_step", r["column_step"], 8, 640)
+        if cols > 1 and any(isinstance(i, dict) and any(k in i for k in ("slider", "toggle", "choice")) for i in (s.get("items") if isinstance(s.get("items"), list) else [])):
+            raise MenuError(f"{where}: left and right move between columns, so sliders, toggles and choices need a single column")
+        self.in_parts = True
         texts, pictures = [], []
         for n, p in enumerate(s.get("parts", []) if isinstance(s.get("parts", []), list) else [None]):
             w = f"{where}.parts[{n}]"
@@ -405,9 +415,10 @@ class Pack:
             if p.get("align", "left") not in ALIGN: raise MenuError(f"{w}.align must be left, right or centre")
             t = self.text(f"{w}.text", p["text"])
             texts.append(f"function () {{ return {self.expression(f'{w}.if', p['if']) + ' ? ' + t + ' : ' + quoted('') if 'if' in p else t}; }}")
+        self.in_parts = False
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
-        rest = [f"modRows = {self.rows_script(f'{where}.items', s.get('items', []))};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
+        rest = [f"modColumns = {cols};", f"modRows = {self.rows_script(f'{where}.items', s.get('items', []))};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
                 f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"]
         return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
@@ -457,7 +468,7 @@ def schema() -> dict:
     shown = {"oneOf": [obj((k,), **{k: thing}) for k in PICTURES]}
     part = {"oneOf": [obj(("picture", "x", "y"), picture=shown, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}), obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), lines={"type": "integer", "minimum": 1, "maximum": 20}, colour=ink, align={"enum": list(ALIGN)}, **{"if": expr})]}
     screen = obj(("title",), title=text, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
-                 rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
+                 rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), columns={"type": "integer", "minimum": 1, "maximum": 14}, column_step=num(8, 640), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
     clip = obj(x=num(-2000, 2000), y=num(-2000, 2000), scale=num(0.01, 20), colour=ink, visible={"type": "boolean"}, text=text)
     return {**obj(version={"type": "integer", "minimum": 1, "maximum": MENUS_VERSION}, values=names({"type": ["number", "boolean", "string"]}),
@@ -598,10 +609,12 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
     def field(*what):
         nonlocal top
         text_field(m, top, font, *what); top += 1
-    for k in range(r["count"]):
-        first.append(place(top, row, r["x"], r["y"] + k * r["step"], f"r_{k}", variables(m, cp_label='""', cp_bDynamicLabel="false"))); top += 1
+    columns = r.get("columns", 1)
+    slots = [(k % columns * r.get("column_step", 240), r["y"] + (k // columns) * r["step"]) for k in range(r["count"])]
+    for k, (dx, y) in enumerate(slots):
+        first.append(place(top, row, r["x"] + dx, y, f"r_{k}", variables(m, cp_label='""', cp_bDynamicLabel="false"))); top += 1
     if any(k in i for i in d.get("items", []) for k in VALUES):
-        for k in range(r["count"]): field(f"modValue{k}", r["value_x"] - 200, r["y"] + k * r["step"] - 14, 200, 22, "right", 0xFFB22222)
+        for k, (dx, y) in enumerate(slots): field(f"modValue{k}", r["value_x"] + dx - 200, y - 14, 200, 22, "right", 0xFFB22222)
     for n, p in enumerate(d.get("parts", [])):
         if "picture" in p:
             first.append(picture(m, top, f"modPicture{n}", next(iter(p["picture"])), p["x"], p["y"], p.get("width", 64), p.get("height", p.get("width", 64)))); top += 1

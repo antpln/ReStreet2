@@ -5,6 +5,7 @@
 // modFields, functions that give the texts of modField0, modField1...; 
 // modPictures, objects with clip, shown(), index(), the number of the team, player or stadium, and last, the number shown (-1 at first); modHome, where "back" leads when nothing else is left.
 
+modColumns = 1;
 modCursor = 0;
 modTop = 0;
 modShown = [];
@@ -128,9 +129,23 @@ function modDraw() {
   }
   modCount = count;
   if (modCursor >= count) { modCursor = count > 0 ? count - 1 : 0; }
-  if (modCursor < modTop) { modTop = modCursor; }
-  if (modCursor >= modTop + modSpots) { modTop = modCursor - modSpots + 1; }
-  if (modTop > 0 && modTop + modSpots > count) { modTop = count > modSpots ? count - modSpots : 0; }
+  // Resolve previews against the filtered list, including when a row just disappeared.
+  modFocusItem = 0 - 1;
+  modFocusName = "";
+  if (count > 0) {
+    var focus = modShown[modCursor];
+    modFocusName = focus.text();
+    if (focus.item != undefined) {
+      modFocusItem = focus.item;
+      modFocusName = focus.item_name;
+    }
+  }
+  // Scroll by whole lines. A short last line still starts in the first column.
+  var line = modCursor - modCursor % modColumns;
+  var end = count + (modColumns - count % modColumns) % modColumns;
+  if (line < modTop) { modTop = line; }
+  if (line >= modTop + modSpots) { modTop = line - modSpots + modColumns; }
+  if (modTop + modSpots > end) { modTop = end > modSpots ? end - modSpots : 0; }
   for (var k = 0; k < modSpots; k++) {
     var clip = modHere["r_" + k];
     var row = modShown[modTop + k];
@@ -170,23 +185,36 @@ function OnCreateComponent(type, name) {
 }
 
 function modDrawPictures() {
-  if (modPicturesMade < modPictures.length) { return; }
+  if (modCount == undefined || modPicturesMade < modPictures.length) { return; }
   for (var n = 0; n < modPictures.length; n++) { modDrawPicture(modPictures[n]); }
 }
 
-function modMove(by) {
+function modMove(by, across) {
   if (modCount < 2) { return; }
-  modCursor = modCursor + by;
-  if (modCursor < 0) { modCursor = modCount - 1; }
-  if (modCursor >= modCount) { modCursor = 0; }
+  var column = modCursor % modColumns;
+  var first = modCursor - column;
+  var next = modCursor + by * modColumns;
+  if (across) {
+    var last = first + modColumns - 1;
+    if (last >= modCount) { last = modCount - 1; }
+    next = modCursor + by;
+    if (next < first) { next = last; }
+    if (next > last) { next = first; }
+  } else {
+    if (next < 0) { next = modCount - 1 - (modCount - 1 - column) % modColumns; }
+    if (next >= modCount) { next = column; }
+  }
+  if (next == modCursor) { return; }
+  modCursor = next;
   modSound("kCMN_MENU_FOCUS");
   modDraw();
 }
 
 function modPress(button) {
-  if (button == "up") { modMove(-1); }
-  if (button == "down") { modMove(1); }
+  if (button == "up") { modMove(-1, false); }
+  if (button == "down") { modMove(1, false); }
   if (button == "left" || button == "right") {
+    if (modColumns > 1) { modMove(button == "left" ? -1 : 1, true); return; }
     if (modCount > 0 && modShown[modCursor].turn != undefined) {
       modShown[modCursor].turn(button == "left" ? -1 : 1);
       modSound("kCMN_MENU_FOCUS");
