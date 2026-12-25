@@ -96,7 +96,7 @@ class Pack:
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
         self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
-        d = fields("menus", data, {"version", "values", "saved", "texts", "screens", "add", "change", "on"})
+        d = fields("menus", data, {"version", "values", "tables", "saved", "texts", "screens", "add", "change", "on"})
         version = d.get("version", MENUS_VERSION)
         if type(version) is not int or not 1 <= version <= MENUS_VERSION:
             raise MenuError(f"menus: version {version!r} is not one this ReStreet knows (1 to {MENUS_VERSION}); update ReStreet or the mod")
@@ -108,6 +108,16 @@ class Pack:
             if isinstance(v, str): self.plain(where, v)
             elif not isinstance(v, bool): number(where, v, -1e9, 1e9)
             self.values[name] = v
+        self.tables = fields("menus.tables", d.get("tables", {}), d.get("tables", {}))
+        self.used_tables = None
+        for name, entries in self.tables.items():
+            where = f"menus.tables.{name}"
+            if (not VALUE.match(name) or name in self.values or name in FUNCTIONS or name in FOCUS
+                    or name in ("true", "false", "item", "item_name") or name.startswith(("event_", "match_"))):
+                raise MenuError(f"{where}: choose a unique lowercase table name")
+            if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_ROWS:
+                raise MenuError(f"{where}: a table needs 1 to {MAX_ROWS} entries")
+            self.table_script(name)
         self.saved = d.get("saved", [])
         if not isinstance(self.saved, list) or any(not isinstance(n, str) for n in self.saved): raise MenuError("menus.saved must be a list of values' names")
         for n in self.saved:
@@ -161,6 +171,21 @@ class Pack:
         except UnicodeEncodeError as e: raise MenuError(f"{where}: the game's fonts have no {text[e.start]!r}") from None
         return text
 
+    def table_script(self, name):
+        # Resolve mod keys after player and venue ids have been allocated. Never persist installation-specific ids.
+        cells = []
+        for i, v in enumerate(self.tables[name]):
+            w = f"menus.tables.{name}[{i}]"
+            if isinstance(v, str): cells.append(quoted(self.plain(w, v)))
+            elif isinstance(v, dict) and len(v) == 1 and next(iter(v)) in PICTURES:
+                kind, ref = next(iter(v.items()))
+                if type(ref) not in (int, str): raise MenuError(f"{w}: expected a name or number")
+                cells.append(self.thing(w, kind, ref))
+            else:
+                number(w, v, 0, 1000000)
+                cells.append(str(v))
+        return f"function modTable_{name}(i) {{ var cells = [{', '.join(cells)}]; return cells[int(i)]; }}"
+
     def expression(self, where, text) -> str:
         """As script; raises for anything but numbers, texts, the mod's values, FUNCTIONS and SIGNS."""
         if isinstance(text, bool): return "1" if text else "0"
@@ -179,6 +204,9 @@ class Pack:
                 out.append(word)
             elif word in ("true", "false"): out.append("1" if word == "true" else "0")
             elif word in FUNCTIONS: out.append({"int": "int"}.get(word, f"mod_{word}"))
+            elif self.used_tables is not None and word in self.tables:
+                self.used_tables.add(word)
+                out.append(f"modTable_{word}")
             elif word in self.values: out.append(f'modV["{self.scope}{word}"]')
             elif word in FOCUS and self.in_parts: out.append(FOCUS[word])
             elif word in ("item", "item_name") and self.each: out.append(f"this.{word}")
@@ -311,8 +339,14 @@ class Pack:
             if type(v) is not int: raise MenuError(f"{where}.{k} must be a whole number")
             out[k] = str(v)
         start = m.get("head_start", [0, 0])
-        if not isinstance(start, list) or len(start) != 2 or any(type(v) is not int or not 0 <= v <= 20 for v in start): raise MenuError(f"{where}.head_start must be two whole numbers from 0 to 20, home first")
-        out["starthome"], out["startaway"] = map(str, start)
+        if not isinstance(start, list) or len(start) != 2:
+            raise MenuError(f"{where}.head_start must be two whole numbers from 0 to 20, home first")
+        for side, v in zip(("starthome", "startaway"), start):
+            if isinstance(v, dict):
+                expr = self.thing(f"{where}.head_start", "", v)
+                out[side] = f"mod_min(20, mod_max(0, int({expr})))"
+            elif type(v) is int and 0 <= v <= 20: out[side] = str(v)
+            else: raise MenuError(f"{where}.head_start must be two whole numbers from 0 to 20, home first")
         pads = m.get("pads", ["home"])
         if not isinstance(pads, list) or not len(pads) <= 4 or any(p not in PAD_SIDES for p in pads): raise MenuError(f"{where}.pads must be up to four of home, away and none, controller 1 first")
         out["pads"] = "[" + ", ".join(f"({PAD_SIDES[p]})" for p in (pads + ["none"] * 4)[:4]) + "]"
@@ -398,6 +432,7 @@ class Pack:
     def screen(self, where, s) -> str:
         """Everything of a screen but its picture, as script."""
         self.results = set()
+        self.used_tables = set()
         self.paused = s.get("pause", False)
         if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
         r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x", "columns", "column_step"})
@@ -443,7 +478,9 @@ class Pack:
         rest = [f"modColumns = {cols};", f"modRows = {rows};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
                 f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"]
         self.paused = False
-        return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
+        tables = [self.table_script(n) for n in sorted(self.used_tables)]
+        self.used_tables = None
+        return "\n".join([self.values_script(), *tables, *rest])  # the values last: by now it is known which results of a match are read
 
 
 ENDS = {"time": 5, "goals": 5, "gamebreaker points": 4, "trick points": 10000, "goal difference": 2, "back to basics": 5, "panna": 4}  # and the usual target
@@ -481,7 +518,7 @@ def schema() -> dict:
                obj(("ask", "answers"), ask=text, answers={"type": "array", "items": obj(("text",), text=text, do=do), "minItems": 1, "maxItems": 3}),
                obj(("match",), match=obj(("home", "away", "then"), home=thing, away=thing, stadium=thing, home_players=four, away_players=four,
                    difficulty={"oneOf": [{"enum": list(DIFFICULTY)}, obj(("value",), value=expr)]}, end={"enum": list(ENDS)}, target=amount(1, 1000000), seconds=amount(10, 3600),
-                   ball=amount(1, 13), head_start={"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 20}, "minItems": 2, "maxItems": 2},
+                   ball=amount(1, 13), head_start={"type": "array", "items": amount(0, 20), "minItems": 2, "maxItems": 2},
                    pads={"type": "array", "items": {"enum": list(PAD_SIDES)}, "maxItems": 4}, then={"type": "string"}))]
     row = obj(("text",), text=text, value=text, do=do, toggle={"type": "string"},
               choice=obj(("value", "options"), value={"type": "string"}, options={"type": "array", "items": text, "minItems": 2, "maxItems": 64}),
@@ -495,6 +532,8 @@ def schema() -> dict:
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
     clip = obj(x=num(-2000, 2000), y=num(-2000, 2000), scale=num(0.01, 20), colour=ink, visible={"type": "boolean"}, text=text)
     return {**obj(version={"type": "integer", "minimum": 1, "maximum": MENUS_VERSION}, values=names({"type": ["number", "boolean", "string"]}),
+                  tables=names({"type": "array", "minItems": 1, "maxItems": MAX_ROWS,
+                                "items": {"oneOf": [text, num(0, 1000000), *[obj((k,), **{k: {"type": ["integer", "string"]}}) for k in PICTURES]]}}),
                   saved={"type": "array", "items": {"type": "string"}, "description": "the values that go with the player's save"},
                   texts=names(obj(("en",), **{l: text for l in LANGUAGES})), screens={**names(ref("screen")), "propertyNames": {"pattern": "^[a-z][a-z0-9]{0,15}$"}},
                   on=obj(**{n: do for n in EVENT_NAMES}), add=names(rows), change=names(obj(clips=names(clip), texts=names(text)))),
