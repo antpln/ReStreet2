@@ -130,6 +130,12 @@ void commands() {
           "a draw must advance the saved stream or report a full table");
     clear();
     check(send("NavTo?sub=navTo&currentId=f_MAIN_0350_bnext_MAIN") == "-", "the game's own ways stay");
+    const std::string save = "NavTo?sub=navTo&currentId=f_BOOT_0100_bdone_TB";
+    check(send(save) == "-", "the game's own save goes where it always does");
+    set_value("menu.saved", "XCLUB:shop:f_bg_x:MAIN");
+    check(send("NavTo?sub=navTo&currentId=f_BOOT_0300_bdone_TB") == "-", "a screen on the way to the save stays the game's");
+    check(send(save).find("startAtSection=XCLUB&startAtSubSection=shop&") == 0, "a save a mod asked for goes on to the mod's screen");
+    check(send(save) == "-", "once");
 }
 
 // Goals are noted in order while a mod waits for them, from the match's own count, and never through a pointer that leads nowhere.

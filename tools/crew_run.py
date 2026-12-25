@@ -63,7 +63,7 @@ LOOK = {"like": "f_RTS_i_Swap", "background": "f_bg_RTS"}
 
 
 def put(**v): return {"set": v}
-def go(key): return {"open": key, "replace": True}
+def go(key, **more): return {"open": key, "replace": True, **more}
 def when(test, *yes, other=()): return {"if": test, "then": list(yes), "else": list(other)}
 def ref(expr): return {"value": expr}
 def pull(name, of): return {"random": name, "of": of, "stream": "seed"}
@@ -237,7 +237,7 @@ class Mode:
         base = {"x": 138, "width": 100, "size": 25, "colour": "#333333", "if": test}
         return [{**base, "text": "{wins}/%d" % WINS, "y": 360}, {**base, "text": '{lives} {lives == 1 ? "life" : "lives"}', "y": 389}]
 
-    def rows(self, cards=0): return {"x": 280, "y": 374, "step": 29, "count": 2, "value_x": 480, "cards": cards}
+    def rows(self, cards=0, **more): return {"x": 280, "y": 374, "step": 29, "count": 2, "value_x": 480, "cards": cards, **more}
 
     def beside(self, at, k, words, short="0"):
         """What a row costs, at its right end: white on the game's brush while the cursor is on it, which is at `at` then."""
@@ -290,7 +290,7 @@ class Mode:
         crew = [{"group": card, "x": 100 + 84 * i, "y": ref(f"cursor == {i} ? 150 : 162"), **grow(i, 92, 80, 4)} for i, card in enumerate(crew_cards("active"))]
         mean = lambda x: f"int((c0{x} + c1{x} + c2{x} + c3{x}) / 4 + 0.5)"
         show = lambda x: f"cursor > 3 ? {mean(x)} : ({one_of('cursor', [p + x for p in CREW])})"
-        s["start"] = {"title": self.title, **LOOK, "rows": self.rows(4),
+        s["start"] = {"title": self.title, **LOOK, "rows": self.rows(4, first=4),
                       "items": [*[row(f"{i + 1}", **{"if": "active"}) for i in range(4)],
                                 row('{active ? "Continue" : "New run"}', when("active", when("at == 1", go("shop"), other=[go("match")]), other=self.new_run())),
                                 row('{active ? "Give up" : "How to play"}', when("active", {"ask": "End this run?", "answers": [{"text": "Keep playing"}, {"text": "Give up", "do": [put(active=0)]}]}, other=[{"open": "guide"}]))],
@@ -317,7 +317,7 @@ class Mode:
                               {"text": amount, "x": 112, "y": 4, "width": 128, "align": "right", "size": 24, "colour": INK}], "x": 108, "y": 138 + 46 * k, "if": test}
         s["result"] = {"title": '{active ? (won ? "Victory" : "Defeat") : (won ? "Champions" : "Run over")}', **LOOK, "rows": {**self.rows(), "count": 1},
                        "open": [when("at == 2", *self.settle())],
-                       "items": [row('{active ? (won ? "Shop" : "Next match") : "Done"}', when("active", when("won", go("shop"), other=[go("match")]), other=[go("start")]))],
+                       "items": [row('{active ? (won ? "Shop" : "Next match") : "Done"}', when("active", when("won", go("shop", save=True), other=[go("match", save=True)]), other=[go("start", save=True)]))],
                        "parts": [line(0, "Score", "{match_home_score} - {match_away_score}", 'active && match_state == "finished"'),
                                  line(0, "Match left", "", 'active && match_state != "finished"'), line(1, "Win", "+{pay}", "active && won"), line(2, "Style", "+{flair}", "active && won"),
                                  line(3, "{r1n}", "{d2cost}", "active && won && boss"),

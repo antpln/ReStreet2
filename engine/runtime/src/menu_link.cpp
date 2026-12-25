@@ -331,6 +331,12 @@ bool command(const std::string &text, std::string &answer) {
         answer = text.rfind("mod?sub=probe", 0) == 0 ? answer_probe(text) : answer_mod(text);
         return true;
     }
+    // A mod's screen that saves first (modOpen in menu_parts.as) goes by the game's saving screen, whose way on is the main menu
+    std::string saved;
+    if (text == "NavTo?sub=navTo&currentId=f_BOOT_0100_bdone_TB" && get_value("menu.saved", saved) && !saved.empty()) {
+        set_value("menu.saved", "");
+        return answer_go("NavTo?sub=navTo&currentId=_bgo:" + saved + "_", answer);
+    }
     return answer_go(text, answer);
 }
 

@@ -103,13 +103,17 @@ function modDress(p) {
 }
 
 // The place this screen is, for the way back. The stack is kept by the screen manager, which outlives the screens.
-function modOpen(to, fresh, replace) {
+function modOpen(to, fresh, replace, save) {
   if (fresh || _parent.modStack == undefined) { _parent.modStack = []; _parent.modDepth = 0; }
   if (!replace && _parent.modDepth < 16) {
     _parent.modStack[_parent.modDepth] = {to: _parent.setSection + ":" + _parent.setSubSection + ":" + _parent.setBackground + ":" + _parent.setContext, row: modCursor, top: modTop};
     _parent.modDepth = _parent.modDepth + 1;
   }
   _parent.modBackTo = undefined;
+  if (save) {  // by way of the game's own saving screen, which asks, saves and says what went wrong; menu_link.cpp leads it here again
+    command("mod?sub=set&key=menu.saved&value=" + to, modHere);
+    to = "BOOT:0100:f_bg_bootdefault:TB";
+  }
   _parent.Click("go:" + to);
 }
 

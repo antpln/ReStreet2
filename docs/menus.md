@@ -53,6 +53,7 @@ Turn the mod on, start the game and choose Street Run in the main menu. New run 
 - **Trade** brings a newcomer, and you choose who goes. **Unknown** does too, but you see who it is only after paying: a find, or a mistake.
 - Whoever takes the first place is the goalkeeper. Only defence and strength count there.
 - Every fifth crew is built around a star. Beat it and the star is in the next shop. Rerolls keep that star until you buy it or leave for the next match.
+- The game saves after every match, or asks to, as you set it. Continue in the Street Run menu goes on with a saved run.
 
 The names, looks, abilities, crews, grounds, balls and what decides a match are drawn during the run. The mod adds eight players of its own, who become the people of the
 next match; your teams and players stay as they are. The run goes with your save.
@@ -127,7 +128,7 @@ The game loads a separate set of menus during a match, so links between pause sc
 | `pause` | set to `true` for a screen that uses the pause menu’s panel, title font and rows during a match |
 | `like` | the screen of the game whose picture yours takes; `f_MAIN_i_0350` unless you say so |
 | `background` | a background of the game, such as `f_bg_default` |
-| `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values, `cards` for a line of cards, see below |
+| `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values, `cards` for a line of cards, see below, with cards `first` for the row the cursor starts on, from 0 |
 | `open` | actions done each time the screen opens |
 | `prompts` | the words next to the buttons: `select`, `back` |
 
@@ -224,7 +225,7 @@ memory card, and come back when that save is loaded:
 
 | Action | Does |
 |---|---|
-| `{"open": "club"}` | opens a screen of yours (add `"replace": true` to omit the current screen from Back history), or one of the game's: `{"open": "f_MAIN_i_0300", "background": "f_bg_options"}` |
+| `{"open": "club"}` | opens a screen of yours (add `"replace": true` to omit the current screen from Back history, and `"save": true` to save the game on the way, as the player set saving), or one of the game's: `{"open": "f_MAIN_i_0300", "background": "f_bg_options"}` |
 | `{"back": true}` | goes back to the screen before, with the cursor where it was. The back button does this too |
 | `{"set": {"wins": "wins + 1"}}` | changes values |
 | `{"random": "luck", "of": 6}` | a whole number from 0 to 5. The same steps give the same numbers. With `"stream": "seed"` they come from a row of their own, kept in your value `seed`, which starts as `""` |

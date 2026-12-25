@@ -279,6 +279,19 @@ class Behaviour(unittest.TestCase):
                           ({"art": "tape", "x": {"value": "page"}, "y": 0}, "must be a number")):
             Packs.bad(self, (*shop, "parts"), [part], why, data)
 
+    def test_the_first_row_and_a_save_on_the_way(self):
+        rows = [{"text": "card"}, {"text": "Go", "do": [{"open": "s", "replace": True, "save": True}]}, {"text": "B"}]
+        data = {"values": {}, "screens": {"s": {"title": "S", "rows": {"cards": 1, "count": 2, "first": 1}, "items": rows}}}
+        g = Game(M.Pack("a", data), "s", rows=2)
+        self.assertEqual(g.clip["modCursor"], 1)
+        g.press("next")
+        self.assertIn("go:BOOT:0100:f_bg_bootdefault:TB", str(g.clicks))
+        self.assertTrue(g.kept["menu.saved"].startswith("XA:s:"), g.kept)
+        row = ("screens", "s", "items", 1, "do")
+        Packs.bad(self, row, [{"open": "f_MAIN_i_0300", "save": True}], "save goes on to a screen of yours", data)
+        Packs.bad(self, row, [{"open": "s", "save": 1}], "must be true or false", data)
+        Packs.bad(self, ("screens", "s", "rows"), {"cards": 1, "count": 2, "first": 3}, "must be the number of a row", data)
+
     def test_a_picture_in_a_hidden_group_does_not_hold_up_the_others(self):
         data = {"values": {"on": 0}, "screens": {"s": {"title": "S", "items": [{"text": "Go", "do": [{"set": {"on": 1}}]}], "parts": [
             {"group": [{"picture": {"player": 5}, "x": 0, "y": 0}], "x": 0, "y": 0, "if": "on"}, {"picture": {"player": 6}, "x": 9, "y": 9}]}}}

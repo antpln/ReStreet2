@@ -264,10 +264,12 @@ class Pack:
             kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match", "ask", "dress", "shuffle") if k in a), None)
             if self.paused and kind in ("match", "ask"): raise MenuError(f"{w}: cannot use {kind} while paused")
             if kind == "open":
-                fields(w, a, {"open", "background", "context", "replace"})
-                replace = a.get("replace", False)
-                if not isinstance(replace, bool): raise MenuError(f"{w}.replace must be true or false")
-                out.append(f'modOpen("{self.target(w, a)}", {1 if native else 0}, {int(replace)});')
+                fields(w, a, {"open", "background", "context", "replace", "save"})
+                replace, save = a.get("replace", False), a.get("save", False)
+                for k, v in (("replace", replace), ("save", save)):
+                    if not isinstance(v, bool): raise MenuError(f"{w}.{k} must be true or false")
+                if save and (self.paused or a["open"] not in self.screens): raise MenuError(f"{w}: save goes on to a screen of yours, and not while paused")
+                out.append(f'modOpen("{self.target(w, a)}", {1 if native else 0}, {int(replace)}, {int(save)});')
             elif kind == "back": fields(w, a, {"back"}); out.append("modBack();")
             elif kind == "set":
                 fields(w, a, {"set"})
@@ -480,7 +482,7 @@ class Pack:
         self.used_tables = set()
         self.paused = s.get("pause", False)
         if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
-        r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x", "columns", "column_step", "cards"})
+        r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x", "columns", "column_step", "cards", "first"})
         for k in ("x", "y", "value_x"):
             if k in r: number(f"{where}.rows.{k}", r[k], 0, 640)
         if "step" in r: number(f"{where}.rows.step", r["step"], 8, 200)
@@ -491,6 +493,8 @@ class Pack:
         if "column_step" in r: number(f"{where}.rows.column_step", r["column_step"], 8, 640)
         items, cards = s.get("items", []), r.get("cards", 0)
         if type(cards) is not int or not 0 <= cards <= 14: raise MenuError(f"{where}.rows.cards must be a whole number from 0 to 14")
+        first = r.get("first", 0)
+        if type(first) is not int or first and not 0 < first < (len(items) if cards and isinstance(items, list) else 0): raise MenuError(f"{where}.rows.first must be the number of a row, from 0, on a screen with cards")
         if cards:
             if cols > 1: raise MenuError(f"{where}.rows: cards stand in a line of their own; leave columns out")
             if not isinstance(items, list) or not cards < len(items) <= cards + r.get("count", 4): raise MenuError(f"{where}: with cards every row has its place: {cards} cards, then 1 to {r.get('count', 4)} rows")
@@ -569,7 +573,7 @@ class Pack:
         self.in_parts = False
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
-        rest = [f"modColumns = {cols}; modCards = {cards};", f"modHolders = [{', '.join(holders)}];", f"modThings = [{', '.join(things)}];", f"modRows = {rows};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
+        rest = [f"modColumns = {cols}; modCards = {cards}; modCursor = {first};", f"modHolders = [{', '.join(holders)}];", f"modThings = [{', '.join(things)}];", f"modRows = {rows};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
                 f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} modTitle = {self.text(f'{where}.title', s['title'])}; }}"]
         self.paused = False
         tables = [self.table_script(n) for n in sorted(self.used_tables)]
@@ -607,7 +611,7 @@ def schema() -> dict:
     ink = {"type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"}
     four = {"type": "array", "items": thing, "minItems": 4, "maxItems": 4, "description": "the goalkeeper first"}
     do = {"type": "array", "items": ref("action")}
-    actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}, replace={"type": "boolean"}), obj(("back",), back={"const": True}),
+    actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}, replace={"type": "boolean"}, save={"type": "boolean"}), obj(("back",), back={"const": True}),
                obj(("set",), set=names(expr)), obj(("random", "of"), random={"type": "string"}, of=expr, stream={"type": "string"}), obj(("shuffle",), shuffle={"type": "string"}),
                obj(("dress",), dress=obj(("player", "like", "last_name", "stats"), player={"type": "string"}, like=thing, kit=thing, first_name=text, last_name=text, number=expr, position=expr,
                    stats=obj(tuple(DRESS_STATS), **{k: expr for k in DRESS_STATS}))), obj(("sound",), sound={"type": "string", "pattern": "^k[A-Z][A-Z0-9_]+$"}),
@@ -633,7 +637,7 @@ def schema() -> dict:
     part = {"oneOf": [*drawn(0, 0), obj(("text", "in"), text=text, outline={"type": "boolean"}, **{"in": {"type": "string"}, "if": expr}),
                       obj(("group", "x", "y"), group={"type": "array", "minItems": 1, "items": {"oneOf": drawn(-640, -480)}}, x=moved(-640, 1280), y=moved(-480, 960), scale=moved(1, 1000), opacity=moved(0, 100), **{"if": expr})]}
     screen = obj(("title",), title=text, pause={"type": "boolean"}, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
-                 rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), columns={"type": "integer", "minimum": 1, "maximum": 14}, column_step=num(8, 640), cards={"type": "integer", "minimum": 0, "maximum": 14}, count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
+                 rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), columns={"type": "integer", "minimum": 1, "maximum": 14}, column_step=num(8, 640), cards={"type": "integer", "minimum": 0, "maximum": 14}, first={"type": "integer", "minimum": 0}, count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
     clip = obj(x=num(-2000, 2000), y=num(-2000, 2000), scale=num(0.01, 20), colour=ink, visible={"type": "boolean"}, text=text)
     return {**obj(version={"type": "integer", "minimum": 1, "maximum": MENUS_VERSION}, values=names({"type": ["number", "boolean", "string"]}),
