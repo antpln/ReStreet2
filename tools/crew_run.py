@@ -373,12 +373,12 @@ STAR_LEVEL = "min(88, level + 13)"
 DIFFICULTY = "min(3, int((wins + 1) / 4))"
 WIN_PAY = "340 + wins * 15"
 STYLE_PAY = "int(400 * match_home_points / (match_home_points + 4000) / 10) * 10"
-ODDS = ("max(28, 48 - wins * 2)", "max(56, 76 - wins * 2)", "max(76, 90 - wins)")  # below: an upgrade, a trade, a reshape; above: an unknown
+ODDS = ("max(26, 44 - wins * 2)", "max(56, 74 - wins * 2)", "max(76, 90 - wins)")  # below: an upgrade, a trade, a reshape; above: an unknown
 UPGRADE_GAIN, UPGRADE_COST = "8 + x", "({gain} * 16 + wins * 8)"
-RESHAPE_GAIN, RESHAPE_COST, RESHAPE_LOSS = "20 + x", "(180 + wins * 8)", 0.4
+RESHAPE_GAIN, RESHAPE_COST, RESHAPE_LOSS = "20 + x", "(180 + wins * 8)", 0.36
 TRADE_LEVEL, TRADE_COST = "level - 4 + {gain}", "250 + {gain} * 35 + wins * 10"
 UNKNOWN_GAIN, UNKNOWN_COST = "x < 40 ? 6 + int(x / 4) : int((x - 40) / 6) - 14", "300 + wins * 10"
-STAR_COST = "900 + wins * 40"
+STAR_COST = "800 + wins * 32"
 
 
 def build(name, title): return Mode("".join(c if c.isalnum() else "_" for c in name.lower()), title).content()
