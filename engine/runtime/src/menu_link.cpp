@@ -111,8 +111,8 @@ bool find_row(const Table &t, std::uint32_t id, std::uint32_t &row) {
 // How long a text may be that takes the place of the one at `at`: up to the next text, which one zero must part from it.
 std::uint32_t room(std::uint32_t at) {
     std::uint32_t end = at;
-    while (end < at + 64u && g_ram[end]) ++end;
-    while (end < at + 64u && !g_ram[end]) ++end;
+    while (end < std::min(at + 64u, 0x2000000u) && g_ram[end]) ++end;
+    while (end < std::min(at + 64u, 0x2000000u) && !g_ram[end]) ++end;
     return end > at ? end - at - 1u : 0u;
 }
 
@@ -143,6 +143,9 @@ std::string dress(const std::string &text) {
         std::string &name = word_of[k];
         const std::uint32_t at = names.texts + half(names.cell(row, 1u + k));
         if (!argument(text, k ? "first" : "last", name) || name.empty() || !plain(name)) return "error=wrong name";
+        for (std::uint32_t r = 0; r < names.count; ++r)
+            for (std::uint32_t j = 0; j < 2u; ++j)
+                if ((r != row || j != k) && names.texts + half(names.cell(r, 1u + j)) == at) return "error=shared player name";
         if (name.size() > room(at)) return "error=no room for the name";
     }
     for (std::uint32_t k = 0; k < 2u; ++k) {
@@ -194,7 +197,7 @@ std::string answer_mod(const std::string &text) {
             get_value(row, value);
         }
         const std::uint32_t x = next_random(static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
-        set_value(row, std::to_string(x ? x : 1u));
+        if (const std::string why = set_value(row, std::to_string(x ? x : 1u)); !why.empty()) return "error=" + why;
         return "value=" + std::to_string(n ? static_cast<std::uint32_t>(static_cast<std::uint64_t>(x) * n >> 32) : 0u);
     }
     return "error=unknown command";
