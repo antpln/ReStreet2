@@ -31,7 +31,7 @@ building and lighting stadiums, checking a pack from a script or agent, and veri
 | change a number in a game table (rules, stats, prices) | `tables` | `new rules` |
 | change a value the running game uses | `memory` | `new memory` |
 | replace a whole file of the disc | `files/` | by hand |
-| change menus, add rows and screens, start matches from them | [`content.json` menus](menus.md) | `new menu-style`, `menu-entry`, `menu-list`, `menu-match`, `menu-tour` |
+| change menus, add rows and screens, start matches from them | [`content.json` menus](menus.md) | `new menu-style`, `menu-entry`, `menu-list`, `menu-match`, `menu-tour`, `campaign` |
 | change what the game's code does | `game/code-edits.json` | below |
 | new engine features, graphics, input, pages | `engine/` | below |
 

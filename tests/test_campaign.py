@@ -98,6 +98,35 @@ class Campaign(unittest.TestCase):
             result = self.finish(k).clip["modV"]
             self.assertEqual((result["paid"], result["bond0"]), expected)
 
+    def test_a_hurt_player_recovers_only_on_the_bench(self):
+        k = self.draft()
+        hurt = {}
+        for seed in range(0, 8192, 97):  # a tired team against bruisers: some games hurt somebody, and never without a cost
+            v = self.play("result", {**k, "match.state": "finished", "match.winner": "home", "match.home_score": "4", "match.away_score": "0",
+                                     "match.home_goals": "4", "match.away_goals": "0", "match.home_shots": "6"}, pending=1, seed=seed, energy=1, style=3).clip["modV"]
+            self.assertEqual([v[f"h{i}"] for i in range(4)], [C.KNOCK * int(v["knock"] and v["hurt"] == i) for i in range(4)])
+            hurt[v["knock"]] = hurt.get(v["knock"], 0) + 1
+        self.assertTrue(hurt[0] > 10 and hurt[1] > 10, hurt)
+        k = self.play("start", k, h1=2, energy=6, trust=0, cash=2, style=0).kept
+        self.assertIn("headstarthome=0&headstartaway=1", " ".join(self.play("fixtures", k, "next").clip["commands"]))
+        treated = self.play("camp", k, "next").clip["modV"]
+        self.assertEqual((treated["h1"], treated["cash"]), (0, 0))
+        g = self.play("player1", k, "down", "next")
+        self.assertEqual((g.clip["modV"]["h1"], g.clip["modV"]["k1"]), (0, 2))
+        self.assertIn("headstarthome=0&headstartaway=0", " ".join(self.play("fixtures", g.kept, "next").clip["commands"]))
+        for left in (1, 0):
+            g = self.finish(g.kept)
+            self.assertEqual(g.clip["modV"]["k1"], left)
+
+    def test_the_captain_answers_the_rivals_style(self):
+        k = self.draft()
+        kind = self.play("scout", k).clip["modV"]["slot"]
+        def after(style, winner="home"): return self.play("result", {**k, "match.state": "finished", "match.winner": winner}, pending=1, style=style, energy=6).clip["modV"]
+        other = [after(s) for s in range(4) if s != kind]
+        self.assertTrue(all(after(kind)["xp"] == v["xp"] + 1 for v in other))
+        for style, field, winner in ((0, "energy", "home"), (1, "cash", "home"), (2, "trust", "away")):
+            if style != kind: self.assertEqual(after(style, winner)[field], after(3 if kind != 3 else (style + 1) % 3, winner)[field] - 1)
+
     def test_refuse_unsafe_tables(self):
         for key, values in (("a", []), ("true", [1]), ("a", [{"player": {"value": "3"}}]),
                             ("bad.key", [0]), ("a", ["a&b"]), ("a", [None])):

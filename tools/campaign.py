@@ -13,6 +13,12 @@ BUILDS = (
     (("Interceptor", "Enforcer", "Libero", "Marker"), (3, 43, 21, 62), (63, 44, 56, 75, 68)),
     (("Winger", "Engine", "Artist", "Architect"), (15, 51, 22, 40), (70, 61, 74, 52, 52)),
     (("Runner", "Target", "Dribbler", "Poacher"), (61, 42, 29, 41), (73, 75, 67, 32, 57)))
+# A build's place in its role (0 to 3) is its type. A captain of the same type as the rivals' style cancels what the style does.
+TYPES = ["Quick", "Strong", "Flair", "Sharp"]
+STYLES = [("Pressing", "The game costs one more energy."), ("Wall", "A win pays one cash less."),
+          ("Showboats", "A defeat costs one more trust."), ("Bruisers", "Knocks are far more likely.")]
+HURT = "h0 + h1 + h2 + h3"
+KNOCK = 2  # games a hurt player must sit out
 LEAGUES = ["Back Alley", "District Cup", "City League", "Regional League", "National League"]
 RIVALS = [("Australia", 0), ("Scotland", 190), ("Greece", 180), ("Mexico", 70), ("USA", 110),
           ("Cameroon", 160), ("Sweden", 170), ("Nigeria", 80), ("Portugal", 90), ("Germany", 40),
@@ -76,7 +82,7 @@ def roll(**draws):
 
 
 def draw():
-    return roll(op=2, pitch=8, second=7, target=3, offer=4, contract=3, ball=13) + [
+    return roll(op=2, style=4, pitch=8, second=7, target=3, offer=4, contract=3, ball=13) + [
         put(second="(pitch + 1 + second) % 8", tier="int(wins / 3)", boss="wins % 3 == 2 ? 1 : 0",
             rival="tier * 3 + (boss ? 2 : op)", level="min(3, int((tier + boss) / 2))")]
 
@@ -86,6 +92,7 @@ def build(name, title):
     t = dict(roles=list(ROLES), leagues=LEAGUES, ranks=["Rookie", "Pro", "Quick", "Power"],
              rivals=[x for x, _ in RIVALS], sides=[n for _, n in RIVALS],
              cities=[x for x, _ in PITCHES], grounds=[{"stadium": v} for _, v in PITCHES],
+             types=TYPES, styles=[x for x, _ in STYLES], threats=[x for _, x in STYLES],
              perks=["Rest +1 after play", "Loss pays 2 more", "Win earns 2 more XP", "Win earns 3 more fans"],
              contacts=["Nia", "Sol", "Kit", "Paz"], trades=["kit maker", "scout", "coach", "film crew"],
              stakes=["cash", "fans", "XP", "cash"], asks=["Win by two", "Keep a clean sheet", "Take six shots", "Win on Spotlight", "Score four goals", "Win with the captain"],
@@ -96,9 +103,9 @@ def build(name, title):
              op=0, pitch=0, second=0, target=0, offer=0, contract=0, ball=0, tier=0, boss=0, rival=0, level=0,
              route=0, us=0, them=0, won=0, bonus=0, last=0, trained=0, camp=0, offset=0, actor=0, stake=1, contact=0, task=0, payout=0,
              deal=0, success=0, paid=0, bond=0, links=0, recruit=0, grade=0, fee=0, prize=0,
-             doctor=0, tutor=0, crowd=0, caller=0, past=0, promise=0, chain=0)
+             style=0, knock=0, hurt=0, doctor=0, tutor=0, crowd=0, caller=0, past=0, promise=0, chain=0)
     for i in range(4):
-        v.update({f"bond{i}": 0, f"p{i}": 4*i, f"b{i}": 4*i+1, f"r{i}": 0, f"s{i}": 0})
+        v.update({f"bond{i}": 0, f"p{i}": 4*i, f"b{i}": 4*i+1, f"r{i}": 0, f"s{i}": 0, f"h{i}": 0, f"k{i}": 0})
     s = {}
     reset = {k: x for k, x in v.items() if k not in ("runs", "best", "titles", "seed")}
     new = [put(**reset), put(runs="runs + 1", seed="(runs * 331 + 97) % 8192", cash="4 + min(4, int(best / 3))", active=1),
@@ -148,13 +155,14 @@ def build(name, title):
 
 
 def squad(s):
-    rows = [row(role, go(f"player{i}"), value="{names(p%d)}" % i) for i, role in enumerate(ROLES)]
+    rows = [row(role, go(f"player{i}"), value='{names(p%d) + (h%d ? " (hurt)" : "")}' % (i, i)) for i, role in enumerate(ROLES)]
     s["roster"] = page("Squad", rows + [row("Back", go("club"))],
         [note("Captain   {names("+select("p","captain")+")}", 280),
          note("Links {links}/3   Trust {trust}/6", 311, colour=RED, size=19)], [lineup()])
     for i, role in enumerate(ROLES):
         p, b, r, reserve = f"p{i}", f"b{i}", f"r{i}", f"s{i}"
         swap = [put(slot=p), put(**{p: b, b: "slot"}), put(slot=r), put(**{r: reserve, reserve: "slot"}),
+                put(slot=f"h{i}"), put(**{f"h{i}": f"k{i}", f"k{i}": "slot"}),
                 put(energy="min(6, energy + 2)", trust="max(0, trust - 1)", camp=1)]
         shown = f"(cursor == 1 ? {b} : {p})"
         rank = f"(cursor == 1 ? {reserve} : {r})"
@@ -177,10 +185,10 @@ def squad(s):
             [art("player", f"faces(cursor == 1 ? {b} : {p})"),
              note("{ranks("+rank+")}  {builds("+shown+")}  / {xp} XP", 114, size=18, colour=RED),
              note("{cards("+idx+")}", 266, size=18), note("{ratings("+idx+")}", 290, size=18),
-             note("{perks("+p+" % 4)}", 316, size=18, colour=RED, **{"if": "cursor != 1"}),
-             note("Swap: +2 energy, -1 trust", 316, size=18, colour=RED, **{"if": "cursor == 1"})], y=154)
+             note("{types("+p+" % 4)}: {perks("+p+" % 4)}", 316, size=18, colour=RED, **{"if": "cursor != 1"}),
+             note('{k%d ? "Still hurt: " + k%d + " to sit out" : "Swap: +2 energy, -1 trust"}' % (i, i), 316, size=18, colour=RED, **{"if": "cursor == 1"})], y=154)
     s["camp"] = page("Clubhouse", [
-        row("Physio", when("cash >= 2 && energy < 6", put(cash="cash - 2", energy="min(6, energy + 3)")), value="2 cash"),
+        row("Physio", when(f"cash >= 2 && (energy < 6 || {HURT} > 0)", put(cash="cash - 2", energy="min(6, energy + 3)", h0=0, h1=0, h2=0, h3=0)), value="2 cash"),
         row("Team meal", when("cash >= 2 && trust < 6", put(cash="cash - 2", trust="min(6, trust + 2)")), value="2 cash"),
         row("Drills", when("energy >= 2 && !camp", put(energy="energy - 2", xp="min(99, xp + 3)", camp=1)),
             value='{camp ? "Used" : "2 energy"}'),
@@ -188,7 +196,7 @@ def squad(s):
         row("Back", go("club"))], [
         note("{cash} cash   {rep} fans   {xp} XP", 280, size=19),
         *[note(text, 310, colour=RED, size=18, **{"if": f"cursor == {i}"}) for i, text in enumerate([
-            "Energy {energy}/6    Gain 3", "Trust {trust}/6    Gain 2", "+3 XP instead of rotation", "Lives {lives}/3    Gain 1", "Drills or rotate once per game"])]])
+            "Energy {energy}/6    Gain 3, heal knocks", "Trust {trust}/6    Gain 2", "+3 XP instead of rotation", "Lives {lives}/3    Gain 1", "Drills or rotate once per game"])]])
 
 
 def lineup():
@@ -208,12 +216,19 @@ def fixtures(s):
     s["fixtures"] = page("Vs {rivals(rival)}", [
         row("Local game", *play(0), value="To {3 + target}"),
         row("Spotlight", *play(1), value="{90 + target * 30} sec"),
+        row("Scouting", go("scout"), value="{styles(style)}"),
         row("Back", go("club"))],
         [art("team", "sides(rival)"), art("stadium", "grounds(cursor == 1 ? second : pitch)", 207, 140),
-         note("{cities(cursor == 1 ? second : pitch)}   Start {us} - {them}", 223, size=20),
-         note("Win: {cursor == 1 ? 5 : 3} cash   CPU {min(3, level + (cursor == 1 ? 1 : 0)) + 1}/4", 252, size=19),
-         note("Bonus: {contracts(contract)}", 282, size=18, colour=RED), note('{deal ? asks(task) : "Energy " + energy + "/6   Trust " + trust}', 309, size=18)],
-        [lineup(), put(us="max(boost, trust + links >= 6 ? 1 : 0)", them="max(risk, energy < 2 ? 1 : 0) + (deal == 2 ? 1 : 0)")])
+         note("{cities(cursor == 1 ? second : pitch)}   Start {us} - {them}", 243, size=18),
+         note("Win: {(cursor == 1 ? 5 : 3) - (style == 1 ? (slot == 1 ? 0 : 1) : 0)} cash   CPU {min(3, level + (cursor == 1 ? 1 : 0)) + 1}/4", 266, size=18),
+         note("Bonus: {contracts(contract)}", 289, size=18, colour=RED), note('{deal ? asks(task) : "Energy " + energy + "/6   Trust " + trust}', 312, size=18)],
+        [lineup(), put(us="max(boost, trust + links >= 6 ? 1 : 0)", them="max(risk, energy < 2 ? 1 : 0) + (deal == 2 ? 1 : 0) + (%s > 0 ? 1 : 0)" % HURT)], y=122)
+    s["scout"] = page("{styles(style)}", [row("Back", go("fixtures")), row("Change captain", go("roster"))], [
+        note("{threats(style)}", 205, size=19, width=280, lines=2),
+        note("A {types(style)} captain cancels it, and a win earns one more XP.", 246, size=18, width=280, lines=2),
+        note('{names('+select("p", "captain")+')}: {types(slot)}{slot == style ? ", ready" : ""}', 290, size=19, colour=RED),
+        note('{'+HURT+' > 0 ? "A hurt starter: rivals start +1" : ""}', 315, size=17),
+        art("team", "sides(rival)")], [lineup()])
     s["plan"] = {"pause": True, "title": "MATCH PLAN", "items": [row("Back", {"back": True})],
                  "parts": [note("{leagues(tier)} vs {rivals(rival)}", 214, x=123),
                            note("Bonus: {contracts(contract)}", 250, x=123, colour=RED),
@@ -239,7 +254,7 @@ def stories(s, deck):
         row("Trialist", go("trial"), value="{names(recruit)}")],
         [note("Cash {cash}   Fans {rep}   XP {xp}", 230, size=19),
          note("Trust {trust}   Energy {energy}   Lives {lives}", 259, size=19),
-         note("In {cities(pitch)} with {names(actor)}", 301, size=18, colour=RED),
+         note('{knock ? names('+select("p", "hurt")+') + " is hurt" : "In " + cities(pitch) + " with " + names(actor)}', 301, size=18, colour=RED),
          art("player", "faces(cursor == 2 ? recruit : actor)")])
 
 
@@ -253,12 +268,12 @@ def opportunities(s):
         row("Make a promise", put(deal=1, due=0, promise="captain"), go("club")),
         row("Double stakes", put(deal=2, due=0, promise="captain"), go("club")),
         row("Other stops", go("story"))], [
-        note("The {trades(contact)} wants a favour against {rivals(rival)}. Bond {bond}/3.", 116, width=270, lines=3, size=18),
-        note("{asks(task)}", 183, colour=RED, size=20),
+        note("The {trades(contact)} wants a favour against {rivals(rival)}. Bond {bond}/3.", 112, width=270, lines=3, size=18),
+        note("{asks(task)}", 172, colour=RED, size=20),
         note("Earn {payout * (cursor == 1 ? 2 : 1)} {stakes(contact)} or lose {cursor == 1 ? 2 : 1} trust", 295, size=18),
         note("Double: rivals start +1", 320, size=16, colour=RED),
-        art("team", "sides(rival)")], y=222)
-    hires = [when(f"offer == {i}", put(**{f"b{i}": "recruit", f"s{i}": "grade"})) for i in range(4)]
+        art("team", "sides(rival)")], y=208)
+    hires = [when(f"offer == {i}", put(**{f"b{i}": "recruit", f"s{i}": "grade", f"k{i}": 0})) for i in range(4)]
     s["trial"] = page("Trial day", [
         row("Sign", when("cash >= fee", *hires, put(cash="cash - fee", due=0), go("roster")), value="{fee} cash"),
         row("Other stops", go("story"))], [
@@ -300,6 +315,13 @@ def payment():
                  put(deal=0))]
 
 
+def knocks():
+    # Tired teams get hurt. Players on the bench recover, a hurt one who plays on does not.
+    return [put(**{f"k{i}": f"max(0, k{i} - 1)" for i in range(4)}), *roll(knock=12, hurt=4),
+            put(knock="match_state == \"finished\" && knock < 1 + (energy < 2 ? 2 : 0) + (style == 3 && slot != 3 ? 4 : 0) ? 1 : 0"),
+            *[when(f"knock && hurt == {i}", put(**{f"h{i}": KNOCK})) for i in range(4)]]
+
+
 def settle(s):
     reward = [
         lineup(),
@@ -307,12 +329,13 @@ def settle(s):
             won='match_state == "finished" && match_winner == "home" ? 1 : 0',
             bonus='match_state == "finished" && (contract == 0 ? match_home_goals >= 3 : (contract == 1 ? match_away_goals <= 1 : match_home_shots >= 5)) ? 1 : 0'),
         put(wins="wins + won", lives="lives - (1 - won)", streak="won ? streak + 1 : 0", best="max(best, wins)",
-            xp="min(99, xp + 1 + tutor + won + bonus * 2 + (slot == 2 ? won * 2 : 0))",
-            cash="min(99, cash + (won ? 3 + route * 2 : (slot == 1 ? 3 : 1)))",
+            xp="min(99, xp + 1 + tutor + won + bonus * 2 + (slot == 2 ? won * 2 : 0) + (slot == style ? won : 0))",
+            cash="min(99, cash + (won ? 3 + route * 2 - (style == 1 && slot != 1 ? 1 : 0) : (slot == 1 ? 3 : 1)))",
             rep="min(99, rep + won * (1 + crowd * 2 + route + (slot == 3 ? 3 : 0)) + bonus)",
-            energy="min(6, max(0, energy - 2) + (slot == 0 ? 1 : 0) + doctor + boss * won * 2)",
-            trust="min(6, max(0, trust + (won ? 1 : (0 - 1))))"),
+            energy="min(6, max(0, energy - 2 - (style == 0 && slot != 0 ? 1 : 0)) + (slot == 0 ? 1 : 0) + doctor + boss * won * 2)",
+            trust="min(6, max(0, trust + (won ? 1 : (style == 2 && slot != 2 ? 0 - 2 : 0 - 1))))"),
         *payment(),
+        *knocks(),
         put(prize="won && boss && wins < 15 ? 1 : 0"),
         when("wins >= 15 || lives <= 0", put(active=0, titles="titles + (wins >= 15 ? 1 : 0)"),
              other=next_stop())]

@@ -6,7 +6,7 @@ file format, no change to the engine.
 ## Your first menu
 
 ```sh
-./restreet sdk new menu-entry my-menu        # also: menu-style, menu-list, menu-match, menu-tour
+./restreet sdk new menu-entry my-menu        # also: menu-style, menu-list, menu-match, menu-tour, campaign
 ./restreet sdk check my-menu
 ./restreet sdk menu test ~/.local/share/restreet/mods/my-menu/test.menu my-menu --out /tmp/my-menu
 ```
@@ -21,6 +21,7 @@ The first line prints the folder it made. The last one plays the game without a 
 | `menu-list` | a list of teams, a choice that is remembered, a toggle, five languages |
 | `menu-match` | a match set up from a menu, and its result |
 | `menu-tour` | a career with three matches, a team picker and saved progress |
+| `campaign` | Last Stop, a run through five leagues with a drafted squad, generated fixtures and encounters |
 
 ## Play a tour
 
@@ -37,6 +38,24 @@ Progress goes with the next game save. Quitting a match, drawing or losing leave
 The generated `test.menu` takes the main menu route with just this mod active, tries a locked match, picks a team and cancels a reset.
 To make your own tour, edit the opponents, venues and rules in `content.json`. Keep the picker’s filter in sync with the opponent numbers from `sdk list teams`.
 The `pending` value identifies the match until the result screen counts it once. Continue replaces that screen so Back takes you out of the tour.
+
+## Play a campaign
+
+```sh
+./restreet sdk new campaign last-stop
+./restreet play
+```
+
+The first row of the main menu opens it. Draft four starters, then win three games in each of five leagues; three defeats end the run, and records stay.
+The mod's name decides its recruits, so another name makes other players. Each run draws its own fixtures and encounters and saves with your game.
+
+- **Between games** you pick one stop: an encounter, a promise to a contact who remembers you, or a trialist. Drills or one rotation fit in before the next game.
+- **Energy and trust** decide who starts a goal up. Every game costs energy; wins and meals build trust.
+- **Knocks**: tired players get hurt. While a hurt player starts, the rivals start a goal up. Rotate the player to the bench for two games, or pay the physio.
+- **Rival styles**: Scouting, under Fixtures, shows what the next rivals do and which type of captain cancels it.
+- **Promotions** give a lasting benefit. A Pro specialises once, in Quick feet or Power.
+
+The pack is plain `content.json`: change its tables, texts and values to make your own.
 
 ## Screens during a match
 
@@ -82,6 +101,7 @@ The game loads a separate set of menus during a match, so links between pause sc
 |---|---|
 | `version` | the version of this section, 1 |
 | `values` | what your menus remember: a number, `true` or `false`, or a text each starts as |
+| `tables` | lists your expressions read by position, such as `"cities": ["Rome", "Berlin"]` and then `cities(round)`: texts, numbers, or `{"player": "key"}`, `{"team": ...}`, `{"stadium": ...}`; up to 200 entries, the first is 0 |
 | `saved` | the names of the values that go with the player's save, such as `["wins"]` |
 | `texts` | texts in several languages |
 | `screens` | your screens, by name: lowercase letters and digits, up to 16 |
