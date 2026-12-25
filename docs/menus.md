@@ -220,7 +220,7 @@ gets a memory card and folders of its own, never yours.
 | `wait 60` | waits 60 frames, a little over a second |
 | `expect interactive.modV.wins 4` | fails unless a variable has this value |
 | `value interactive.modCursor` | writes a variable to `result.json` |
-| `shot name` | takes a picture |
+| `shot name` | saves a picture as `name.png`. A missing capture fails the test. Use distinct names to keep each picture. |
 
 `--card FILE` lets a test use and keep a memory card, to test what is saved. It must be a file outside ReStreet's own folder.
 
