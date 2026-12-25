@@ -113,6 +113,57 @@ class StreetRun(unittest.TestCase):
         r.press("next").open("start")
         self.assertEqual(r.game.labels(), ["New run", "How to play"])
 
+    def test_leaving_with_a_lead(self):
+        r = self.new().match(True)
+        paid = r["bills"]
+        r.open("shop").to(4).press("next").match(True, state="left")
+        self.assertEqual((r["wins"], r["lives"], r["bills"], r["pay"], r["flair"], r["at"]), (1, 1, paid, 0, 0, 0))
+        self.assertEqual(r.game.labels(), ["Next match"])
+        self.assertEqual(r.open("result")["lives"], 1)
+        shown = [t["shown"]([], r.game.clip) for t in r.game.clip["modThings"]]
+        self.assertEqual(shown[:2], [False, True])
+
+    def boss(self):
+        r = self.new()
+        r.kept[self.pack.key("wins")] = str(C.BOSS - 2)
+        r.match(True).open("shop").to(4).press("next")
+        self.assertEqual(r["boss"], 1)
+        return r
+
+    def test_a_lost_boss_is_still_a_boss(self):
+        r = self.boss()
+        before = r["bills"], r["wins"]
+        r.match(False)
+        self.assertEqual((r["bills"], r["wins"]), before)
+        self.assertEqual((r["at"], r["lives"], r["boss"]), (0, 1, 1))
+        self.assertEqual(r.game.labels(), ["Next match"])
+        star = r.person("r1")
+        r.match(True)
+        self.assertEqual((r["d2kind"], r.person("d2")), (C.STAR, star))
+
+    def test_a_star_waits_for_rerolls_but_only_in_one_shop(self):
+        r = self.boss().match(True).open("shop")
+        star, price, money = r.person("d2"), r["d2cost"], r["bills"]
+        for fee in (C.REROLL, 2 * C.REROLL):
+            r.to(3).press("next")
+            money -= fee
+            self.assertEqual((r["bills"], r["d2kind"], r.person("d2"), r["d2cost"]), (money, C.STAR, star, price))
+        r.to(4).press("next").match(True).open("shop")
+        self.assertNotEqual(r["d2kind"], C.STAR)
+        self.assertNotIn(star, [r.person(p) for p in C.CREW])
+
+    def test_resume_a_shop_and_its_next_draws(self):
+        r = self.boss().match(True).open("shop").to(3).press("next")
+        saved = {self.pack.key(k): r.kept[self.pack.key(k)] for k in self.pack.saved if self.pack.key(k) in r.kept}
+        restored = Run(self, 9876)
+        restored.kept = saved
+        restored.open("start").to(4).press("next")
+        self.assertIn("shop", str(restored.game.clicks))
+        for game in (r, restored):
+            game.open("shop").to(3).press("next").to(4).press("next")
+        for k in self.pack.saved:
+            self.assertEqual(r.kept.get(self.pack.key(k)), restored.kept.get(self.pack.key(k)), k)
+
     def shop(self, kind, **more):
         r = self.new().match(True)
         d = C.CARDS[0]

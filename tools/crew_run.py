@@ -235,7 +235,7 @@ class Mode:
                when(f"wins >= {WINS}", put(active=0, titles="titles + 1", at=0),
                     other=[put(**{star + "kind": 0}), when("boss", put(**{star + "kind": STAR, star + "cost": STAR_COST, **{star + x: f"r1{x}" for x in "nl" + S}})), *self.shop()])]
         return [put(won='match_state == "finished" && match_winner == "home" ? 1 : 0', at=0),
-                when("won", *won, other=[put(lives="lives - 1"), when("lives <= 0", put(active=0), other=self.rivals())])]
+                when("won", *won, other=[put(lives="lives - 1", pay=0, flair=0), when("lives <= 0", put(active=0), other=self.rivals())])]
 
     def buy(self, k):
         d = CARDS[k]
@@ -286,7 +286,8 @@ class Mode:
         s["result"] = {"title": '{active ? (won ? "Victory" : "Defeat") : (won ? "Champions" : "Run over")}', **LOOK, "rows": {**self.rows(), "count": 1},
                        "open": [when("at == 2", *self.settle())],
                        "items": [row('{active ? (won ? "Shop" : "Next match") : "Done"}', when("active", when("won", go("shop"), other=[go("match")]), other=[go("start")]))],
-                       "parts": [line(0, "Score", "{match_home_score} - {match_away_score}", "active"), line(1, "Win", "+{pay}", "active && won"), line(2, "Style", "+{flair}", "active && won"),
+                       "parts": [line(0, "Score", "{match_home_score} - {match_away_score}", 'active && match_state == "finished"'),
+                                 line(0, "Match left", "", 'active && match_state != "finished"'), line(1, "Win", "+{pay}", "active && won"), line(2, "Style", "+{flair}", "active && won"),
                                  line(3, "{r1n}", "In the shop", "active && won && boss"),
                                  *[{"group": card, "x": 142 + 116 * i, "y": 134, "scale": 108, "if": "!active"} for i, card in enumerate(crew_cards("1"))],  # how far they got
                                  *self.purse(), *self.score()]}
