@@ -2,7 +2,7 @@
 """Make mods for ReStreet 2. Guide: docs/sdk.md.
 
   ./restreet sdk new KIND NAME          a working mod to change: team, player, model, stadium, shirt, texture, rules, memory,
-                                        menu-style, menu-entry, menu-list, menu-match (docs/menus.md)
+                                        menu-style, menu-entry, menu-list, menu-match, menu-tour (docs/menus.md)
                                         (written to ~/.local/share/restreet/mods/NAME; --into DIR for elsewhere)
   ./restreet sdk check [MOD] [--json] [--target ID] [--installed]   validate packs and report compiled asset budgets; --installed: with the mods that are on
   ./restreet sdk import player IN OUT   fit a skinned glTF/GLB to the game (--config JSON, --atlas PNG, --bones)
@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
 import sdk_errors  # noqa: E402
 
-KINDS = ("team", "player", "model", "stadium", "shirt", "texture", "rules", "memory", "menu-style", "menu-entry", "menu-list", "menu-match")
+KINDS = ("team", "player", "model", "stadium", "shirt", "texture", "rules", "memory", "menu-style", "menu-entry", "menu-list", "menu-match", "menu-tour")
 MODS = paths.HOME / "mods"
 PLAY = paths.HOME / "layers" / "play"
 
