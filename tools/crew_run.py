@@ -157,10 +157,13 @@ class Mode:
         out = []
         for d in CARDS:
             t = f"{d}kind"
+            capped = one_of(d + "who", [f"({' + '.join(p + s for s in stats)} == {99 * len(stats)})"
+                                        for p, stats in zip(CREW, ("de", S, S, S))])
             deal = [pull("x", 100), put(**{t: f"x < {ODDS[0]} ? {UPGRADE} : (x < {ODDS[1]} ? {TRADE} : (x < {ODDS[2]} ? {RESHAPE} : {UNKNOWN}))"}),
                     when(f"{t} == {UPGRADE} || {t} == {RESHAPE}",
                          pull(f"{d}who", 4), pull(f"{d}stat", 5), when(f"{d}who == 0", put(**{f"{d}stat": f"3 + {d}stat % 2"})), pull("x", 8),
-                         put(**{f"{d}gain": f"{t} == {UPGRADE} ? {UPGRADE_GAIN} : {RESHAPE_GAIN}"}), put(**{f"{d}cost": f"{t} == {UPGRADE} ? {UPGRADE_COST.format(gain=d + 'gain')} : {RESHAPE_COST}"})),
+                         put(**{f"{d}gain": f"{t} == {UPGRADE} ? {UPGRADE_GAIN} : {RESHAPE_GAIN}"}), put(**{f"{d}cost": f"{t} == {UPGRADE} ? {UPGRADE_COST.format(gain=d + 'gain')} : {RESHAPE_COST}"}),
+                         when(capped, put(**{t: TRADE}))),
                     when(f"{t} == {TRADE}", pull("x", 13), put(**{f"{d}gain": "x"}), put(**{f"{d}cost": TRADE_COST.format(gain=d + "gain")}), *self.person(d, TRADE_LEVEL.format(gain=d + "gain"))),
                     when(f"{t} == {UNKNOWN}", pull("x", 100), put(**{f"{d}gain": UNKNOWN_GAIN}), put(**{f"{d}cost": UNKNOWN_COST}), *self.person(d, f"level + {d}gain"))]
             out.append(when(f"{t} != {STAR}", *deal))
@@ -172,8 +175,15 @@ class Mode:
         for d in CARDS:
             change = {s: f"({d}stat == {k} ? {d}gain : ({d}kind == {RESHAPE} && ({d}stat == {(k + 4) % 5} || {d}stat == {(k + 2) % 5}) ? 0 - int({d}gain * {RESHAPE_LOSS}) : 0))" for k, s in enumerate(S)}
             old = d.replace("d", "e")
+            # A second purchase can cap the ability on a card still for sale. Try the other
+            # abilities in order, staying within defence and strength for the keeper.
+            target = one_of(d + "stat", [old + s for s in S])
+            rotate = put(**{d + "stat": f"{d}who ? ({d}stat + 1) % 5 : 7 - {d}stat"})
             out.append(when(f"{d}kind == {UPGRADE} || {d}kind == {RESHAPE}",
-                            *[when(f"{d}who == {i}", put(**{old + s: p + s for s in S}, **{d + "n": p + "n", d + "l": p + "l"}, **{d + s: f"min(99, max(5, {p}{s} + {change[s]}))" for s in S})) for i, p in enumerate(CREW)],
+                            *[when(f"{d}who == {i}", put(**{old + s: p + s for s in S}, **{d + "n": p + "n", d + "l": p + "l"})) for i, p in enumerate(CREW)],
+                            *[when(f"({target}) == 99", rotate) for _ in range(4)],
+                            when(f"({target}) == 99", put(**{d + "kind": 0}),
+                                 other=[put(**{d + s: f"min(99, max(5, {old}{s} + {change[s]}))" for s in S})]),
                             other=[put(**{old + s: d + s for s in S})]))
         return out
 

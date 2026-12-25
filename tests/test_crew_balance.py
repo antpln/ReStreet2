@@ -38,6 +38,14 @@ class Balance(unittest.TestCase):
         self.assertEqual(formats, set(C.BOSS_FORMATS))
         self.assertEqual(len(stars), len(C.STARS))
 
+    def test_three_offers_even_for_a_fully_trained_crew(self):
+        for frame in range(20):
+            v = B.start(frame)
+            v.update({p + s: 99 for p in C.CREW for s in C.S})
+            B.act(v, "win")
+            for d in C.CARDS:
+                self.assertIn(v[d + "kind"], (C.TRADE, C.UNKNOWN))
+
     def test_buyers(self):
         n = 80
         results = {h: B.runs(n, h) for h in B.HABITS}

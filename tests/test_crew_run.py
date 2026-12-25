@@ -177,6 +177,21 @@ class StreetRun(unittest.TestCase):
         self.assertEqual((r["c2b"], r["bills"], r["d0kind"]), (77, 4700, 0))
         self.assertNotEqual(r.game.clip["modCursor"], 0)
 
+    def test_two_cards_for_the_same_ability(self):
+        r = self.shop(C.UPGRADE, d0who=0, d0stat=4, d0e=99, d0d=68,
+                      d1kind=C.RESHAPE, d1who=0, d1stat=4, d1gain=22,
+                      d2kind=C.UPGRADE, d2who=0, d2stat=4, d2gain=8)
+        r.to(0).press("next")
+        self.assertEqual((r["d1stat"], r["d1d"], r["d2stat"], r["d2d"]), (3, 90, 3, 76))
+        r.to(2).press("next")
+        self.assertEqual((r["c0d"], r["d1d"]), (76, 98))
+
+    def test_a_keeper_with_both_abilities_at_the_limit(self):
+        r = self.shop(C.UPGRADE, d0who=0, d0e=99, d0d=99, d1kind=C.RESHAPE, d1who=0, d1stat=3, d1gain=22)
+        r.to(0).press("next")
+        self.assertEqual(r["d1kind"], 0)
+        self.assertEqual(r["bills"], 4700)
+
     def test_a_card_nobody_can_pay_for(self):
         r = self.shop(C.UPGRADE, bills=299)
         before = [r.person(p) for p in C.CREW]
