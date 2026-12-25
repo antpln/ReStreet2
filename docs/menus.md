@@ -214,6 +214,10 @@ Preview a native match screen with a temporary card. For example, open the pause
 ./restreet sdk menu preview f_INGAME_i_0200 --press down --out /tmp/pause
 ```
 
+Repeat `--press` to save a picture after each input. For example, `--press down --press down` saves
+`after-down.png` and `after-down-2.png` alongside `screen.png`. Controller prefixes and button combinations
+work too. Use `--press p2.down` for `after-p2-down.png` or `--press l1+r1` for `after-l1-r1.png`.
+
 For `f_INGAME` screens, preview starts Play Now and waits for the requested screen before capturing it. It reaches the
 pre-match screen (`1400`), match (`0100`) and pause menu (`0200`) through normal play. Other match screens open from
 pause using the navigation table's context when available. Override it with `--context` or change the background with
