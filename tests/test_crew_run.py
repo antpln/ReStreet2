@@ -209,6 +209,18 @@ class StreetRun(unittest.TestCase):
         self.assertEqual(r["c1n"], "Secret")
         self.assertIn("Secret", [f([], r.game.clip) for f in r.open("reveal").game.clip["modFields"]])
 
+    def test_simulation_matches_the_compiled_menus(self):
+        import crew_balance as B
+        r, v = self.new(1234), B.start(1234)
+        for step in ("start", "win", "3", "4"):
+            if step == "win": r.match(True, points=4000).open("shop")
+            elif step != "start": r.to(int(step)).press("next")
+            if step != "start": B.act(v, step)
+            for name in self.pack.saved:
+                if name == "seed": self.assertEqual(str(v[name]), r.kept[self.pack.key(name)])
+                elif isinstance(v[name], float): self.assertAlmostEqual(v[name], r[name], places=4)
+                else: self.assertEqual(v[name], r[name], (step, name))
+
     def test_whole_runs(self):
         """Every screen of runs with a careless player: nobody twice, no money from nowhere, a star behind every boss."""
         kinds, crews, formats, grounds = set(), set(), set(), set()
