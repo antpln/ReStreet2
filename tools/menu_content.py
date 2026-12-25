@@ -90,6 +90,7 @@ class Pack:
         self.event = ""  # inside what is done at an event: its words can be read
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
+        self.live_goals = False
         self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
         d = fields("menus", data, {"version", "values", "saved", "texts", "rulesets", "screens", "add", "change", "on"})
         version = d.get("version", MENUS_VERSION)
@@ -279,8 +280,33 @@ class Pack:
         try: return str(self.find(kind, where, v))
         except ValueError as e: raise MenuError(str(e)) from None
 
+    def goal_hook(self, where, hooks):
+        fields(where, hooks, {"goal"}, ("goal",))
+        where += ".goal"
+        keys = ("side", "home", "away", "add", "min", "max")
+        h = fields(where, hooks["goal"], keys, keys)
+        if h["side"] not in ("scoring", "conceding"):
+            raise MenuError(f"{where}.side must be scoring or conceding")
+        for k in ("min", "max", "add"):
+            if type(h[k]) is not int or not -1000000 <= h[k] <= 1000000:
+                raise MenuError(f"{where}.{k} must be an integer from -1000000 to 1000000")
+        if h["min"] >= h["max"]: raise MenuError(f"{where}.max must be above min")
+        if h["home"] == h["away"]: raise MenuError(f"{where}: name separate home and away counters")
+        for side in ("home", "away"):
+            name = h[side]
+            if not isinstance(name, str) or type(self.values.get(name)) is not int:
+                raise MenuError(f"{where}.{side} must name an integer in menus.values")
+            if not h["min"] <= self.values[name] <= h["max"]:
+                raise MenuError(f"{where}.{side}: the starting value of {name} must be between min and max")
+        # Compact data in console RAM, never a callback into the mod's own code.
+        return " ".join([h["side"], self.key(h["home"]), self.key(h["away"]),
+                         *(str(h[k]) for k in ("add", "min", "max")),
+                         str(self.values[h["home"]]), str(self.values[h["away"]])])
+
     def match_rules(self, where, m):
         out = {}
+        if "hooks" in m:
+            out["goalHook"] = quoted(self.goal_hook(f"{where}.hooks", m["hooks"]))
         order = m.get("decide_by", [])
         if "decide_by" in m:
             if not isinstance(order, list) or not 1 <= len(order) <= len(STATS):
@@ -327,6 +353,7 @@ class Pack:
                 defaults.pop("target", None)
             m = {**defaults, **m}
         out.update(self.match_rules(where, m))
+        if "hooks" in m: self.live_goals = True
         pads = m.get("pads", ["home"])
         if not isinstance(pads, list) or not len(pads) <= 4 or any(p not in PAD_SIDES for p in pads): raise MenuError(f"{where}.pads must be up to four of home, away and none, controller 1 first")
         out["pads"] = "[" + ", ".join(f"({PAD_SIDES[p]})" for p in (pads + ["none"] * 4)[:4]) + "]"
@@ -440,7 +467,7 @@ class Pack:
         return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
 
-RULE_FIELDS = {"decide_by", "difficulty", "end", "target", "seconds", "head_start", "ball"}
+RULE_FIELDS = {"hooks", "decide_by", "difficulty", "end", "target", "seconds", "head_start", "ball"}
 ENDS = {"time": 5, "goals": 5, "gamebreaker points": 4, "trick points": 10000, "goal difference": 2, "back to basics": 5, "panna": 4}  # and the usual target
 DIFFICULTY = ("easy", "medium", "hard", "super hard")
 PAD_SIDES = {"home": "0 - 1", "none": "0", "away": "1"}
@@ -471,7 +498,11 @@ def schema() -> dict:
     four = {"type": "array", "items": thing, "minItems": 4, "maxItems": 4, "description": "the goalkeeper first"}
     do = {"type": "array", "items": ref("action")}
     rule_name = {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}
-    rules = dict(decide_by={"type": "array", "items": {"enum": list(STATS)}, "minItems": 1, "maxItems": len(STATS), "uniqueItems": True},
+    counter = {"type": "integer", "minimum": -1000000, "maximum": 1000000}
+    goal = obj(("side", "home", "away", "add", "min", "max"), side={"enum": ["scoring", "conceding"]},
+               home=rule_name, away=rule_name, add=counter, min=counter, max=counter)
+    rules = dict(hooks=obj(("goal",), goal=goal),
+                 decide_by={"type": "array", "items": {"enum": list(STATS)}, "minItems": 1, "maxItems": len(STATS), "uniqueItems": True},
                  difficulty={"oneOf": [{"enum": list(DIFFICULTY)}, obj(("value",), value=expr)]}, end={"enum": list(ENDS)}, target=amount(1, 1000000), seconds=amount(10, 3600),
                    ball=amount(1, 13), head_start={"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 20}, "minItems": 2, "maxItems": 2})
     actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}), obj(("back",), back={"const": True}),
@@ -562,7 +593,8 @@ class Menus:
             s = fe.read(name); extend(name, s.movie, more); fe.put(s)
         self.sizes = fe.save()
         waiting = [p for p in self.packs if p.on]
-        if waiting:
+        # The screen manager starts and stops score observation even without menu listeners.
+        if waiting or any(p.live_goals for p in self.packs):
             handlers = []
             for n, p in enumerate(waiting):
                 p.scope = f"m{n}_"; handlers.append(p.events_script()); p.scope = ""
