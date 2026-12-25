@@ -94,11 +94,14 @@ void put_half(std::uint32_t at, std::uint32_t v) {
 
 Table table(std::uint32_t pointer, std::uint32_t fields) {
     const std::uint32_t at = word(pointer) & 0x1FFFFFFu;
-    if (at < 0x100000u || at > 0x2000000u - 0x20000u || (at & 3u)) return {};
-    Table t{at, fields, word(at + 4u), at + word(at + 16u)};
+    if (at < 0x100000u || at > 0x2000000u - 28u || (at & 3u)) return {};
+    // Only offsets within the name pool are 16-bit. The 67-column look table can exceed 64 KiB.
+    const auto pool = word(at + 16u);
+    if (pool > 0x2000000u - at || (fields == kNameFields && 0x2000000u - at - pool < 0x10000u)) return {};
+    Table t{at, fields, word(at + 4u), at + pool};
     // the rows begin behind the header and two bits a column, the first of whose words is the header's last
     t.rows = at + 24u + (fields * 2u + 31u) / 32u * 4u;
-    if (word(at) != fields || !t.count || t.count > 2000u || word(at + 16u) > 0x10000u || t.cell(t.count, 0) > t.texts) return {};
+    if (word(at) != fields || !t.count || t.count > 2000u || t.cell(t.count, 0) > t.texts) return {};
     return t;
 }
 

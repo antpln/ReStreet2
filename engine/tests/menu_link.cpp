@@ -214,6 +214,12 @@ void dressing() {
                             "player=600&like=7&number=9&position=4&last=A&first=B", "player=600&like=7&number=9&position=2&last=&first=B", "player=600&like=7&number=9&position=2&last=A", "player=-1&like=7&number=9&position=2&last=A&first=B"})
         check(send(std::string("mod?sub=dress&") + bad).rfind("error=", 0) == 0 && text(8) == "EIGHTLET" && text(26) == "LAST" && look(1, 1) == 1u, std::string("refused, and nothing changed: ") + bad);
     check(send("mod?sub=dress&player=601&like=7&number=9&position=2&last=A&first=B") == "error=shared player name" && text(26) == "LAST", "shared names stay intact");
+    word(looks.at + 4u, 500u);
+    word(looks.at + 16u, 44u + 500u * 67u * 2u);
+    check(send("mod?sub=dress&player=600&like=7&number=9&position=2&last=CLUB&first=B") == "ok=1" && text(8) == "CLUB", "looks for more than 489 players");
+    word(looks.at + 16u, 0xffffffffu);
+    check(send("mod?sub=dress&player=600&like=7&number=9&position=2&last=A&first=B").rfind("error=", 0) == 0 && text(8) == "CLUB", "invalid look table size");
+    word(looks.at + 16u, 44u + 500u * 67u * 2u);
     word(names.pointer, 0x1FFFFF0u);
     check(send("mod?sub=dress&player=600&like=7&number=9&position=2&last=A&first=B").rfind("error=", 0) == 0, "a pointer into nothing");
     word(names.pointer, 0), word(looks.pointer, 0);
