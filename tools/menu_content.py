@@ -222,8 +222,10 @@ class Pack:
             if a is not actions[-1] and asks(a): raise MenuError(f"{w}: what comes after a question would not wait for the answer; put it in the answers")
             kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match", "ask") if k in a), None)
             if kind == "open":
-                fields(w, a, {"open", "background", "context"})
-                out.append(f'modOpen("{self.target(w, a)}", {1 if native else 0});')
+                fields(w, a, {"open", "background", "context", "replace"})
+                replace = a.get("replace", False)
+                if not isinstance(replace, bool): raise MenuError(f"{w}.replace must be true or false")
+                out.append(f'modOpen("{self.target(w, a)}", {1 if native else 0}, {int(replace)});')
             elif kind == "back": fields(w, a, {"back"}); out.append("modBack();")
             elif kind == "set":
                 fields(w, a, {"set"})
@@ -390,7 +392,9 @@ class Pack:
         if type(cols) is not int or cols < 1 or r.get("count", 4) % cols:
             raise MenuError(f"{where}.rows.columns must be a positive whole number dividing count")
         if "column_step" in r: number(f"{where}.rows.column_step", r["column_step"], 8, 640)
-        if cols > 1 and any(isinstance(i, dict) and any(k in i for k in ("slider", "toggle", "choice")) for i in (s.get("items") if isinstance(s.get("items"), list) else [])):
+        items = s.get("items", [])
+        rows = self.rows_script(f"{where}.items", items)
+        if cols > 1 and any({"slider", "toggle", "choice"}.intersection(item) for item in items):
             raise MenuError(f"{where}: left and right move between columns, so sliders, toggles and choices need a single column")
         self.in_parts = True
         texts, pictures = [], []
@@ -418,7 +422,7 @@ class Pack:
         self.in_parts = False
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
-        rest = [f"modColumns = {cols};", f"modRows = {self.rows_script(f'{where}.items', s.get('items', []))};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
+        rest = [f"modColumns = {cols};", f"modRows = {rows};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
                 f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"]
         return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
@@ -452,7 +456,7 @@ def schema() -> dict:
     ink = {"type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"}
     four = {"type": "array", "items": thing, "minItems": 4, "maxItems": 4, "description": "the goalkeeper first"}
     do = {"type": "array", "items": ref("action")}
-    actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}), obj(("back",), back={"const": True}),
+    actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}, replace={"type": "boolean"}), obj(("back",), back={"const": True}),
                obj(("set",), set=names(expr)), obj(("random", "of"), random={"type": "string"}, of=expr), obj(("sound",), sound={"type": "string", "pattern": "^k[A-Z][A-Z0-9_]+$"}),
                obj(("if", "then"), **{"if": expr, "then": do, "else": do}),
                obj(("ask", "answers"), ask=text, answers={"type": "array", "items": obj(("text",), text=text, do=do), "minItems": 1, "maxItems": 3}),

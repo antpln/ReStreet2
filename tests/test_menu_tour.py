@@ -7,8 +7,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tools" / "apt"), str(ROOT / "tests")]
 import menu_content as M  # noqa: E402
 import menu_templates  # noqa: E402
-
-
 from test_menu_content import Game  # noqa: E402
 
 
@@ -39,6 +37,9 @@ class Tour(unittest.TestCase):
                 for screen in (result, Game(self.pack, "result", result.kept)):
                     values = screen.clip["modV"]
                     self.assertEqual((values["stage"], values["wins"], values["pending"]), (expected, expected, 0))
+            result.press("next")
+            self.assertEqual(result.manager["modDepth"], 0)
+            self.assertEqual(result.clicks, ["go:XMYTOUR:tour:f_bg_RTS:MAIN"])
             kept = result.kept
         hub = Game(self.pack, "tour", kept, rows=5).press("up", "next")
         hub.clip["call"]("modAnswered", 0)

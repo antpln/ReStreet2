@@ -92,9 +92,9 @@ function modLineup(side, players) {
 }
 
 // The place this screen is, for the way back. The stack is kept by the screen manager, which outlives the screens.
-function modOpen(to, fresh) {
+function modOpen(to, fresh, replace) {
   if (fresh || _parent.modStack == undefined) { _parent.modStack = []; _parent.modDepth = 0; }
-  if (_parent.modDepth < 16) {
+  if (!replace && _parent.modDepth < 16) {
     _parent.modStack[_parent.modDepth] = {to: _parent.setSection + ":" + _parent.setSubSection + ":" + _parent.setBackground + ":" + _parent.setContext, row: modCursor, top: modTop};
     _parent.modDepth = _parent.modDepth + 1;
   }

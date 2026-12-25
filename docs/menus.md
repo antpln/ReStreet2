@@ -6,7 +6,7 @@ file format, no change to the engine.
 ## Your first menu
 
 ```sh
-./restreet sdk new menu-entry my-menu        # also: menu-style, menu-list, menu-match
+./restreet sdk new menu-entry my-menu        # also: menu-style, menu-list, menu-match, menu-tour
 ./restreet sdk check my-menu
 ./restreet sdk menu test ~/.local/share/restreet/mods/my-menu/test.menu my-menu --out /tmp/my-menu
 ```
@@ -20,6 +20,23 @@ The first line prints the folder it made. The last one plays the game without a 
 | `menu-entry` | a new row in a menu of the game, and the screen it opens |
 | `menu-list` | a list of teams, a choice that is remembered, a toggle, five languages |
 | `menu-match` | a match set up from a menu, and its result |
+| `menu-tour` | a career with three matches, a team picker and saved progress |
+
+## Play a tour
+
+```sh
+./restreet sdk new menu-tour street-tour
+./restreet sdk check street-tour
+./restreet play
+```
+
+Press Up from the first main menu row to reach Street Tour. Pick a team or start as Brazil. Win in London to unlock Marseille, then win there to reach Rome.
+The tour uses the headquarters layout and the badges and pitch pictures from your disc. Select Reset and confirm to clear the tour record.
+Progress goes with the next game save. Quitting a match, drawing or losing leaves the next stage locked.
+
+The generated `test.menu` takes the main menu route with just this mod active, tries a locked match, picks a team and cancels a reset.
+To make your own tour, edit the opponents, venues and rules in `content.json`. Keep the picker’s filter in sync with the opponent numbers from `sdk list teams`.
+The `pending` value identifies the match until the result screen counts it once. Continue replaces that screen so Back takes you out of the tour.
 
 ## The menus section
 
@@ -72,6 +89,24 @@ value, and the picture changes with the value:
             {"text": "Your team", "x": 440, "y": 40}]}}}}
 ```
 
+### Grids and live previews
+
+Set `rows` to `{"x":125,"y":165,"columns":2,"column_step":210,"count":8}` for two columns of four slots. Slots fill from left to right.
+`count` is the total number of slots on screen and must divide evenly into columns. The default horizontal spacing is 240.
+Left and right wrap within a line. Up and down stay in the same column and skip empty slots. The grid scrolls a line at a time.
+Use a single column for toggles, sliders and choices, which use left and right to change values.
+
+In a screen’s `parts`, text, conditions and picture expressions can follow the highlight before the player presses Select.
+
+| Expression | Value |
+|---|---|
+| `cursor` | Index in the filtered list, starting at 0 and continuing as it scrolls. An empty list gives 0. |
+| `focus_name` | Name of the highlighted `each` item, the label of an ordinary row or empty text with no rows. |
+| `focus_item` | Number of the highlighted `each` item, or -1 for an ordinary row or empty list. |
+
+For example, use `{"picture":{"team":{"value":"focus_item"}},"if":"focus_item >= 0","x":445,"y":45,"width":80}` in a team picker.
+A value declared in `menus.values` with the same name takes precedence.
+
 ### Rows
 
 Every row has a `text`. It can also have:
@@ -114,7 +149,7 @@ memory card, and come back when that save is loaded:
 
 | Action | Does |
 |---|---|
-| `{"open": "club"}` | opens a screen of yours, or one of the game's: `{"open": "f_MAIN_i_0300", "background": "f_bg_options"}` |
+| `{"open": "club"}` | opens a screen of yours (add `"replace": true` to omit the current screen from Back history), or one of the game's: `{"open": "f_MAIN_i_0300", "background": "f_bg_options"}` |
 | `{"back": true}` | goes back to the screen before, with the cursor where it was. The back button does this too |
 | `{"set": {"wins": "wins + 1"}}` | changes values |
 | `{"random": "luck", "of": 6}` | a whole number from 0 to 5. The same steps give the same numbers |

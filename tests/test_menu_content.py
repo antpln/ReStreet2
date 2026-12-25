@@ -174,6 +174,28 @@ class Behaviour(unittest.TestCase):
         self.assertEqual([(t.multiline, t.word_wrap, t.bounds[3]) for t in (one, three)], [(0, 0, 26.0), (1, 1, 78.0)])
         for lines in (0, 21, 1.5, True, "2"): Packs.bad(self, ("screens", "club", "parts", 0), {"text": "a", "x": 1, "y": 1, "lines": lines}, "lines must be a whole number")
 
+    def test_grid_wrap_scroll_and_filter(self):
+        screen = {"title": "Grid", "rows": {"count": 4, "columns": 2},
+                  "items": [{"text": str(i), "if": "shown", "do": [{"set": {"shown": False}}]} for i in range(7)],
+                  "parts": [{"text": "{cursor}/{focus_name}", "x": 1, "y": 1}]}
+        g = Game(M.Pack("grid", {"values": {"shown": True}, "screens": {"grid": screen}}), "grid", rows=4)
+        for button, cursor, top in [("left", 1, 0), ("up", 5, 2), ("down", 1, 0), ("right", 0, 0),
+                                    ("up", 6, 4), ("left", 6, 4), ("down", 0, 0)]:
+            g.press(button)
+            self.assertEqual((g.clip["modField0"], g.clip["modTop"]), (f"{cursor}/{cursor}", top))
+        g.press("up", "next")
+        self.assertEqual((g.labels(), g.clip["modTop"], g.clip["modField0"]), ([], 0, "0/"))
+
+    def test_grid_errors_and_preview_scope(self):
+        for cols in (0, True, 1.5, 3, 5):
+            Packs.bad(self, ("screens", "club", "rows"), {"columns": cols}, "columns must")
+        Packs.bad(self, ("screens", "club", "rows"), {"columns": 2}, "need a single column")
+        Packs.bad(self, ("screens", "club", "rows"), {"column_step": 0}, "column_step")
+        Packs.bad(self, ("screens", "club", "items", 0, "if"), "cursor", "no value")
+        # Existing mods can already have values of these names.
+        data = {"values": {"cursor": 8}, "screens": {"a": {"title": "A", "parts": [{"text": "{cursor}", "x": 0, "y": 0}]}}}
+        self.assertEqual(Game(M.Pack("a", data), "a").clip["modField0"], "8")
+
     def test_pictures(self):
         parts = [{"text": "One", "x": 1, "y": 1}, {"picture": {"team": {"value": "wins"}}, "x": 1, "y": 1}, {"picture": {"player": 0}, "x": 1, "y": 1, "if": "wins > 3"}, {"text": "Two", "x": 1, "y": 1}]
         data = copy.deepcopy(GOOD); data["screens"]["club"]["parts"] = parts
