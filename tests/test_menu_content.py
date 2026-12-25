@@ -215,6 +215,41 @@ class Behaviour(unittest.TestCase):
         g = Game(self.pack, "more", {"match.home_shots": "4"}); self.assertEqual(g.labels(), ["City 4", "City 9", "Shots 4"])
         g.press("down", "next"); self.assertEqual(g.kept["a.mod:level"], "9")
 
+    def test_rulesets_resolve_at_launch_and_keep_match_overrides_local(self):
+        preset = {"end": "time", "seconds": 90, "difficulty": {"value": "min(stage, 3)"}, "ball": 2}
+        setup = {"home": 1, "away": 2, "then": "cup"}
+        data = {"values": {"stage": 0}, "rulesets": {"quick": preset}, "screens": {"cup": {"title": "Cup", "items": [
+            {"text": "Play", "do": [{"set": {"stage": "stage + 1"}}, {"match": {**setup, "ruleset": "quick", "seconds": 60}}]},
+            {"text": "Again", "do": [{"match": {**setup, "ruleset": "quick"}}]}]}}}
+        pack = M.Pack("cup", data)
+        game = Game(pack, "cup", {"cup:stage": "1"})
+        game.press("next", "down", "next")
+        rules = [c for c in game.clip["commands"] if c.startswith("rules?sub=setrules")]
+        self.assertEqual(rules, [f"rules?sub=setrules&difficulty=2&headstarthome=0&headstartaway=0&endgame=0&matchtimesecs={s}&goalstowin=5&gameball=2"
+                                 for s in (60, 90)])
+        self.assertEqual(pack.match("m", {**setup, "ruleset": "quick"}), pack.match("m", {**setup, **preset}))
+        self.assertEqual(preset["seconds"], 90)
+
+    def test_changing_end_condition_does_not_reuse_another_unit(self):
+        pack = M.Pack("cup", {"rulesets": {"skills": {"end": "trick points", "target": 9000}},
+                              "screens": {"result": {"title": "Result"}}})
+        setup = {"home": 1, "away": 2, "then": "result", "ruleset": "skills"}
+        self.assertIn("target: 5,", pack.match("m", {**setup, "end": "goals"}))
+        self.assertIn("target: 2,", pack.match("m", {**setup, "end": "goals", "target": 2}))
+        self.assertIn("target: 9000,", pack.match("m", setup))
+        schema = M.schema()["properties"]["rulesets"]["additionalProperties"]
+        self.assertEqual(set(schema["properties"]), M.RULE_FIELDS)
+        self.assertFalse(schema["additionalProperties"])
+
+    def test_bad_rulesets_fail_even_when_unused(self):
+        for name, rules in (("bad name", {}), ("a", {"ruleset": "a"}), ("a", {"then": "x"}), ("a", {"end": []}),
+                            ("a", {"seconds": 9}), ("a", {"difficulty": {"value": "missing"}}), ("a", {"ball": 14})):
+            with self.subTest(name=name, rules=rules), self.assertRaisesRegex(M.MenuError, "menus.rulesets"):
+                M.Pack("cup", {"rulesets": {name: rules}})
+        for name in ("missing", [], 0):
+            with self.assertRaisesRegex(M.MenuError, "match.ruleset"):
+                M.Pack("cup", {}).match("match", {"home": 0, "away": 1, "then": "result", "ruleset": name})
+
     def test_a_match(self):
         g = Game(self.pack, "club"); g.press("up", "next")
         self.assertEqual((g.kept["match.state"], g.kept["match.then"], g.clicks), ("started", "XAMOD:more:f_bg_default:MAIN", ["next"]))
