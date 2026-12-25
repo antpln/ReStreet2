@@ -2,7 +2,7 @@
 """Make mods for ReStreet 2. Guide: docs/sdk.md.
 
   ./restreet sdk new KIND NAME          a working mod to change: team, player, model, stadium, shirt, texture, rules, memory,
-                                        menu-style, menu-entry, menu-list, menu-match, menu-tour, campaign (docs/menus.md)
+                                        menu-style, menu-entry, menu-list, menu-match, menu-tour, street-run (docs/menus.md)
                                         (written to ~/.local/share/restreet/mods/NAME; --into DIR for elsewhere)
   ./restreet sdk check [MOD] [--json] [--target ID] [--installed]   validate packs and report compiled asset budgets; --installed: with the mods that are on
   ./restreet sdk import player IN OUT   fit a skinned glTF/GLB to the game (--config JSON, --atlas PNG, --bones)
@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
 import sdk_errors  # noqa: E402
 
-KINDS = ("team", "player", "model", "stadium", "shirt", "texture", "rules", "memory", "menu-style", "menu-entry", "menu-list", "menu-match", "menu-tour", "campaign")
+KINDS = ("team", "player", "model", "stadium", "shirt", "texture", "rules", "memory", "menu-style", "menu-entry", "menu-list", "menu-match", "menu-tour", "street-run")
 MODS = paths.HOME / "mods"
 PLAY = paths.HOME / "layers" / "play"
 
@@ -144,10 +144,10 @@ def fill(kind, name, at):
     elif kind == "memory":
         content["memory"] = []
         print('Entries: {"address": "0x4c1234", "bytes": 4, "value": 1.5, "why": "..."} (docs/sdk.md, Memory)')
-    elif kind == "campaign":
-        import campaign
-        content = campaign.build(name, title[:20])
-        (at / "test.menu").write_text(campaign.test_steps(name))
+    elif kind == "street-run":
+        import crew_run
+        content = crew_run.build(name, title[:20])
+        (at / "test.menu").write_text(crew_run.test_steps(name))
         print(f"Play its test: ./restreet sdk menu test {at / 'test.menu'} {at} --out DIR")
     elif kind.startswith("menu-"):
         import menu_templates

@@ -1,0 +1,197 @@
+"""Street Run without a disc: whole runs played through the compiled menus, with matches decided here."""
+import random
+import sys
+import unittest
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "tools"), str(Path(__file__).parent)]
+import crew_run as C  # noqa: E402
+import menu_content as M  # noqa: E402
+from test_menu_content import Game  # noqa: E402
+
+FOUR = [*C.CREW, *C.RIVAL]
+
+
+class Run:
+    """A player with a pad: opens the screens the menus lead to, and wins or loses when told."""
+    def __init__(self, case, frame):
+        self.case, self.frame, self.kept, self.commands = case, frame, {}, []
+        self.open("start")
+
+    def open(self, screen):
+        self.case.pack.actions = 0
+        Game.frame = self.frame
+        self.screen, self.game = screen, Game(self.case.pack, screen, self.kept, rows=1 if screen in ("match", "result", "reveal") else 2)
+        self.follow()
+        return self
+
+    def follow(self):
+        g = self.game
+        self.kept = g.kept
+        self.commands += g.clip["commands"]
+        g.clip["commands"] = []
+
+    def press(self, *buttons):
+        self.game.press(*buttons); self.follow()
+        return self
+
+    def __getitem__(self, name): return self.game.clip["modV"][name]
+    def person(self, p): return (self[p + "n"], self[p + "l"], *(self[p + s] for s in C.S))
+    def to(self, row):
+        """The cursor on a row, as `cursor` counts them."""
+        for _ in range(12):
+            at = self.game.clip["modCursor"]
+            if at == row: return self
+            cards = self.game.clip["modCards"]
+            self.press("right" if at < cards and row < cards else "up" if at > row else "down")
+        raise AssertionError(f"{self.screen}: no way to row {row}")
+
+    def match(self, won, points=5000, state="finished"):
+        self.open("match").press("next")
+        self.kept.update({"match.state": state, "match.winner": "home" if won else "away", "match.home_score": "3", "match.away_score": "1", "match.home_points": str(points)})
+        return self.open("result")
+
+
+class StreetRun(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.content = C.build("street-run", "Street Run")
+        cls.pack = M.Pack("street-run", cls.content["menus"], cls.content["players"])
+        ids = {k: n for n, k in enumerate(cls.content["players"], 616)}
+        cls.pack.find = lambda kind, where, key: ids[key] if kind == "player" and key in ids else 2
+
+        made, screen = {}, cls.pack.screen  # each screen's script is the same every time it opens
+        cls.pack.screen = lambda where, s: made.setdefault(id(s), None) or made.update({id(s): screen(where, s)}) or made[id(s)]
+
+    def check(self, r):
+        for p in FOUR:
+            name, look, *stats = r.person(p)
+            self.assertTrue(name and look in C.LOOKS or look >= 600, (p, name, look))
+            self.assertTrue(all(5 <= x <= 99 and x == int(x) for x in stats), (p, stats))
+            self.assertLessEqual(len(name), 13)
+        everybody = [r.person(p)[:2] for p in FOUR]
+        self.assertEqual(len({n for n, _ in everybody}), 8, everybody)
+        self.assertEqual(len({k for _, k in everybody}), 8, everybody)
+        self.assertNotEqual(C.SIDES[r["home"]][3], C.SIDES[r["side"]][3], "both crews in one colour")
+        self.assertGreaterEqual(r["bills"], 0)
+
+    def new(self, frame=1000): return Run(self, frame).press("next")
+
+    def test_a_run_is_dealt(self):
+        r = self.new()
+        self.check(r)
+        self.assertEqual((r["active"], r["lives"], r["wins"], r["bills"]), (1, C.LIVES, 0, 0))
+        self.assertEqual(self.new().kept, self.new().kept)
+        self.assertNotEqual([self.new(1001).person(p) for p in FOUR], [r.person(p) for p in FOUR])
+        self.assertEqual(r.game.labels(), ["Continue", "Give up"])
+
+    def test_the_line_up_becomes_players(self):
+        r = self.new(); r.commands.clear()
+        crew = [r.person(p) for p in C.CREW]
+        r.open("match").press("next")
+        dress = [c for c in r.commands if "sub=dress" in c]
+        self.assertEqual(len(dress), 8)
+        for i, (name, look, *_) in enumerate(crew):
+            self.assertIn(f"player={616 + i}&like={look}&", dress[i]); self.assertIn(f"&position={i}&last={name}&first=", dress[i])
+        abilities = [c for c in r.commands if "setsingleplayerskills" in c]
+        self.assertIn("playerspeed=%d&playershot=%d&playertricks=%d&playerdefence=%d&playerpower=%d" % tuple(crew[1][2:]), abilities[1])
+        self.assertTrue(any("player0=616&player1=617&player2=618&player3=619" in c for c in r.commands), r.commands[-12:])
+
+    def test_a_win_pays_once_and_a_defeat_costs_a_life(self):
+        r = self.new().match(True)
+        paid = r["bills"]
+        self.assertEqual((r["wins"], r["lives"], paid), (1, 2, r["pay"] + r["flair"]))
+        self.assertGreater(r["flair"], 0)
+        self.assertEqual(r.open("result")["bills"], paid)
+        before = [r.person(p) for p in C.RIVAL]
+        r.match(False)
+        self.assertEqual((r["wins"], r["lives"], r["bills"], r["active"]), (1, 1, paid, 1))
+        self.assertNotEqual([r.person(p) for p in C.RIVAL], before)
+        self.assertEqual(r.game.labels(), ["Next match"])
+        r.match(True, state="left")
+        self.assertEqual((r["lives"], r["active"], r.game.clip["modTitle"], r["best"]), (0, 0, "Run over", 1))
+        r.press("next").open("start")
+        self.assertEqual(r.game.labels(), ["New run", "How to play"])
+
+    def shop(self, kind, **more):
+        r = self.new().match(True)
+        d = C.CARDS[0]
+        key = lambda n: self.pack.key(n)
+        r.kept.update({key("bills"): "5000", key(d + "kind"): str(kind), key(d + "cost"): "300", **{key(k): str(v) for k, v in more.items()}})
+        return r.open("shop")
+
+    def test_an_upgrade(self):
+        r = self.shop(C.UPGRADE, d0who=2, d0stat=1, d0gain=10, d0a=1, d0b=77, d0c=3, d0d=4, d0e=5)
+        r.to(0).press("next")
+        self.assertEqual((r["c2b"], r["bills"], r["d0kind"]), (77, 4700, 0))
+        self.assertNotEqual(r.game.clip["modCursor"], 0)
+
+    def test_a_card_nobody_can_pay_for(self):
+        r = self.shop(C.UPGRADE, bills=299)
+        before = [r.person(p) for p in C.CREW]
+        r.to(0).press("next")
+        self.assertEqual((r["bills"], r["d0kind"], [r.person(p) for p in C.CREW]), (299, C.UPGRADE, before))
+        r.to(3).press("next")
+        self.assertEqual((r["bills"], r["roll"]), (199, 200))
+        r.press("next")
+        self.assertEqual((r["bills"], r["roll"]), (199, 200))
+
+    def test_a_trade_lets_the_player_choose(self):
+        r = self.shop(C.TRADE, d0n="Newcomer", d0l=7)
+        r.to(0).press("next").open("swap")
+        r.press("right", "right")
+        self.assertEqual(r["drop"], 3)
+        r.press("down", "next")
+        self.assertEqual((r["bills"], r["d0kind"]), (5000, C.TRADE), "Don't swap pays nothing")
+        gone = r.open("swap").press("left")
+        self.assertEqual(gone["drop"], 2)
+        r.press("next")
+        self.assertEqual((r["bills"], r["d0kind"], r["c2n"], r["c2l"]), (4700, 0, "Newcomer", 7))
+
+    def test_an_unknown_is_seen_after_paying(self):
+        r = self.shop(C.UNKNOWN, d0n="Secret", d0l=7)
+        fields = lambda: [f([], r.game.clip) for f in r.game.clip["modFields"]]
+        self.assertNotIn("Secret", fields())
+        r.to(0).press("next").open("swap")
+        self.assertNotIn("Secret", fields())
+        r.press("next")
+        self.assertEqual(r["c1n"], "Secret")
+        self.assertIn("Secret", [f([], r.game.clip) for f in r.open("reveal").game.clip["modFields"]])
+
+    def test_whole_runs(self):
+        """Every screen of runs with a careless player: nobody twice, no money from nowhere, a star behind every boss."""
+        kinds, crews, formats, grounds = set(), set(), set(), set()
+        for frame in range(2000, 2004):
+            rng, r = random.Random(frame), self.new(frame)
+            while r["active"]:
+                self.check(r)
+                crews.add(r["foe"]); formats.add(r["format"]); grounds.add(r["ground"])
+                boss = r["boss"]
+                self.assertEqual(boss, int(r["wins"] % C.BOSS == C.BOSS - 1))
+                r.match(rng.random() < 0.97)
+                if r["active"] and r["won"]:
+                    r.open("shop")
+                    if boss: self.assertEqual(r["d2kind"], C.STAR)
+                    for _ in range(4):
+                        k = rng.randrange(4)
+                        if k < 3 and not r[f"d{k}kind"]: continue
+                        kind, bills = r[f"d{k}kind"] if k < 3 else 0, r["bills"]
+                        kinds.add(kind)
+                        r.to(k).press("next")
+                        if kind in (C.TRADE, C.UNKNOWN, C.STAR) and r[f"d{k}cost"] <= bills:
+                            r.open("swap").press(*["right"] * rng.randrange(4), "next").open("shop")
+                        self.assertLessEqual(r["bills"], bills)
+                    r.to(4).press("next")
+            self.assertTrue(r["wins"] == C.WINS or r["lives"] == 0)
+        self.assertTrue(kinds >= {C.UPGRADE, C.TRADE, C.RESHAPE, C.UNKNOWN, C.STAR}, kinds)
+        self.assertGreater(len(crews), 25); self.assertEqual((len(formats), len(grounds)), (len(C.FORMATS), len(C.GROUNDS)))
+
+    def test_words(self):
+        import crew_names as N
+        for words in (N.PEOPLE, N.GANGS, [w for line in N.CREWS for w in line]): self.assertEqual(len(words), len(set(words)) if words is not N.CREWS else 0)
+        self.assertEqual((len(N.CREWS), {len(line) for line in N.CREWS}), (len(C.STYLES), {8}))
+        self.assertEqual({len(t) for t in C.TYPES} | {len(t) for t, _ in C.STYLES}, {5})
+
+
+if __name__ == "__main__":
+    unittest.main()

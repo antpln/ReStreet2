@@ -6,7 +6,7 @@ file format, no change to the engine.
 ## Your first menu
 
 ```sh
-./restreet sdk new menu-entry my-menu        # also: menu-style, menu-list, menu-match, menu-tour, campaign
+./restreet sdk new menu-entry my-menu        # also: menu-style, menu-list, menu-match, menu-tour, street-run
 ./restreet sdk check my-menu
 ./restreet sdk menu test ~/.local/share/restreet/mods/my-menu/test.menu my-menu --out /tmp/my-menu
 ```
@@ -21,7 +21,7 @@ The first line prints the folder it made. The last one plays the game without a 
 | `menu-list` | a list of teams, a choice that is remembered, a toggle, five languages |
 | `menu-match` | a match set up from a menu, and its result |
 | `menu-tour` | a career with three matches, a team picker and saved progress |
-| `campaign` | Last Stop, a run through five leagues with a drafted squad, generated fixtures and encounters |
+| `street-run` | Street Run: a crew of four, a shop between matches, two lives, and people, crews and matches dealt anew in every run |
 
 ## Play a tour
 
@@ -39,23 +39,25 @@ The generated `test.menu` takes the main menu route with just this mod active, t
 To make your own tour, edit the opponents, venues and rules in `content.json`. Keep the picker’s filter in sync with the opponent numbers from `sdk list teams`.
 The `pending` value identifies the match until the result screen counts it once. Continue replaces that screen so Back takes you out of the tour.
 
-## Play a campaign
+## Play Street Run
 
 ```sh
-./restreet sdk new campaign last-stop
-./restreet play
+./restreet sdk new street-run street-run
 ```
 
-The first row of the main menu opens it. Draft four starters, then win three games in each of five leagues; three defeats end the run, and records stay.
-The mod's name decides its recruits, so another name makes other players. Each run draws its own fixtures and encounters and saves with your game.
+Turn the mod on, start the game and choose Street Run in the main menu. New run deals a goalkeeper and three players. Win fifteen matches with them.
 
-- **Between games** you pick one stop: an encounter, a promise to a contact who remembers you, or a trialist. Drills or one rotation fit in before the next game.
-- **Energy and trust** decide who starts a goal up. Every game costs energy; wins and meals build trust.
-- **Knocks**: tired players get hurt. While a hurt player starts, the rivals start a goal up. Rotate the player to the bench for two games, or pay the physio.
-- **Rival styles**: Scouting, under Fixtures, shows what the next rivals do and which type of captain cancels it.
-- **Promotions** give a lasting benefit. A Pro specialises once, in Quick feet or Power.
+- A win pays, and style pays more. A defeat pays nothing and costs one of your two lives. Leaving a match is a defeat.
+- After a win the shop has three cards. Buy all you can pay for, or keep the money. Reroll deals three new ones and costs 100 more each time, until the next shop.
+- **Upgrade** raises one ability of one of your four. **Reshape** raises one by a lot and lowers two others. The bars show what changes.
+- **Trade** brings a newcomer, and you choose who goes. **Unknown** does too, but you see who it is only after paying: a find, or a mistake.
+- Whoever takes the first place is the goalkeeper. Only defence and strength count there.
+- Every fifth crew is built around a star. Beat it and the star is in the next shop.
 
-The pack is plain `content.json`: change its tables, texts and values to make your own.
+The names, looks, abilities, crews, grounds, balls and what decides a match are drawn during the run. The mod adds eight players of its own, who become the people of the
+next match; your teams and players stay as they are. The run goes with your save.
+
+The numbers it is balanced by are at the end of `tools/crew_run.py`.
 
 ## Screens during a match
 
