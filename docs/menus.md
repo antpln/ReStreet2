@@ -224,7 +224,12 @@ gets a memory card and folders of its own, never yours.
 
 `--card FILE` lets a test use and keep a memory card, to test what is saved. It must be a file outside ReStreet's own folder.
 
-`./restreet sdk menu sweep my-menu --out DIR` opens every screen of the game with your mod on, first the menus' and then those of a match, and says which do not open. It takes a few minutes; `--only INGAME` does one part.
+`./restreet sdk menu sweep my-menu --out DIR` checks screens with an incoming navigation link, first in the front end and then during a match.
+Use `--only INGAME` for match screens or `--only '^f_MAIN_0100$'` for the main menu. The filter uses navigation ids, without `_i_`.
+
+In `sweep.json`, `inventory` counts standalone screen files across both archives, counting shared names once. `selected` counts the screens matching the filter.
+Every selected screen appears in either `screens` (tested, including failures) or `left out` (with the reason). For example, a loading screen may only appear
+on the way to another screen. The command fails if a tested screen fails or if nothing could be tested.
 
 Your screens are named `f_X`, the letters and digits of the mod's id in capitals, `_` and the screen's name. `interactive` is the open screen, `modV` its values, `modCursor` the chosen row,
 `r_0.topText.text` the words of the first row on screen.
