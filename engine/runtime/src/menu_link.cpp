@@ -2,6 +2,8 @@
 #include "ps2/menu_link.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <locale>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -125,6 +127,46 @@ bool answer_go(const std::string &text, std::string &answer) {
     return true;
 }
 
+bool logging();
+
+// A ruleset can adjust a pair of the launching mod's integer values on a score change.
+// The descriptor and counters live in console RAM, so restoring a state restores the rule too.
+void goal_hook(bool reset, bool home, bool away) {
+    std::string descriptor, state;
+    if (!get_value("match.goal_hook", descriptor) || !get_value("match.state", state) || state != "started") return;
+    std::istringstream in(descriptor);
+    in.imbue(std::locale::classic());
+    std::string side, keys[2], extra;
+    int by, low, high, initial[2];
+    if (!(in >> side >> keys[0] >> keys[1] >> by >> low >> high >> initial[0] >> initial[1]) || (in >> extra)) return;
+    if (side != "scoring" && side != "conceding") return;
+    if (by < -1000000 || by > 1000000 || low < -1000000 || high > 1000000 || low >= high) return;
+    const auto colon = keys[0].find(':');
+    if (colon == std::string::npos || !colon || keys[0] == keys[1] || keys[0].substr(0, colon) != keys[1].substr(0, colon)) return;
+    for (int i = 0; i < 2; ++i) {
+        if (keys[i].size() > kMaxKey || keys[i].size() <= colon + 1 || keys[i].find(':') != colon ||
+            keys[i].find(':', colon + 1) != std::string::npos || initial[i] < low || initial[i] > high) return;
+    }
+    if (side == "conceding") std::swap(home, away);
+    for (int i = 0; i < 2; ++i) {
+        const bool change = i == 0 ? home : away;
+        if (!reset && !change) continue;
+        int n = initial[i];
+        if (!reset) {
+            std::string value;
+            if (!get_value(keys[i], value)) continue;
+            const auto end = value.data() + value.size();
+            const auto parsed = std::from_chars(value.data(), end, n);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || n < low || n > high) continue;
+        }
+        if (change) n = std::clamp(n + by, low, high);
+        const auto error = set_value(keys[i], std::to_string(n));
+        if (logging() || !error.empty())
+            std::fprintf(stderr, "[goal-hook] frame %llu %s %s=%d %s\n", static_cast<unsigned long long>(frame_count()),
+                         change ? "goal" : "reset", keys[i].c_str(), n, error.c_str());
+    }
+}
+
 // The menus stand still while a match is played, so a mod that waits for goals (menu_events.as sets match.watch) cannot see them come. They
 // are noted here, once a frame, from the match's own count, as "h0100" (who scored, and the score then) one after another in match.scored.
 void note_goals() {
@@ -143,15 +185,19 @@ void note_goals() {
     std::snprintf(score, sizeof score, "%02u%02u", now[0], now[1]);
     const bool known = get_value("match.seen", value) && value.size() == 4;
     if (known && value == score) return;
+    bool increased[2] = {}, reset = !known;
     if (known) {
         std::string scored;
         get_value("match.scored", scored);
         for (int side = 0; side < 2; ++side) {
             const std::uint32_t before = static_cast<std::uint32_t>(std::strtoul(value.substr(static_cast<std::size_t>(side) * 2u, 2).c_str(), nullptr, 10));
-            if (now[side] > before && scored.size() + 5u <= kMaxValue) scored += (side ? "a" : "h") + std::string(score);  // two at once by one side: one event
+            increased[side] = now[side] > before;
+            if (now[side] < before) reset = true;
+            if (increased[side] && scored.size() + 5u <= kMaxValue) scored += (side ? "a" : "h") + std::string(score);  // two at once by one side: one event
         }
         set_value("match.scored", scored);
     }
+    goal_hook(reset, increased[0], increased[1]);
     set_value("match.seen", score);
 }
 
@@ -355,6 +401,7 @@ extern "C" void ps2_menu_answered(std::uint32_t at, std::uint32_t length) {
             get_value("match.state", state);
             set_value("match.state", state == "started" ? "left" : state);
             set_value("match.then", "");
+            erase_value("match.goal_hook");
         }
     }
     g_first_screen = false;

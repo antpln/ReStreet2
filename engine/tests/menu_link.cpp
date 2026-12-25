@@ -136,6 +136,40 @@ void goals() {
     check(play(2, 0).empty(), "goals: a head start is not a goal");
     check(play(2, 1) == "a0201" && play(2, 1) == "a0201" && play(3, 1) == "a0201h0301", "goals: each once, in order");
     check(play(0, 0) == "a0201h0301" && play(1, 1) == "a0201h0301h0101a0101", "goals: a restart is not one, two at once are two");
+    const auto counters = [&](const char *h, const char *a) {
+        std::string x, y;
+        return get_value("cup:home", x) && get_value("cup:away", y) && x == h && y == a;
+    };
+    set_value("match.goal_hook", "scoring cup:home cup:away -1 2 4 4 4");
+    set_value("match.state", "started");
+    erase_value("match.seen");
+    play(1, 0);
+    check(counters("4", "4"), "hook: ignore head start");
+    const std::string checkpoint(reinterpret_cast<const char *>(ps2::g_ram + kValues), kEnd - kValues);
+    play(3, 0); play(3, 0);
+    check(counters("3", "4"), "hook: a multi-point goal counts once, unchanged frames do nothing");
+    const std::string expected(reinterpret_cast<const char *>(ps2::g_ram + kValues), kEnd - kValues);
+    std::memcpy(ps2::g_ram + kValues, checkpoint.data(), checkpoint.size());
+    play(3, 0);
+    check(std::memcmp(ps2::g_ram + kValues, expected.data(), expected.size()) == 0, "hook: same state after replaying a goal");
+    play(4, 1); play(5, 1);
+    check(counters("2", "3"), "hook: both sides, clamp at minimum");
+    play(0, 0);
+    check(counters("4", "4"), "hook: a restart resets both sides");
+    set_value("match.goal_hook", "conceding cup:home cup:away 1 0 5 4 4");
+    play(0, 1); play(0, 2);
+    check(counters("5", "4"), "hook: conceding side and upper bound");
+    set_value("match.state", "finished");
+    play(1, 2);
+    check(counters("5", "4"), "hook: ignore finished matches");
+    set_value("match.state", "started");
+    for (const char *bad : {"scoring cup:home other:away -1 0 5 4 4", "scoring cup:home cup:away 2147483647 0 5 4 4",
+                            "scoring cup:home cup:away -1 5 0 4 4", "scoring cup:home cup:away -1 0 5 4 4 extra", "scoring"}) {
+        set_value("match.goal_hook", bad);
+        erase_value("match.seen");
+        play(0, 0); play(1, 0);
+        check(counters("5", "4"), "hook: ignore malformed state");
+    }
     for (std::uint32_t bad : {0u, 4u, 0x1FFFFFCu, 0x310001u, 0xFFFFFFFFu}) put(game + 12u, bad), ps2::menu::frame();
     put(0x4779B0u, 0xFFFFFFFCu), ps2::menu::frame();
     check(around_untouched(), "goals: damaged pointers");
@@ -156,11 +190,13 @@ void first_screen() {
     check(ask(title) == std::string("0 ") + title, "no match of a mod: the game's answer, and no more memory for it");
     set_value("match.then", "XCUP:done:f_bg_default:MAIN");
     set_value("match.state", "started");
+    set_value("match.goal_hook", "active");
     check(ask(match) == std::string("256 ") + match, "in the match");
     check(ask(title).find("startAtSection=XCUP&startAtSubSection=done&") != std::string::npos, "after it");
     std::string state;
     get_value("match.state", state);
     check(state == "left", "a match without a result was left");
+    check(!get_value("match.goal_hook", state), "hook: clear on return to front end");
     check(ask(title) == std::string("0 ") + title, "once");
 }
 

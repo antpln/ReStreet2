@@ -256,6 +256,31 @@ class Behaviour(unittest.TestCase):
         self.assertIn("teaminfo?sub=setteam&side=0&teamid=0", g.clip["commands"])  # names are looked up when the mods are put together
 
 
+class GoalHooks(unittest.TestCase):
+    def setUp(self):
+        self.goal = {"side": "scoring", "home": "home_slots", "away": "away_slots", "add": -1, "min": 2, "max": 4}
+        self.data = {"values": {"home_slots": 4, "away_slots": 4},
+                     "rulesets": {"slots": {"hooks": {"goal": self.goal}}},
+                     "screens": {"cup": {"title": "Cup", "items": [{"text": "Play", "do": [
+                         {"match": {"home": 1, "away": 2, "then": "cup", "ruleset": "slots"}}]}]}}}
+
+    def test_launch_binds_counters_to_owner_without_an_event_listener(self):
+        pack = M.Pack("my cup", self.data)
+        self.assertTrue(pack.live_goals)
+        game = Game(pack, "cup").press("next")
+        self.assertEqual(game.kept["match.goal_hook"], "scoring my%20cup:home_slots my%20cup:away_slots -1 2 4 4 4")
+        del self.data["screens"]["cup"]["items"][0]["do"][0]["match"]["ruleset"]
+        plain = M.Pack("my cup", self.data)
+        self.assertFalse(plain.live_goals)
+        self.assertNotIn("match.goal_hook", Game(plain, "cup").press("next").kept)
+
+    def test_reject_invalid_hooks_even_before_launch(self):
+        for key, value in (("home", "unknown"), ("away", "home_slots"), ("add", True), ("max", 3),
+                           ("min", 4), ("add", 1000001), ("side", "everyone"), ("script", "foo")):
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(M.MenuError, "menus.rulesets.slots.hooks.goal"):
+                M.Pack("example", {**self.data, "rulesets": {"slots": {"hooks": {"goal": {**self.goal, key: value}}}}})
+
+
 class Decisions(unittest.TestCase):
     def result(self, order, stats, state="started", count=None):
         movie = A.Movie(1, 1, 16, [[]], [None], [], [], [])
