@@ -11,7 +11,8 @@ if (modState == "started" || _parent.modEvent != undefined) {
   command("gamestats?sub=finalscore", this);
   modKeep("home_goals", Number(score_0));
   modKeep("away_goals", Number(score_1));
-  modKeep("winner", winTeam == "" ? "draw" : winTeam);
+  modWinner = winTeam == "" ? "draw" : winTeam;
+  modKeep("winner", modWinner);
   modKeep("time", matchtime);
   command("gamestats", this);
   modNames = ["score", "shots", "points", "beats", "possession", "goals", "attempted_beats", "blocked_beats", "gamebreakers", "combo", "combo_value"];
@@ -21,6 +22,26 @@ if (modState == "started" || _parent.modEvent != undefined) {
       modKeep("away_" + modNames[i], this["stat_a_" + i]);
     }
   }
+  // A mode may rank the sides by final stats. Never reuse its rule for a native match.
+  if (modState == "started" && Number(MAX_NUM_STAT) == modNames.length) {
+    value = "";
+    command("mod?sub=get&key=match.decide", this);
+    if (value != "" && value != undefined) {
+      modOrder = value.split(",");
+      modWinner = "draw";
+      for (var k = 0; k < modOrder.length && k < modNames.length && modWinner == "draw"; k++) {
+        for (var j = 0; j < modNames.length; j++) {
+          if (modOrder[k] == modNames[j]) {
+            var home = Number(this["stat_h_" + j]);
+            var away = Number(this["stat_a_" + j]);
+            if (home > away) { modWinner = "home"; }
+            if (away > home) { modWinner = "away"; }
+          }
+        }
+      }
+    }
+  }
+  modKeep("rule_winner", modWinner);
   modKeep("state", "finished");
   if (_parent.modEvent != undefined) { _parent.modEnded(); }
 }

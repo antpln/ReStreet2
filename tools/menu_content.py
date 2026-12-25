@@ -281,6 +281,14 @@ class Pack:
 
     def match_rules(self, where, m):
         out = {}
+        order = m.get("decide_by", [])
+        if "decide_by" in m:
+            if not isinstance(order, list) or not 1 <= len(order) <= len(STATS):
+                raise MenuError(f"{where}.decide_by must be a nonempty list of up to {len(STATS)} final stats")
+            for i, stat in enumerate(order):
+                if stat not in STATS: raise MenuError(f"{where}.decide_by[{i}] must be one of {', '.join(STATS)}")
+                if stat in order[:i]: raise MenuError(f"{where}.decide_by[{i}] repeats {stat}")
+        out["decide"] = quoted(",".join(order))
         end = m.get("end", "goals")
         if not isinstance(end, str) or end not in ENDS: raise MenuError(f"{where}.end must be one of {', '.join(ENDS)}")
         out["end"] = str(list(ENDS).index(end))
@@ -432,13 +440,13 @@ class Pack:
         return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
 
-RULE_FIELDS = {"difficulty", "end", "target", "seconds", "head_start", "ball"}
+RULE_FIELDS = {"decide_by", "difficulty", "end", "target", "seconds", "head_start", "ball"}
 ENDS = {"time": 5, "goals": 5, "gamebreaker points": 4, "trick points": 10000, "goal difference": 2, "back to basics": 5, "panna": 4}  # and the usual target
 DIFFICULTY = ("easy", "medium", "hard", "super hard")
 PAD_SIDES = {"home": "0 - 1", "none": "0", "away": "1"}
 # What a mod's texts and conditions can read after a match, and what each is before the first one.
 STATS = ("score", "shots", "points", "beats", "possession", "goals", "attempted_beats", "blocked_beats", "gamebreakers", "combo", "combo_value")
-RESULTS = {"match_state": "", "match_winner": "", "match_time": "", "match_home_goals": 0, "match_away_goals": 0,
+RESULTS = {"match_rule_winner": "", "match_state": "", "match_winner": "", "match_time": "", "match_home_goals": 0, "match_away_goals": 0,
            **{f"match_{side}_{s}": 0 for side in ("home", "away") for s in STATS}}
 AFTER_MATCH, RESULT = "f_INGAME_i_1000", TOOLS / "apt" / "menu_result.as"
 # What happens in the game (tools/apt/menu_events.as), and what can be read then.
@@ -463,7 +471,8 @@ def schema() -> dict:
     four = {"type": "array", "items": thing, "minItems": 4, "maxItems": 4, "description": "the goalkeeper first"}
     do = {"type": "array", "items": ref("action")}
     rule_name = {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}
-    rules = dict(difficulty={"oneOf": [{"enum": list(DIFFICULTY)}, obj(("value",), value=expr)]}, end={"enum": list(ENDS)}, target=amount(1, 1000000), seconds=amount(10, 3600),
+    rules = dict(decide_by={"type": "array", "items": {"enum": list(STATS)}, "minItems": 1, "maxItems": len(STATS), "uniqueItems": True},
+                 difficulty={"oneOf": [{"enum": list(DIFFICULTY)}, obj(("value",), value=expr)]}, end={"enum": list(ENDS)}, target=amount(1, 1000000), seconds=amount(10, 3600),
                    ball=amount(1, 13), head_start={"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 20}, "minItems": 2, "maxItems": 2})
     actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}), obj(("back",), back={"const": True}),
                obj(("set",), set=names(expr)), obj(("random", "of"), random={"type": "string"}, of=expr), obj(("sound",), sound={"type": "string", "pattern": "^k[A-Z][A-Z0-9_]+$"}),
