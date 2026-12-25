@@ -10,6 +10,7 @@
 #include "iop/sio2.hpp"
 #include "keymap.hpp"
 #include "ps2/os.hpp"
+#include "ps2/menu_link.hpp"
 #include "ps2/system.hpp"
 #include "window.hpp"
 
@@ -438,6 +439,29 @@ void settings_replacement(const Settings &settings) {
           "an unavailable link target does not cause a replacement with default keys");
     std::filesystem::remove(settings.folder / "keys.ini");
 #endif
+}
+
+void native_settings(const Settings &settings) {
+    const std::string keys = settings.read("keys.ini"), graphics = settings.read("graphics.ini"), mods = settings.read("mods.txt");
+    enable_menu_preview();
+    auto send = [](const std::string &s) {
+        std::string answer;
+        ps2::menu::command(s, answer);
+        return answer;
+    };
+    send("OnInitScreen?scr=f_RS_graphics");
+    for (int i = 0; i < 12; ++i) {
+        const std::string at = "&page=graphics&row=" + std::to_string(i);
+        const auto before = send("restreet?sub=row" + at);
+        const auto next = send("restreet?sub=change" + at + "&step=1");
+        const auto back = send("restreet?sub=change" + at + "&step=-1");
+        check(before.starts_with("rsCount=12&") && next != before && back == before, "native graphics row %d changes in both directions", i);
+    }
+    send("OnInitScreen?scr=f_RS_mods");
+    check(send("restreet?sub=change&page=mods&row=0&step=1").ends_with("rsOK=0"), "preview has no access to installed mods");
+    check(settings.read("keys.ini") == keys && settings.read("graphics.ini") == graphics && settings.read("mods.txt") == mods,
+          "native menu preview leaves all settings files alone");
+    ps2::menu::set_settings_handler(nullptr);
 }
 
 void damaged_settings(const Settings &settings) {
@@ -881,6 +905,7 @@ int main() {
         settings_replacement(settings);
         damaged_settings(settings);
         controller_seats(settings);
+        native_settings(settings);
     } catch (const std::exception &error) {
         check(false, "settings test: %s", error.what());
     }

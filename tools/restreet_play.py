@@ -384,7 +384,7 @@ def main(argv=None) -> int:
             log(step="mods", status="applying selected mods")
             off = restreet_mods.switches(mods, data / "mods.list")
             env["PS2_MODS_FILE"] = str(data / "mods.list")
-            report = restreet_mods.build(play, mods, data / "layers" / "modded", off, packs_out=merged, record=data_layout.recorded_ids(data))
+            report = restreet_mods.build(play, mods, data / "layers" / "modded", off, packs_out=merged, record=data_layout.recorded_ids(data), native_settings=True)
             ids, folders = report.pop("ids", {}), report.pop("id_folders", {})
             saved = report.pop("saved", {})
             if not a.dry_run:  # who owns each player id, so the save extension keeps a mod's players in its block
@@ -405,6 +405,10 @@ def main(argv=None) -> int:
             log(step="mods", errors=getattr(e, "errors", [str(e)]),
                 hint="fix the pack (docs/installing-mods.md), add .off to its folder name, or use --no-mods")
             return 2
+    else:
+        game_layer = data / "layers" / "settings"
+        restreet_mods.build(play, mods, game_layer, selected=[], native_settings=True)
+    env["PS2_NATIVE_SETTINGS"] = "1"
     env["PS2_STATE_IDENTITY"] = snapshot_identity.env_value(snapshot_identity.describe(merged, data / "cache" / "pack-hashes.json"), ids=ids)
     if a.dump_textures:
         (data / "texture-dump").mkdir(exist_ok=True)

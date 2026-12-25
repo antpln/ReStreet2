@@ -65,7 +65,7 @@ def layer(base: Path, out: Path, folders, probe=True) -> tuple[list[Path], Path 
     patches = [base / "fe-table.patches"]
     if folders:
         merged = []
-        report = restreet_mods.build(base, paths.HOME / "mods", out.with_name("mods"), selected=folders, packs_out=merged)
+        report = restreet_mods.build(base, paths.HOME / "mods", out.with_name("mods"), selected=folders, packs_out=merged, native_settings=True)
         keys = out.with_name("save-keys.txt")
         data_layout.save_keys(keys, report.get("ids", {}), {p["key"]: p["version"] for p in merged}, report.get("saved", {}))
         for w in report.get("warnings", []): print(f"warning  {w}", file=sys.stderr)
@@ -77,6 +77,11 @@ def layer(base: Path, out: Path, folders, probe=True) -> tuple[list[Path], Path 
             patches[0] = restreet_play.radio_screen(paths.DISC, out.parent, base, report["radios"])
         if (base / "layer.patches").is_file(): patches.append(base / "layer.patches")
     view = disc_layer.Layer(base)
+    if not folders:
+        import menu_content
+        menus = menu_content.Menus(view)
+        menus.settings()
+        menus.finish()
     if probe:
         for which in ("FE", "IG"):
             a = Archive(view, which)

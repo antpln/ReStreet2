@@ -2,6 +2,7 @@
 #include "ps2/menu_link.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -172,6 +173,50 @@ struct Script {
 Script g_script;
 std::string g_screen;  // the screen that last said it is there
 
+SettingsHandler g_settings = nullptr;
+
+// Host text may be a device name or a mod's title. Limit fields to printable ASCII: APT interprets '&' and '=' as
+// separators, '~' as a translation key and a truncated multibyte letter can stop the entire menu.
+std::string field(const std::string &text, std::size_t limit) {
+    std::string out;
+    for (const unsigned char c : text) {
+        if (out.size() == limit) break;
+        if ((c & 0xc0) == 0x80) continue;
+        out += c >= 32 && c < 126 && c != '&' && c != '=' ? static_cast<char>(c) : ' ';
+    }
+    return out;
+}
+
+// restreet?sub=row&page=graphics&row=0, or restreet?sub=change&page=graphics&row=0&step=-1.
+// Never send a local preference, device name or mod list into the memory compared by the online peers.
+std::string answer_settings(const std::string &text) {
+    const char *unavailable = "rsCount=0&rsLabel=&rsValue=&rsNote=&rsOK=0";
+    if (!g_settings || online_status().on || replay_active()) return unavailable;
+    std::string sub, page, index, delta;
+    if (!argument(text, "sub", sub) || !argument(text, "page", page) || !argument(text, "row", index)) return unavailable;
+    SettingsPage which;
+    if (page == "graphics") which = SettingsPage::graphics;
+    else if (page == "mods") which = SettingsPage::mods;
+    else if (page == "keys") which = SettingsPage::keys;
+    else if (page == "controllers") which = SettingsPage::controllers;
+    else return unavailable;
+    int row = 0, step = 0;
+    auto parsed = std::from_chars(index.data(), index.data() + index.size(), row);
+    if (parsed.ec != std::errc() || parsed.ptr != index.data() + index.size() || row < 0 || row >= 200) return unavailable;
+    if (sub == "change") {
+        if ((which != SettingsPage::graphics && which != SettingsPage::mods) || g_screen != "f_RS_" + page ||
+            !argument(text, "step", delta) || (delta != "1" && delta != "-1")) return unavailable;
+        step = delta == "1" ? 1 : -1;
+    } else if (sub != "row") return unavailable;
+    if (text != "restreet?sub=" + sub + "&page=" + page + "&row=" + std::to_string(row) + (step ? "&step=" + delta : "")) return unavailable;
+    SettingsRows rows;
+    if (!g_settings(which, row, step, rows)) return unavailable;
+    SettingsRow line;
+    if (static_cast<std::size_t>(row) < rows.size()) line = rows[row];
+    return "rsCount=" + std::to_string(rows.size()) + "&rsLabel=" + field(line.label, 24) + "&rsValue=" + field(line.value, 32)
+        + "&rsNote=" + field(line.note, 100) + "&rsOK=1";
+}
+
 void fail(const std::string &why) {
     const auto &step = g_script.steps[g_script.at];
     std::fprintf(stderr, "[menu-test] FAIL line %s, frame %llu, screen %s: %s\n", step[0].c_str(), static_cast<unsigned long long>(frame_count()), g_screen.c_str(),
@@ -223,7 +268,13 @@ std::string set_value(const std::string &key, const std::string &value) {
     return "";
 }
 
+void set_settings_handler(SettingsHandler handler) { g_settings = handler; }
+
 bool command(const std::string &text, std::string &answer) {
+    if (text.rfind("restreet?", 0) == 0) {
+        answer = answer_settings(text);
+        return true;
+    }
     if (std::string scr; text.rfind("OnInitScreen?", 0) == 0 && argument(text, "scr", scr)) {
         g_screen = scr;
         if (g_script.on || logging()) std::fprintf(stderr, "[menu] frame %llu screen %s\n", static_cast<unsigned long long>(frame_count()), scr.c_str());

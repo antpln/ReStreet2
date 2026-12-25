@@ -4,6 +4,7 @@
 #include <string>
 
 bool open_window(bool fullscreen);
+void enable_menu_preview();  // SDK menu tests without a window, no changes to settings files
 int run_window(const std::function<int()> &emulate);
 // reads SDL's events, the keyboard and the game controllers into the console's two controller ports (once a frame in a window
 // run). Without a window pad_test supplies its own SDL_NUM_SCANCODES keyboard snapshot.

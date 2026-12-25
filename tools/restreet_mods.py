@@ -447,15 +447,21 @@ def load_packs(mods: Path, rows: dict | None, base: Path | None, skip=frozenset(
 
 
 def apply_content(base: Path, packs: list[dict], *, only_stadium=None, warnings=None, metrics=None, ids=None, record=None,
-                  radios=None, saved=None) -> tuple[disc_layer.Layer | None, list[str], list[str]]:
+                  radios=None, saved=None, native_settings=False) -> tuple[disc_layer.Layer | None, list[str], list[str]]:
     """The layer with every pack's teams, players and table edits; its executable edits; what is wrong. ids gets the ids given to
     each mod's players, teams and stadiums (mod_content.Content.ids, by mod id or else folder); record is DATA/mod-ids.json's
     "mods", the ids they keep. radios gets the radio stations added, for the Radio Stations screen (radio_content.Radios.names); saved, the values of
     their menus that go with the save (menu_content.Menus.saved)."""
     if not any(p["content"] for p in packs):
-        return None, [], []
+        if not native_settings: return None, [], []
+        layer = disc_layer.Layer(base)
+        menus = menu_content.Menus(layer)
+        menus.settings()
+        menus.finish()
+        return layer, layer.patches() + layer.boot_patches(), []
     layer, errors = disc_layer.Layer(base), []
     content = mod_content.Content(layer, record)
+    if native_settings: content.menus.settings()
     for p in packs:
         if p["content"]:
             try:
@@ -519,7 +525,7 @@ class PackErrors(ValueError):
         self.errors = errors
 
 
-def build(base: Path, mods: Path, output: Path, skip=frozenset(), *, only_stadium=None, selected=None, metrics=None, packs_out=None, record=None) -> dict:
+def build(base: Path, mods: Path, output: Path, skip=frozenset(), *, only_stadium=None, selected=None, metrics=None, packs_out=None, record=None, native_settings=False) -> dict:
     """Merge the packs into the layer `output`; returns the report. `packs_out`, a list, gets the packs merged (tools/snapshot_identity.py).
     record: DATA/mod-ids.json's "mods", the ids each mod's players, teams and stadiums keep (apply_content)."""
     base = base.resolve(); output = output.expanduser().absolute()
@@ -529,7 +535,7 @@ def build(base: Path, mods: Path, output: Path, skip=frozenset(), *, only_stadiu
     packs, errors, warnings = load_packs(mods, rows, base, skip, selected=selected)
     ids, radios, saved = {}, [], {}
     if not errors:
-        layer, patches, errors = apply_content(base, packs, only_stadium=only_stadium if selected is not None else only_stadium or os.environ.get("RESTREET_ONLY_STADIUM"), warnings=warnings, metrics=metrics, ids=ids, record=record, radios=radios, saved=saved)
+        layer, patches, errors = apply_content(base, packs, only_stadium=only_stadium if selected is not None else only_stadium or os.environ.get("RESTREET_ONLY_STADIUM"), warnings=warnings, metrics=metrics, ids=ids, record=record, radios=radios, saved=saved, native_settings=native_settings)
     if errors:
         raise PackErrors(errors)
     if packs_out is not None:

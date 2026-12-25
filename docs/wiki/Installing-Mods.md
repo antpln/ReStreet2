@@ -14,7 +14,7 @@ A mod is a folder (or ZIP) that adds or replaces teams, players, stadiums, match
 ./restreet mod-remove FOLDER                 # uninstall a mod and free the ids of its players, teams and stadiums
 ```
 
-- In the game: pause (F1), **Mods**, turn a mod off; it counts from the next start.
+- In the game: **Options > ReStreet > Mods** (also in the pause menu of a match, or F1), turn a mod off; it counts from the next start.
 - Add `.off` to a mod folder's name to disable it by hand. `./restreet play --no-mods` starts without any.
 - Installed mods live in the `mods` folder of the [data folder](Getting-Started.md#where-your-data-lives). The game does not start while a mod has an error; warnings do not block it.
 

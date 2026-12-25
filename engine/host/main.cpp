@@ -1038,6 +1038,7 @@ int main(int argc, char **argv) {
         log_machine();
         return run_window(emulate);
     }
+    if (std::getenv("PS2_MENU_SCRIPT")) enable_menu_preview();
 #endif
     // PS2_THREADS=1: a headless run with the three threads of a window run (emulation, vector units, drawing) so that replays and
     // tests can cover the path a player's window takes (docs/sh2.md).

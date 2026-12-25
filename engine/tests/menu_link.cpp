@@ -115,6 +115,36 @@ void commands() {
     check(send("NavTo?sub=navTo&currentId=f_MAIN_0350_bnext_MAIN") == "-", "the game's own ways stay");
 }
 
+void settings() {
+    constexpr auto request = "restreet?sub=row&page=graphics&row=0";
+    constexpr auto change = "restreet?sub=change&page=graphics&row=0&step=-1";
+    const std::string unavailable = "rsCount=0&rsLabel=&rsValue=&rsNote=&rsOK=0";
+    check(send(request) == unavailable, "no window callback: explicit unavailable answer");
+    static int calls = 0;
+    set_settings_handler([](SettingsPage page, int row, int step, SettingsRows &rows) {
+        ++calls;
+        if (page == SettingsPage::mods) return true;
+        if (row > 0 && step) return false;
+        rows.push_back({"Pane&l=\n~", step == -1 ? "4x" : "1x", std::string(500, '!')});
+        return true;
+    });
+    check(send(request) == "rsCount=1&rsLabel=Pane l   &rsValue=1x&rsNote=" + std::string(100, '!') + "&rsOK=1", "bounded, unambiguous host text");
+    check(send("restreet?sub=row&page=mods&row=0") == "rsCount=0&rsLabel=&rsValue=&rsNote=&rsOK=1", "empty page");
+    check(send(change) == unavailable, "edits need the settings screen");
+    send("OnInitScreen?scr=f_RS_graphics");
+    for (auto bad : {"restreet?sub=change&page=mods&row=0&step=1", "restreet?sub=change&page=graphics&row=0&step=2",
+                     "restreet?sub=change&page=graphics&row=0&step=1&extra=1", "restreet?sub=row&page=keys&row=-1",
+                     "restreet?sub=row&page=keys&row=0x3", "restreet?sub=row&page=keys&row=999999999999",
+                     "restreet?sub=change&page=graphics&row=0", "restreet?sub=row&page=unknown&row=0",
+                     "restreet?sub=quit&page=graphics&row=0"})
+        check(send(bad) == unavailable, std::string("reject ") + bad);
+    check(calls == 2, "invalid reads or edits never reach the host");
+    check(send(change).find("rsValue=4x") != std::string::npos && calls == 3, "apply the requested direction");
+    send("OnInitScreen?scr=f_RS_keys");
+    check(send("restreet?sub=change&page=keys&row=0&step=1") == unavailable && calls == 3, "read-only page");
+    set_settings_handler(nullptr);
+}
+
 // Goals are noted in order while a mod waits for them, from the match's own count, and never through a pointer that leads nowhere.
 void goals() {
     clear();
@@ -171,6 +201,7 @@ int main() {
     full();
     damaged();
     commands();
+    settings();
     first_screen();
     goals();
     std::printf("menu link: %d of %d checks passed, %d failed\n", checks - failed, checks, failed);

@@ -89,6 +89,7 @@ class Pack:
 
     def __init__(self, owner: str, data: dict):
         self.owner, self.find, self.teams = owner, None, None  # find(kind, where, name) -> number, teams() -> [(number, name)]: from Menus.finish
+        self.namespace = section(owner)
         self.asking = False  # inside the answers of a question
         self.event = ""  # inside what is done at an event: its words can be read
         self.paused = False
@@ -537,6 +538,10 @@ class Menus:
     def __init__(self, layer):
         self.layer, self.packs, self.sizes = layer, [], {}
 
+    def settings(self):
+        import native_settings
+        self.packs[:0] = [native_settings.Settings(False), native_settings.Settings(True)]
+
     def apply(self, owner: str, data) -> None:
         pack = Pack(owner, data)
         fe = Archive(self.layer)
@@ -575,6 +580,9 @@ class Menus:
         for name, more in added.items():
             target = ig if name == PAUSE else fe
             s = target.read(name); extend(name, s.movie, more); target.put(s)
+        if any(p.namespace == "RS" for p in self.packs):
+            import native_settings
+            native_settings.shortcuts(fe)
         self.sizes = fe.save()
         if ig: self.sizes.update(ig.save())
         waiting = [p for p in self.packs if p.on]
@@ -635,7 +643,7 @@ def new_screen(archive, pack: Pack, key: str, d: dict):
     paused = d.get("pause", False)
     s = copy.deepcopy(archive.read(PAUSE if paused else d.get("like", LOOK)))
     m, r = s.movie, {"x": 153, "y": 177, "step": 31, "count": 4, "value_x": 420, **d.get("rows", {})}
-    s.name = screen_name(pack.owner, key)
+    s.name = f"f_{pack.namespace}_i_{key}"
     if paused:
         # Keep the pause menu's paper and its own row symbol. The later frames are for a disconnected pad.
         row = spots(PAUSE, m)[0].character
@@ -679,7 +687,7 @@ def new_screen(archive, pack: Pack, key: str, d: dict):
     setup = ('_parent.NowAtSection(1, 0, 0); _parent.mcLoadingText._visible = false; modPauseTitle = "&*" + modTitle;'
              if paused else '_parent.NowAtSection(0, 0, 0); _parent.feSetScreenTitle(modTitle); _parent.mcGameMode.gotoAndStop("BLANK");')
     script = f"""_parent.DefaultButtons();
-_parent.SetScreenInfo("f_{section(pack.owner)}_{key}", "{key}");
+_parent.SetScreenInfo("f_{pack.namespace}_{key}", "{key}");
 {PARTS}{HELPERS}
 modSpots = {r["count"]}; modHome = "{PAUSE_HOME if paused else BACK["MAIN"]}";
 {pack.screen(f"menus.screens.{key}", d)}

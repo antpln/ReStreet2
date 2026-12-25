@@ -4,7 +4,7 @@ Making mods: [sdk.md](sdk.md).
 
 ReStreet reads mods from folders, so the disc files are never changed.
 
-To switch a mod off without removing it, pause (F1, or Select + Start), choose Mods, and turn it off; it counts from the next start.
+To switch a mod off without removing it, choose Options > ReStreet > Mods in the game (also in the pause menu of a match, or F1), and turn it off; it counts from the next start.
 
 ## Install, disable, check
 

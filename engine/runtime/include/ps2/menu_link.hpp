@@ -15,6 +15,7 @@
 // With no menu of a mod nothing sends these commands, and that memory stays zero.
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ps2::menu {
 
@@ -22,6 +23,16 @@ inline constexpr std::uint32_t kBase = 0xB0000u, kEnd = 0xD0000u;
 inline constexpr std::uint32_t kValues = kBase + 0x10u;  // bytes used (u32), then key '\0' value '\0' one after another
 inline constexpr std::uint32_t kMaxKey = 96, kMaxValue = 1024, kMaxValues = kEnd - kValues - 4u;
 inline constexpr int kVersion = 1;
+
+// Settings use the host's own controls. The hook is installed before starting emulation.
+// step = 0 reads a page; +/-1 changes a row and reads the resulting page.
+enum class SettingsPage { graphics, mods, keys, controllers };
+struct SettingsRow {
+    std::string label, value, note;
+};
+using SettingsRows = std::vector<SettingsRow>;
+using SettingsHandler = bool (*)(SettingsPage page, int row, int step, SettingsRows &rows);
+void set_settings_handler(SettingsHandler handler);
 
 // true: the command is one of ours, and answer is what the menu gets
 bool command(const std::string &text, std::string &answer);

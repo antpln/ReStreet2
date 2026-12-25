@@ -243,7 +243,7 @@ shot objective
 press triangle
 screen f_INGAME_0200
 wait 50
-expect interactive.modCursor 7
+expect interactive.modCursor 8
 press start
 screen f_INGAME_0100
 wait 60

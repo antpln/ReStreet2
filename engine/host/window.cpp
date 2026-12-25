@@ -7,6 +7,7 @@ extern "C" int __llvm_profile_write_file(void);
 #include "stick_map.hpp"
 
 #include "ps2/system.hpp"
+#include "ps2/menu_link.hpp"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -39,6 +40,8 @@ extern "C" int __llvm_profile_write_file(void);
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -1317,6 +1320,39 @@ void controllers_values(quickmenu::Values &v) {
     v.join_hint = seat_free ? "Press the button in brackets on it to join" : "Every player has one: let another one leave first";
 }
 
+// The APT settings pages and the window fallback show the same controls.
+void choice_values(quickmenu::Values &v, bool online, bool mods) {
+    static const char *const kSharp[] = {"Soft", "Sharp", "Sharpest"};
+    const auto on = [](bool b) { return std::string(b ? "On" : "Off"); };
+    v.choices_title = "GRAPHICS";
+    if (online) {
+        v.choices_title = "ONLINE";
+        v.choices_act = true;
+        for (const OnlineRow &r : online_rows()) v.choices.push_back({r.label, r.value, r.note});
+    } else if (mods) {
+        v.choices_title = g_mods.empty() ? "NO MODS INSTALLED" : "MODS";
+        for (const Mod &m : g_mods) v.choices.push_back({m.title, on(m.on), g_mods_changed ? "Used when the game starts the next time." : m.folder});
+    } else v.choices = {
+        {"Resolution", std::to_string(g_scale_now) + "x", "How finely the 3D picture is drawn. 2x suits integrated graphics."},
+        {"Picture", keymap::look_name(g_look), "How the picture is enlarged to the window. Crisp costs least on small graphics chips."},
+        {"Text and menus", kSharp[std::clamp(g_sharp_next, 0, 2)], g_sharp_next != g_sharp_now ? "Used when the game starts the next time." : "The filter of flat artwork."},
+        {"Full screen", on(v.fullscreen), ""},
+        {"Color and contrast", on(g_effects & 1), "Richer color, smooth gradients. Cheap, except on small graphics chips."},
+        {"Glow", on(g_effects & 2), "A soft glow around bright lights. Cheap, except on small graphics chips."},
+        {"Contact shadows", on(g_effects & 4), "Darker creases and corners in close-ups. A small cost."},
+        {"Distant detail", on(g_distance), "Cleaner ground and walls far away. A high cost."},
+        {"Renderer", g_renderer_next ? "GPU" : "Classic",
+         g_renderer_next != g_renderer_now ? "Used when the game starts the next time."
+         : g_renderer_now ? "Draws with the graphics card's own hardware: faster at 3x. Experimental." : "The exact PS2 drawing. GPU is faster at 3x (experimental)."},
+        {"Frame rate", on(g_stats_on), "Frames a second in a corner, and online the round trip and delay. F10 too."},
+        {"Screen", g_screen_mode == 2 ? std::string("Auto (") + (ps2::g_options.widescreen ? "16:9)" : "4:3)") : g_screen_mode ? "16:9" : "4:3",
+         "Auto follows the game's Options > Audio/Video > Widescreen."},
+        {"Upscaled detail", on(g_detail_next),
+         g_detail_next != g_detail_now ? "Used when the game starts the next time."
+         : "GPU renderer, 2x and above: effects in full detail. Off is faster on small graphics chips."},
+    };
+}
+
 // Makes the panel (the menu, or the note after it) for the window's size and hands it to the one who draws (or takes it away).
 void menu_paint(bool show_again) {
     if (show_again) g_menu_redraw = true;
@@ -1345,35 +1381,7 @@ void menu_paint(bool show_again) {
             v.key_note = g_key_note;
         }
         if (g_menu.on_graphics_page()) {
-            static const char *const kSharp[] = {"Soft", "Sharp", "Sharpest"};
-            const auto on = [](bool b) { return std::string(b ? "On" : "Off"); };
-            v.choices_title = "GRAPHICS";
-            if (g_choice_online) {
-                v.choices_title = "ONLINE";
-                v.choices_act = true;
-                for (const OnlineRow &r : online_rows()) v.choices.push_back({r.label, r.value, r.note});
-            } else if (g_choice_mods) {
-                v.choices_title = g_mods.empty() ? "NO MODS INSTALLED" : "MODS";
-                for (const Mod &m : g_mods) v.choices.push_back({m.title, on(m.on), g_mods_changed ? "Used when the game starts the next time." : m.folder});
-            } else v.choices = {
-                {"Resolution", std::to_string(g_scale_now) + "x", "How finely the 3D picture is drawn. 2x suits integrated graphics."},
-                {"Picture", keymap::look_name(g_look), "How the picture is enlarged to the window. Crisp costs least on small graphics chips."},
-                {"Text and menus", kSharp[std::clamp(g_sharp_next, 0, 2)], g_sharp_next != g_sharp_now ? "Used when the game starts the next time." : "The filter of flat artwork."},
-                {"Full screen", on(v.fullscreen), ""},
-                {"Color and contrast", on(g_effects & 1), "Richer color, smooth gradients. Cheap, except on small graphics chips."},
-                {"Glow", on(g_effects & 2), "A soft glow around bright lights. Cheap, except on small graphics chips."},
-                {"Contact shadows", on(g_effects & 4), "Darker creases and corners in close-ups. A small cost."},
-                {"Distant detail", on(g_distance), "Cleaner ground and walls far away. A high cost."},
-                {"Renderer", g_renderer_next ? "GPU" : "Classic",
-                 g_renderer_next != g_renderer_now ? "Used when the game starts the next time."
-                 : g_renderer_now ? "Draws with the graphics card's own hardware: faster at 3x. Experimental." : "The exact PS2 drawing. GPU is faster at 3x (experimental)."},
-                {"Frame rate", on(g_stats_on), "Frames a second in a corner, and online the round trip and delay. F10 too."},
-                {"Screen", g_screen_mode == 2 ? std::string("Auto (") + (ps2::g_options.widescreen ? "16:9)" : "4:3)") : g_screen_mode ? "16:9" : "4:3",
-                 "Auto follows the game's Options > Audio/Video > Widescreen."},
-                {"Upscaled detail", on(g_detail_next),
-                 g_detail_next != g_detail_now ? "Used when the game starts the next time."
-                 : "GPU renderer, 2x and above: full detail in effects the game draws and reuses. Off is faster on small graphics chips."},
-            };
+            choice_values(v, g_choice_online, g_choice_mods);
         }
         if (g_menu.on_controllers_page()) controllers_values(v);
         g_menu.draw(w, h, v, g_menu_picture);
@@ -1641,54 +1649,154 @@ void open_choices(bool mods) {
 }
 
 void graphics_row(int row, int step) {
+    // SDK menu tests can step through these choices without writing any setting or changing the test renderer.
+    const bool preview = !g_window;
     switch (row) {
     case 0:
-        g_scale_now = g_scale_next = (static_cast<int>(ps2::video_scale()) - 1 + step + 4) % 4 + 1;
+        g_scale_now = g_scale_next = ((preview ? g_scale_now : static_cast<int>(ps2::video_scale())) - 1 + step + 4) % 4 + 1;
+        if (preview) break;
         ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_next));
         g_keys.scale = g_scale_next;
         rewrite_keys_file([](const std::string &t) { return keymap::with_scale(t, g_scale_next); }, "resolution");
         std::fprintf(stderr, "[menu] resolution switched live to %dx\n", g_scale_next);
         break;
-    case 1: cycle_look(step); break;
+    case 1:
+        if (preview) g_look = (g_look + step + keymap::kLookCount) % keymap::kLookCount;
+        else cycle_look(step);
+        break;
     case 2:
         if (g_sharp_locked) {
             set_notice("Text and menus are set by PS2_SHARP_2D; remove it to choose here");
             break;
         }
         g_sharp_next = (g_sharp_next + step + 3) % 3;
+        if (preview) break;
         g_keys.sharp_2d = g_sharp_next;
         rewrite_keys_file([](const std::string &t) { return keymap::with_sharp_2d(t, g_sharp_next); }, "2D art filter");
         break;
-    case 3: toggle_fullscreen(); break;
+    case 3: if (!preview) toggle_fullscreen(); break;
     case 10:  // the screen shape, at once (both presenters read it every frame): Auto (the game's Widescreen option), 16:9, 4:3
         g_screen_mode = (g_screen_mode + (step < 0 ? 2 : 1)) % 3;
+        if (preview) break;
         if (g_screen_mode != 2) ps2::g_options.widescreen = g_screen_mode == 1;
         write_effects();
         std::fprintf(stderr, "[menu] screen %s\n", g_screen_mode == 2 ? "auto" : g_screen_mode ? "16:9" : "4:3");
         break;
     case 11:  // the filter between samples of drawn pictures (GPU renderer), at the next start
         g_detail_next = !g_detail_next;
+        if (preview) break;
         write_effects();
         std::fprintf(stderr, "[menu] upscaled detail %s for the next start\n", g_detail_next ? "on" : "off");
         break;
     case 9:  // the stats line (F10 does the same), kept in graphics.ini
+        if (preview) { g_stats_on = !g_stats_on; break; }
         toggle_stats();
         write_effects();
         break;
     case 8:  // the renderer: the launcher reads graphics.ini when it starts the game (restreet_play.py, PS2_GPU_HW)
         g_renderer_next = !g_renderer_next;
+        if (preview) break;
         write_effects();
         std::fprintf(stderr, "[menu] renderer %s for the next start\n", g_renderer_next ? "GPU" : "classic");
         break;
     case 4: case 5: case 6: case 7:
         if (row == 7) g_distance = !g_distance;
         else g_effects ^= 1 << (row - 4);
+        if (preview) break;
         send_options();
         write_effects();
         std::fprintf(stderr, "[menu] effects %d, distant detail %d\n", g_effects, g_distance);
         break;
     default: break;
     }
+}
+
+using ps2::menu::SettingsPage;
+using ps2::menu::SettingsRows;
+
+// Called on the window thread only (or a headless SDK menu test, with no SDL window or settings files).
+bool settings_page(SettingsPage page, int row, int step, SettingsRows &rows) {
+    quickmenu::Values v;
+    if (page == SettingsPage::graphics) {
+        if (row >= kGraphicsRows && step) return false;
+        if (g_window) g_scale_now = static_cast<int>(ps2::video_scale());
+        if (step) graphics_row(row, step);
+        if (g_window) v.fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
+        else {
+            static bool fullscreen = false;
+            if (step && row == 3) fullscreen = !fullscreen;
+            v.fullscreen = fullscreen;
+        }
+        choice_values(v, false, false);
+    } else if (!g_window) {
+        return !step;
+    } else if (page == SettingsPage::mods) {
+        read_mods();
+        if (step) {
+            if (row >= static_cast<int>(g_mods.size())) return false;
+            const bool before = g_mods[row].on;
+            toggle_mod(row);
+            if (g_mods[row].on == before) return false;
+        }
+        choice_values(v, false, true);
+    } else if (page == SettingsPage::keys) {
+        for (int a = 0; a < keymap::kChangeableCount; ++a)
+            rows.push_back({keymap::action_label(a), keymap::keys_text(g_keys, a), "F1 > Change keys to reassign."});
+    } else {
+        controllers_values(v);
+        for (const auto &seat : v.seats) {
+            std::string devices;
+            for (const auto &name : seat.names) devices += (devices.empty() ? "" : " + ") + name;
+            rows.push_back({"Player " + std::to_string(rows.size() + 1), devices.empty() ? "Free" : devices, "F3 to change players."});
+        }
+        for (const auto &device : v.waiting) rows.push_back({"Waiting", device, "F3 to change players."});
+    }
+    for (const auto &c : v.choices) rows.push_back({c.label, c.value, c.note});
+    return true;
+}
+
+// APT runs on the emulation thread. Only the window thread can touch SDL or the settings behind F1.
+// A single request suffices: all rows drawn in one frame share a snapshot, refreshed on every edit.
+struct SettingsRequest {
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::atomic<bool> pending{false};
+    SettingsPage page{};
+    int row = 0, step = 0;
+    bool ok = false;
+    SettingsRows rows;
+} g_settings;
+
+void service_settings() {
+    if (!g_settings.pending.load()) return;
+    std::lock_guard<std::mutex> lock(g_settings.mutex);
+    if (!g_settings.pending.load()) return;  // timed out while waiting for the window
+    g_settings.rows.clear();
+    g_settings.ok = settings_page(g_settings.page, g_settings.row, g_settings.step, g_settings.rows);
+    g_settings.pending.store(false);
+    g_settings.ready.notify_one();
+}
+
+bool request_settings(SettingsPage page, int row, int step, SettingsRows &rows) {
+    static std::uint64_t frame = 0;
+    static bool valid = false;
+    const auto now = ps2::frame_count();
+    std::unique_lock<std::mutex> lock(g_settings.mutex);
+    if (!valid || step || frame != now || page != g_settings.page) {
+        g_settings.page = page;
+        g_settings.row = row;
+        g_settings.step = step;
+        g_settings.pending.store(true);
+        ps2::wake_render_thread();
+        valid = g_settings.ready.wait_for(lock, std::chrono::milliseconds(500), [] { return !g_settings.pending.load(); });
+        if (!valid) {
+            g_settings.pending.store(false);
+            return false;
+        }
+        frame = now;
+    }
+    rows = g_settings.rows;
+    return g_settings.ok;
 }
 
 // --- the Online page ---------------------------------------------------------------------------------------------------------
@@ -1937,6 +2045,8 @@ int menu_prompt(const SDL_Event &e) {
     std::uint32_t screen = 0;
     std::memcpy(&screen, ps2::g_ram + 0x8F200u, 4);
     if (screen != 1 && screen != 3) return 0;
+    static const bool native = ps2::os::env("PS2_NATIVE_SETTINGS") == "1";
+    if (native && screen == 3) return 0;  // APT handles Circle and Square itself in Options.
     int asked = 0;
     if (e.type == SDL_CONTROLLERBUTTONDOWN) asked = e.cbutton.button == SDL_CONTROLLER_BUTTON_B ? 1 : e.cbutton.button == SDL_CONTROLLER_BUTTON_X ? 2 : 0;
     else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
@@ -2243,6 +2353,7 @@ void poll(const Uint8 *keyboard = nullptr) {
     if (!keyboard) keyboard = SDL_GetKeyboardState(nullptr);
     for (int port = 0; port < g_players; ++port) poll_port(port, keyboard);
     show_notice();
+    service_settings();
     lobby_tick();
     if (g_page_lit && g_menu.is_open() && g_menu.on_controllers_page()) {  // a lit row goes dark again
         static Uint32 painted = 0;
@@ -3089,6 +3200,8 @@ void watchdog() {
 }  // namespace
 #endif
 
+void enable_menu_preview() { ps2::menu::set_settings_handler(settings_page); }
+
 int run_window(const std::function<int()> &emulate) {
     if (g_lobby.start_from_env())  // started by the launcher: its lobby is on the Online page, and an online game's end goes back to it
         ps2::g_options.on_online_end = [](const std::string &why) { g_lobby.send("ended\t" + why); };
@@ -3097,6 +3210,8 @@ int run_window(const std::function<int()> &emulate) {
     std::fprintf(stderr, "[window] %s\n", g_gpu_present ? "presenting through WebGPU" : "presenting through SDL");
     if (!g_gpu_present && !create_renderer()) return 1;
     const bool threads = !std::getenv("PS2_ONE_THREAD") && !std::getenv("PS2_TIME") && ps2::g_options.frames_dir.empty();
+    if (ps2::os::env("PS2_NATIVE_SETTINGS") == "1")
+        ps2::menu::set_settings_handler(threads ? request_settings : settings_page);
     if (!threads) {
         ps2::g_options.on_vblank = on_vblank;
         // The game runs on this thread, so while it waits for a live translation (15 to 35 s) it must still take the window's messages, or
