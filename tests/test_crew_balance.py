@@ -9,6 +9,35 @@ import crew_run as C  # noqa: E402
 
 
 class Balance(unittest.TestCase):
+    def test_routes_and_rosters(self):
+        routes, styles, formats, stars = set(), set(), set(), set()
+        for frame in range(200):
+            v, route, met = B.start(frame), [], set()
+            previous = None, None
+            for _ in range(C.WINS):
+                route.append(v["ground"])
+                self.assertNotEqual(previous[0], v["style"])
+                self.assertNotEqual(previous[1], v["format"])
+                previous = v["style"], v["format"]
+                if v["boss"]:
+                    styles.add(v["style"])
+                    formats.add(v["format"])
+                    stars.add(v["star"])
+                for p in C.RIVAL:
+                    self.assertNotIn(v[p + "n"], met)
+                    met.add(v[p + "n"])
+                B.act(v, "win")
+                if v["active"]: B.act(v, 4)
+            self.assertEqual(len(set(route[:10])), 10)
+            self.assertEqual(len(set(route[10:])), 5)
+            self.assertNotEqual(route[9], route[10])
+            self.assertNotEqual(route[:5], route[10:])
+            routes.add(tuple(route))
+        self.assertGreater(len(routes), 150)
+        self.assertEqual(styles, set(C.BOSS_STYLES))
+        self.assertEqual(formats, set(C.BOSS_FORMATS))
+        self.assertEqual(len(stars), len(C.STARS))
+
     def test_buyers(self):
         n = 80
         results = {h: B.runs(n, h) for h in B.HABITS}

@@ -17,17 +17,23 @@ CARDS = [f"d{k}" for k in range(3)]
 UPGRADE, TRADE, RESHAPE, UNKNOWN, STAR = 1, 2, 3, 4, 5
 KINDS = ["", "Upgrade", "Trade", "Reshape", "Unknown", "Star"]
 
-# What a person is good at, around the level of the moment. The last two are goalkeepers: only defence and strength count in goal.
+# What a person is good at, around the level of the moment. The last four are goalkeepers: only defence and strength count in goal.
 TYPES = [
     (18, -2, 2, -12, -6), (-2, 19, 0, -12, -5), (4, 0, 19, -15, -8), (-10, -14, -5, 20, 9), (-12, 0, -10, 5, 17), (0, 0, 0, 0, 0),
     (13, -6, 11, -10, -8), (9, 14, -3, -15, -5), (9, -8, -2, 7, -6), (-6, -7, 11, 13, -11), (-2, 9, -15, -5, 13), (22, -12, -12, -10, 12),
     (-12, 13, 12, -8, -5), (6, 4, 4, -20, 6), (-8, -6, -8, 11, 11), (3, -14, 16, 6, -11),
-    (-34, -40, -32, 4, -5), (-30, -40, -34, -2, 4)]
-FIELD = len(TYPES) - 2
+    (15, -14, -9, 12, -4), (-8, 14, -8, 13, -11), (-15, -8, 15, -4, 12), (10, 9, -16, 5, -8),
+    (6, -16, 5, -9, 14), (-14, 5, 6, 12, -9), (-4, 15, -7, -17, 13), (7, -10, 9, 6, -12),
+    (-34, -40, -32, 4, -5), (-30, -40, -34, -2, 4), (-36, -40, -32, 10, -15), (-27, -37, -35, -8, 12)]
+KEEPER_TYPES = 4
+FIELD = len(TYPES) - KEEPER_TYPES
 # How a crew plays: what everybody has more or less of, and how far its best stands out from the others. crew_names.CREWS has their names.
 STYLES = [
     ((12, -3, 2, -6, -5), 0), ((-9, -1, -8, 6, 12), 0), ((2, 0, 13, -9, -6), 0), ((-6, -9, -2, 14, 3), 0), ((-1, 13, -1, -7, -4), 0),
-    ((0, 0, 0, 0, 0), 18), ((0, 0, 0, 0, 0), 0), ((0, 0, 0, 0, 0), 9), ((-3, 2, -7, 1, 7), 5), ((5, 5, 3, -9, -4), 6)]
+    ((0, 0, 0, 0, 0), 18), ((0, 0, 0, 0, 0), 0), ((0, 0, 0, 0, 0), 9), ((-3, 2, -7, 1, 7), 5), ((5, 5, 3, -9, -4), 6),
+    ((8, -7, 8, -3, -6), 3), ((-4, -10, -4, 9, 9), 4), ((-3, 9, -6, -7, 7), 7),
+    ((7, 6, -2, -6, -5), 15), ((-5, 3, 10, -7, -1), 14), ((-7, -6, 2, 7, 4), 16)]
+BOSS_STYLES = (5, 13, 14, 15)
 # Team, the player whose strip its crew wears, its goalkeeper's, and the strip's colour: two crews of one colour never meet.
 WHITE, YELLOW, RED, BLUE, GREEN = range(5)
 SIDES = [(120, 263, 263, WHITE), (0, 15, 1, YELLOW), (20, 22, 24, YELLOW), (160, 341, 343, RED), (150, 320, 321, WHITE), (140, 301, 305, RED),
@@ -39,7 +45,9 @@ STARS = [(42, "Rooney", 11), (61, "Henry", 0), (80, "Ballack", 5), (22, "Ronaldi
          (51, "Gerrard", 5), (69, "Makelele", 3), (262, "Tevez", 6), (33, "Adriano", 10), (340, "Eto'o", 7), (21, "R. Carlos", 1), (210, "Raul", 7),
          (322, "Nedved", 12), (260, "Riquelme", 2), (381, "Ibrahimovic", 12), (52, "Lampard", 1), (65, "Zidane", 2), (600, "Zico", 2),
          (601, "Sanchez", 7), (602, "Cantona", 12), (603, "Beckenbauer", 14), (604, "Baresi", 3), (605, "Gascoigne", 12), (609, "Voller", 7),
-         (611, "Hagi", 12), (612, "Koeman", 9), (615, "Papin", 1)]
+         (611, "Hagi", 12), (612, "Koeman", 9), (615, "Papin", 1),
+         (20, "Ronaldo", 7), (23, "Kaka", 6), (41, "Owen", 7), (100, "Totti", 12), (103, "Del Piero", 12), (111, "Pirlo", 9),
+         (181, "Deco", 15), (182, "C. Ronaldo", 6), (187, "Figo", 2), (201, "Torres", 7), (380, "Larsson", 10), (614, "Brehme", 8)]
 GOALKEEPERS = [1, 14, 24, 35, 44, 54, 64, 75, 82, 95, 104, 109, 132, 133, 140, 152, 160, 175, 185, 194, 209, 211, 227, 229, 269, 270, 285, 295, 305,
                315, 321, 323, 343, 355, 363, 375, 383, 395, 400, 415, 429]
 LOOKS = [n for first, end in ((0, 16), (20, 36), (40, 56), (60, 76), (80, 96), (100, 116), (120, 136), (140, 156), (160, 176), (180, 196), (200, 216),
@@ -47,7 +55,9 @@ LOOKS = [n for first, end in ((0, 16), (20, 36), (40, 56), (60, 76), (80, 96), (
 GROUNDS = ["marseill", "newyork", "brazil", "cameroon", "amsterda", "roma", "berlin", "barra", "mexico", "westway"]
 # What decides a match: the game's end, its target or seconds, and how the screen before the match says it.
 FORMATS = [("goals", 3, "To 3 goals"), ("goals", 4, "To 4 goals"), ("goals", 5, "To 5 goals"), ("time", 120, "2 minutes"), ("time", 180, "3 minutes"),
-           ("time", 240, "4 minutes"), ("goal difference", 2, "Lead by 2"), ("goal difference", 3, "Lead by 3")]
+           ("time", 240, "4 minutes"), ("goal difference", 2, "Lead by 2"), ("goal difference", 3, "Lead by 3"),
+           ("goals", 6, "To 6 goals"), ("time", 90, "90 seconds"), ("time", 150, "150 seconds")]
+BOSS_FORMATS = (2, 4, 5, 6, 8)
 UP, DOWN, INK, PAPER = "#1c6e1c", "#a01c14", "#000000", "#ffffff"
 LOOK = {"like": "f_RTS_i_Swap", "background": "f_bg_RTS"}
 
@@ -94,7 +104,7 @@ class Mode:
             **{f"type{s}": [t[k] for t in TYPES] for k, s in enumerate(S)}, **{f"style{s}": [t[k] for t, _ in STYLES] for k, s in enumerate(S)}}
         person = lambda p: {f"{p}n": "", f"{p}l": 0, **{p + s: 0 for s in S}}
         self.values = {"seed": "", **{f"e{k}{x}": 0 for k in range(3) for x in S}, "nkind": 0, "ncost": 0, "best": 0, "runs": 0, "titles": 0, "active": 0, "at": 0, "wins": 0, "lives": 0, "bills": 0, "roll": 0, "home": 0, "side": 0,
-                       "met": 0, "namestep": 1, "facestep": 1, "sidestep": 1, "keepermet": 0, "starstep": 1, "star": 0, "foe": "", "style": 0, "ground": 0, "groundstep": 1, "ball": 1,
+                       "met": 0, "namestep": 1, "facestep": 1, "sidestep": 1, "keepermet": 0, "starstep": 1, "star": 0, "foe": "", "style": 0, "ground": 0, "route": 0, "flips": 0, "groundstep": 1, "ball": 1,
                        "format": 0, "boss": 0, "level": 0, "won": 0, "pay": 0, "flair": 0, "x": 0, "y": 0, "z": 0, "drop": 1, "pick": 0, "played": 0,
                        **{k: v for p in (*CREW, *RIVAL, *CARDS, "o", "n") for k, v in person(p).items()},
                        **{f"{d}{k}": 0 for d in CARDS for k in ("kind", "who", "stat", "gain", "cost")}}
@@ -108,7 +118,7 @@ class Mode:
                put(**{p + "n": f'(y < {len(crew_names.FRONT)} ? fronts(y) + " " : "") + (x < 200 ? people1(x) : (x < 400 ? people2(x - 200) : people3(x - 400)))'})]
         face = [put(x=f"(met * facestep) % {faces}"), put(**{p + "l": "x < 200 ? faces1(x) : faces2(x - 200)"})]
         glove = [put(keepermet="keepermet + 1"), put(**{p + "l": f"keepers((keepermet * facestep) % {len(self.keepers)})"})]
-        if place == "goal": out += [pull("z", 2), put(z=f"z + {FIELD}"), *glove]
+        if place == "goal": out += [pull("z", KEEPER_TYPES), put(z=f"z + {FIELD}"), *glove]
         elif place == "field": out += [pull("z", FIELD), *face]
         else: out += [pull("z", len(TYPES)), when(f"z >= {FIELD}", *glove, other=face)]
         return out + self.abilities(p, level, "z", style)
@@ -120,11 +130,23 @@ class Mode:
 
     def rivals(self):
         """The next crew, its strip, the ground, the ball and what decides the match."""
-        out = [put(boss=f"wins % {BOSS} == {BOSS - 1} ? 1 : 0", played="played + 1"), pull("style", len(STYLES)), when("boss", put(style=5)),
+        def choose(key, pool, bosses):
+            # Skip the previous entry without retrying a draw. Boss pools may overlap it too.
+            return [when("boss", pull("x", len(bosses)), put(y=one_of("x", bosses)),
+                         when(f"y == {key}", put(y=one_of("x", bosses[1:] + bosses[:1]))), put(**{key: "y"}),
+                         other=[when("played == 1", pull(key, len(pool)), other=[
+                             pull("x", len(pool) - 1), put(**{key: f"({key} + 1 + x) % {len(pool)}"})])])]
+
+        out = [put(boss=f"wins % {BOSS} == {BOSS - 1} ? 1 : 0", played="played + 1"), *choose("style", STYLES, BOSS_STYLES),
                pull("x", 8), pull("y", len(crew_names.GANGS)), put(foe='adjectives(style * 8 + x) + " " + gangs(y)'),
                *[when("!%d || side == home || colours(side) == colours(home)" % (k > 0), put(side=f"(side + sidestep) % {len(SIDES)}")) for k in range(12)],
-               put(ground=f"(ground + groundstep) % {len(GROUNDS)}"), pull("ball", 13), put(ball="ball + 1"),
-               pull("format", len(FORMATS)), when("boss", put(format=2)),
+               when(f"played == {len(GROUNDS) + 1}", pull("x", 3),
+                    put(groundstep="x == 0 ? 10 - groundstep : (x == 1 ? (groundstep * 3) % 10 : (groundstep * 7) % 10)")),
+               # A five-bit draw swaps the grounds of each opposite pair, preserving the full circuit.
+               put(route=f"(route + groundstep) % {len(GROUNDS)}"),
+               put(x=one_of("route % 5", (1, 2, 4, 8, 16))), put(ground="(route + 5 * (int(flips / x) % 2)) % 10"),
+               pull("ball", 13), put(ball="ball + 1"),
+               *choose("format", FORMATS, BOSS_FORMATS),
                put(level=RIVAL_LEVEL)]
         for i, p in enumerate(RIVAL):
             out += self.person(p, f"level + gaps(style) * {('0', '1', '(0 - 0.3)', '(0 - 0.3)')[i]}", "field" if i else "goal", "style")
@@ -159,7 +181,7 @@ class Mode:
         out = [put(active=1, at=0, wins=0, lives=LIVES, bills=0, roll=REROLL, played=0, met=0, keepermet=0, boss=0, won=0, runs="runs + 1", level=START_LEVEL), {"shuffle": "seed"},
                pull("met", len(self.people)), pull("keepermet", len(self.keepers)),  # where the lists begin; up to a hundred people come after
                pull("namestep", len(self.people) - 1), pull("facestep", len(self.keepers) - 1), pull("sidestep", len(SIDES) - 1), pull("starstep", len(STARS) - 1),
-               pull("home", len(SIDES)), pull("side", len(SIDES)), pull("star", len(STARS)), pull("ground", len(GROUNDS)), pull("x", 4),
+               pull("home", len(SIDES)), pull("side", len(SIDES)), pull("star", len(STARS)), pull("route", len(GROUNDS)), pull("flips", 32), pull("x", 4),
                put(groundstep=one_of("x", (1, 3, 7, 9)), namestep="namestep + 1", facestep="facestep + 1", sidestep="sidestep + 1", starstep="starstep + 1")]
         for i, p in enumerate(CREW):
             out += self.person(p, START_LEVEL, "field" if i else "goal")

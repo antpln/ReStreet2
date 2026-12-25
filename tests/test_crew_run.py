@@ -253,6 +253,11 @@ class StreetRun(unittest.TestCase):
         import crew_names as N
         for words in (N.PEOPLE, N.GANGS, [w for line in N.CREWS for w in line]): self.assertEqual(len(words), len(set(words)) if words is not N.CREWS else 0)
         self.assertEqual((len(N.CREWS), {len(line) for line in N.CREWS}), (len(C.STYLES), {8}))
+        self.assertLessEqual(max(map(len, self.content["menus"]["tables"].values())), 200)
+        self.assertLessEqual(max(map(len, N.PEOPLE)) + 1 + max(map(len, N.FRONT)), 11)
+        self.assertLessEqual(max(len(n) for _, n, _ in C.STARS), 11)
+        self.assertTrue(set(N.PEOPLE).isdisjoint(n for _, n, _ in C.STARS))
+        self.assertEqual(len(C.STARS), C.prime(len(C.STARS)))
         self.assertEqual({len(t) for t in C.TYPES} | {len(t) for t, _ in C.STYLES}, {5})
 
 
