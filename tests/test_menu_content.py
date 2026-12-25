@@ -304,6 +304,22 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
         self.assertEqual(found, 13)
 
+    def test_roundtrip_fixture_uses_the_watch_match_and_saves_only_after_results(self):
+        import contextlib
+        import io
+        import menu_roundtrip
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            mod = menu_roundtrip.fixture(Path(t))
+            data = json.loads((mod / "content.json").read_text(encoding="utf-8"))["menus"]
+            pack = M.Pack(mod.name, data)
+            self.assertEqual(pack.saved, ["played"])
+            cup = Game(pack, "cup").press("down", "next")
+            self.assertNotIn("mode-rules:played", cup.kept)
+            self.assertIn("matchtimesecs=20", next(c for c in cup.clip["commands"] if c.startswith("rules?sub=setrules")))
+            result = Game(pack, "result", cup.kept)
+            self.assertEqual(result.kept["mode-rules:played"], "1")
+            self.assertIn(M.section(mod.name), menu_roundtrip.RELOAD)
+
     def test_the_templates_are_good_packs(self):
         import menu_templates
         for kind, make in menu_templates.KINDS.items():

@@ -98,7 +98,7 @@ shot cup
 press down
 press cross
 screen f_INGAME_1400 1500
-screen f_INGAME_1000 6000
+screen f_INGAME_1000 15000
 screen f_{section(name)}_result 3000
 wait 60
 shot result

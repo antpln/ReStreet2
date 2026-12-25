@@ -261,6 +261,21 @@ Your screens are named `f_X`, the letters and digits of the mod's id in capitals
 - No pictures of your own in a menu yet. `like` gives you those of any screen, and `textures/` repaints them.
 - Menus inside a match cannot be added yet; `change` works on front-end screens only.
 
+## Checking a match across restarts
+
+With a local game installation and a built engine, run the following from the repository root.
+Choose a new output directory outside the game data folder.
+
+```sh
+python3 tests/menu_roundtrip.py --out build/match-check
+```
+
+The test creates a temporary example mod in the output directory and plays a timed CPU match.
+It checks the result screen, saves a counter on a fresh test card, closes the game, and checks
+the counter in a new game process. It runs classic and GPU rendering in sequence. Pass
+`--renderer classic` or `--renderer gpu` to check one. Each renderer has its own card and
+`match` and `reload` folders containing logs and pictures. Keep these local.
+
 ## When something is wrong
 
 | You see | Do this |
