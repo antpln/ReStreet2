@@ -197,7 +197,14 @@ In a match without controllers nobody can pause or skip. The screen after it goe
 ./restreet sdk menu preview f_MAIN_i_0350 my-menu --out /tmp/look      # a picture of it, with your mod
 ```
 
-`add` works for menus that are a plain list. `sdk check` says so when one is not.
+Use `change` on existing `f_INGAME_i_` screens too. For example, replace the first label on the pause menu.
+The button still resumes the match. Run `./restreet sdk menu show f_INGAME_i_0200` to find the labels and clips.
+
+```json
+{"menus": {"change": {"f_INGAME_i_0200": {"texts": {"~kMENU_RESUMEGAME": "Back to Play"}}}}}
+```
+
+`add` works for front-end menus that are a plain list. `sdk check` says so when one is not.
 
 ## Several mods
 
@@ -233,7 +240,7 @@ Your screens are named `f_X`, the letters and digits of the mod's id in capitals
 
 - 200 rows in a list, 1000 actions in a mod, ifs up to 6 deep, 16 screens to go back through, about 128 KB of values for all mods together.
 - No pictures of your own in a menu yet. `like` gives you those of any screen, and `textures/` repaints them.
-- Menus inside a match cannot be added yet; `change` works on front-end screens only.
+- You can edit existing in-match screens. Adding new in-match screens or rows is unsupported.
 
 ## When something is wrong
 

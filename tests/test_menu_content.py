@@ -267,7 +267,7 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
-        self.assertEqual(found, 13)
+        self.assertEqual(found, 14)
 
     def test_the_templates_are_good_packs(self):
         import menu_templates
@@ -346,6 +346,30 @@ class Together(unittest.TestCase):
         self.assertEqual(restreet_mods.overlaps([pack("a", change("x")), pack("b", change("x"), {"a"})]), [])
         screens = {"screens": {"s": {"title": "t"}}}
         self.assertEqual(len(restreet_mods.overlaps([pack("a.b", screens), pack("ab", screens)])), 1)
+
+    def test_front_and_match_edits_use_separate_archives(self):
+        front, pause = "f_MAIN_i_0100", "f_INGAME_i_0200"
+        with tempfile.TemporaryDirectory() as t:
+            layer = disc_layer.Layer(disc(Path(t), (front, pause), match=True))
+            menus = M.Menus(layer)
+            menus.apply("both", {"change": {front: {"texts": {"hi": "Lobby"}}, pause: {"texts": {"hi": "Pause"}}}})
+            menus.apply("second", {"change": {pause: {"clips": {"r_0": {"x": 75}}}}})
+            menus.finish()
+            self.assertEqual(set(menus.sizes), {front, pause})
+            for which, expected in (("FE", ["Lobby", "hi"]), ("IG", ["hi", "Pause"])):
+                movies = [archive.Archive(layer, which).read(n).movie for n in (front, pause)]
+                self.assertEqual([m.characters[3].text for m in movies], expected)
+                self.assertEqual(next(i.x for i in movies[1].items() if isinstance(i, A.Place) and i.name == "r_0"),
+                                 75 if which == "IG" else 12.5)
+            with self.assertRaisesRegex(M.MenuError, "menus.change.f_INGAME_i_missing"):
+                menus.apply("bad", {"change": {"f_INGAME_i_missing": {}}})
+
+    def test_replace_inline_labels_preserves_variable_lookups(self):
+        from test_aptfile import I
+        code = [I(op, "Label") for op in ("set_string_variable", "set_string_member", "get_string_variable")]
+        movie = A.Movie(1, 1, 16, [[A.Action(code)]], [None], [], [], [])
+        M.change("s", movie, {"texts": {"Label": "New"}}, None)
+        self.assertEqual([i.value for i in code], ["New", "New", "Label"])
 
     def test_no_menus_leave_the_disc_alone(self):
         with tempfile.TemporaryDirectory() as t:
