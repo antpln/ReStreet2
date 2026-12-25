@@ -204,7 +204,24 @@ The button still resumes the match. Run `./restreet sdk menu show f_INGAME_i_020
 {"menus": {"change": {"f_INGAME_i_0200": {"texts": {"~kMENU_RESUMEGAME": "Back to Play"}}}}}
 ```
 
-`add` works for front-end menus that are a plain list. `sdk check` says so when one is not.
+`add` works for front-end menus that are plain lists and for the regular pause menu.
+
+### Adding a pause setting
+
+This example adds a toggle after the last pause row. Press Up from Resume Game to reach it.
+Cross or Left and Right change the setting. Start or Back still resumes play. Pause again to
+check the value. The toggle stores a preference for your mod to read. It does not display tips by itself.
+
+```json
+{"menus": {
+  "values": {"tips": 0},
+  "add": {"f_INGAME_i_0200": [{"text": "Show Tips", "toggle": "tips"}]}
+}}
+```
+
+Use individual rows with `toggle`, `choice`, `slider`, or a `do` action. Actions can use `set`, `if`, `random`
+and `sound`. The pause menu cannot open other screens, show a question, start a match or use `each`.
+The juggling mini-game keeps its own shorter menu.
 
 ## Several mods
 
@@ -240,7 +257,7 @@ Your screens are named `f_X`, the letters and digits of the mod's id in capitals
 
 - 200 rows in a list, 1000 actions in a mod, ifs up to 6 deep, 16 screens to go back through, about 128 KB of values for all mods together.
 - No pictures of your own in a menu yet. `like` gives you those of any screen, and `textures/` repaints them.
-- You can edit existing in-match screens. Adding new in-match screens or rows is unsupported.
+- You can edit existing in-match screens. Only the regular pause menu accepts extra rows. New in-match screens are unsupported.
 
 ## When something is wrong
 
