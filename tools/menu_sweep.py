@@ -1,4 +1,4 @@
-"""Opens every screen of the game, one after the other, first the front end's and then, from the pause menu of a match, those of a match, and says which open: ./restreet sdk menu sweep [MOD...] --out DIR.
+"""Checks the screens reachable through the navigation table, one after the other, first the front end's and then, from the pause menu of a match, those of a match, and says which open: ./restreet sdk menu sweep [MOD...] --out DIR.
 
 Each screen is opened the way the game's own navigation table does, with a background and a context from a row that leads to it. For each one:
 its file is loaded, the screen manager still answers a second later and has the screen, and a picture is taken. A screen that stops the game or never opens fails, and the sweep goes on
@@ -32,9 +32,14 @@ TO_PAUSE = ["press cross", "screen f_GAME_0100", "wait 60", "press cross", "scre
 def in_match(name: str) -> bool: return name.startswith("f_INGAME_")
 
 
+def screen_names(menus) -> dict:
+    """Navigation id to archive name. Parts and backgrounds are not standalone screens."""
+    return {n.replace("_i_", "_", 1): n for n, _ in menus.names() if "_i_" in n}
+
+
 def ways(menus) -> dict:
     """{f_SEC_SUB: (background, context)} for every screen with a row that leads to it."""
-    names = {n.replace("_i_", "_", 1) for n, where in menus.names() if "_i_" in n}
+    names = screen_names(menus)
     out = {}
     for l in menus.links:
         if l["to"] not in names: continue
@@ -60,7 +65,14 @@ def seen(log: str) -> set:
 
 def sweep(out: Path, folders=(), only=None, **options) -> dict:
     import sdk_menu
-    todo = [(n, w) for n, w in ways(sdk_menu.Menus()).items() if n not in NOT_ALONE and n not in IN_MATCH and (not only or re.search(only, n))]
+    try: pattern = re.compile(only or "")
+    except re.error as e: raise ValueError(f"Invalid --only pattern {only!r}: {e}") from None
+    menus = sdk_menu.Menus()
+    names, routes = screen_names(menus), ways(menus)
+    selected = [n for n in sorted(names) if pattern.search(n)]
+    special = {**NOT_ALONE, **IN_MATCH}
+    skipped = {n: special.get(n, "no incoming navigation link") for n in selected if n in special or n not in routes}
+    todo = [(n, routes[n]) for n in selected if n not in skipped]
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     todo.sort(key=lambda t: (t[0] in VIDEOS, in_match(t[0])))  # last, and each in a game of its own: the menus do not come back from one
     result, commands, game = {}, set(), 0
@@ -75,16 +87,23 @@ def sweep(out: Path, folders=(), only=None, **options) -> dict:
         log = Path(r["log"]).read_text(errors="replace")
         commands |= seen(log)
         for name in r["shots"]: shutil.move(r["shots"][name], out / f"{name}.png")
-        done = [n for n, _ in part if n in r["shots"]]
-        for n in done:
-            loaded = re.search(rf"^\[menu\] frame \d+ load {re.escape(n.replace('_', '_i_', 2).replace('_i_', '_', 1))}$", log, re.M | re.I)
-            result[n] = {"ok": True} if loaded else {"ok": False, "why": "its file was not loaded"}
-        if len(done) == len(part): todo = todo[len(part):]; continue
-        at = part[len(done)][0]
-        result[at] = {"ok": False, "why": r["why"], "background": part[len(done)][1][0], "context": part[len(done)][1][1]}
-        print(f"{at}: {r['why']}", flush=True)
-        todo = todo[len(done) + 1:]
-    report = {"ok": all(r["ok"] for r in result.values()), "opened": sum(r["ok"] for r in result.values()), "of": len(result), "screens": result,
-              "left out": {**NOT_ALONE, **IN_MATCH}, "commands": sorted(commands)}
+        # A missing image need not be the last one. Only retry screens after the
+        # step where the game stopped, keeping later shots from a completed batch.
+        last = max((i for i, (n, _) in enumerate(part) if n in r["shots"]), default=-1)
+        for i, (n, (background, context)) in enumerate(part):
+            if n in r["shots"]:
+                loaded = re.search(rf"^\[menu\] frame \d+ load {re.escape(names[n])}$", log, re.M | re.I)
+                result[n] = {"ok": True} if loaded else {"ok": False, "why": "its file was not loaded"}
+            else:
+                why = "no picture was captured" if i < last or not r["why"] else r["why"]
+                result[n] = {"ok": False, "why": why, "background": background, "context": context}
+                print(f"{n}: {why}", flush=True)
+                if i > last and r["why"]: break
+        todo = todo[i + 1:]
+    report = {"ok": bool(result) and all(r["ok"] for r in result.values()), "opened": sum(r["ok"] for r in result.values()), "of": len(result), "screens": result,
+              "left out": skipped, "commands": sorted(commands), "inventory": len(names), "selected": len(selected)}
+    if not result:
+        report["why"] = ("No screen matched --only. Use a navigation id such as f_MAIN_0100." if not selected
+                         else "All selected screens need a separate route. See 'left out' in sweep.json.")
     (out / "sweep.json").write_text(json.dumps(report, indent=1) + "\n")
     return report
