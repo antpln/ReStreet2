@@ -52,12 +52,16 @@ Turn the mod on, start the game and choose Street Run in the main menu. New run 
 - **Upgrade** raises one ability of one of your four. **Reshape** raises one by a lot and lowers two others. The bars show what changes.
 - **Trade** brings a newcomer, and you choose who goes. **Unknown** does too, but you see who it is only after paying: a find, or a mistake.
 - Whoever takes the first place is the goalkeeper. Only defence and strength count there.
-- Every fifth crew is built around a star. Beat it and the star is in the next shop.
+- Every fifth crew is built around a star. Beat it and the star is in the next shop. Rerolls keep that star until you buy it or leave for the next match.
 
 The names, looks, abilities, crews, grounds, balls and what decides a match are drawn during the run. The mod adds eight players of its own, who become the people of the
 next match; your teams and players stay as they are. The run goes with your save.
 
-The numbers it is balanced by are at the end of `tools/crew_run.py`.
+The first ten matches visit every ground once. Consecutive opponents have different styles and match formats.
+
+Tune the numbers at the end of `tools/crew_run.py`. Run `python3 tools/crew_balance.py 400` to compare four buying habits over 400 starting seeds each.
+Each crew wins every fixture with 4,000 style points. The rating gap is your four's rating minus the rival four's before each match.
+The report also counts affordable offers, purchases and how often an Unknown improves or weakens the chosen place.
 
 ## Screens during a match
 

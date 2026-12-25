@@ -276,6 +276,7 @@ class Pack:
                 fields(w, a, {"random", "of", "stream"}, ("of",))
                 if a["random"] not in self.values: raise MenuError(f"{w}: there is no value {a['random']!r}")
                 out.append(f'modRandom("{self.scope}{a["random"]}", "{self.key(a["random"])}", {self.expression(f"{w}.of", a["of"])}{f', "{self.stream(w, a['stream'])}"' if "stream" in a else ""});')
+                if a.get("stream") == a["random"]: raise MenuError(f"{w}: store the draw separately from its stream")
             elif kind == "shuffle": out.append(f'modShuffle("{self.stream(w, fields(w, a, {"shuffle"})["shuffle"])}");')
             elif kind == "sound":
                 fields(w, a, {"sound"})

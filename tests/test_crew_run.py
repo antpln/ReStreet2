@@ -113,6 +113,66 @@ class StreetRun(unittest.TestCase):
         r.press("next").open("start")
         self.assertEqual(r.game.labels(), ["New run", "How to play"])
 
+    def test_leaving_with_a_lead(self):
+        r = self.new().match(True)
+        paid = r["bills"]
+        r.open("shop").to(4).press("next").match(True, state="left")
+        self.assertEqual((r["wins"], r["lives"], r["bills"], r["pay"], r["flair"], r["at"]), (1, 1, paid, 0, 0, 0))
+        self.assertEqual(r.game.labels(), ["Next match"])
+        self.assertEqual(r.open("result")["lives"], 1)
+        shown = [t["shown"]([], r.game.clip) for t in r.game.clip["modThings"]]
+        self.assertEqual(shown[:2], [False, True])
+
+    def boss(self):
+        r = self.new()
+        r.kept[self.pack.key("wins")] = str(C.BOSS - 2)
+        r.match(True).open("shop").to(4).press("next")
+        self.assertEqual(r["boss"], 1)
+        return r
+
+    def test_a_lost_boss_is_still_a_boss(self):
+        r = self.boss()
+        before = r["bills"], r["wins"]
+        r.match(False)
+        self.assertEqual((r["bills"], r["wins"]), before)
+        self.assertEqual((r["at"], r["lives"], r["boss"]), (0, 1, 1))
+        self.assertEqual(r.game.labels(), ["Next match"])
+        star = r.person("r1")
+        r.match(True)
+        self.assertEqual((r["d2kind"], r.person("d2")), (C.STAR, star))
+
+    def test_a_long_star_name_and_price_fit_the_result_tape(self):
+        r = self.boss()
+        r.kept[self.pack.key("r1n")] = "Beckenbauer"
+        r.match(True)
+        fields = [f([], r.game.clip) for f in r.game.clip["modFields"]]
+        at = fields.index("Beckenbauer")
+        self.assertEqual(str(fields[at + 1]), str(r["d2cost"]))
+        self.assertLessEqual(len(str(fields[at + 1])), 4)
+
+    def test_a_star_waits_for_rerolls_but_only_in_one_shop(self):
+        r = self.boss().match(True).open("shop")
+        star, price, money = r.person("d2"), r["d2cost"], r["bills"]
+        for fee in (C.REROLL, 2 * C.REROLL):
+            r.to(3).press("next")
+            money -= fee
+            self.assertEqual((r["bills"], r["d2kind"], r.person("d2"), r["d2cost"]), (money, C.STAR, star, price))
+        r.to(4).press("next").match(True).open("shop")
+        self.assertNotEqual(r["d2kind"], C.STAR)
+        self.assertNotIn(star, [r.person(p) for p in C.CREW])
+
+    def test_resume_a_shop_and_its_next_draws(self):
+        r = self.boss().match(True).open("shop").to(3).press("next")
+        saved = {self.pack.key(k): r.kept[self.pack.key(k)] for k in self.pack.saved if self.pack.key(k) in r.kept}
+        restored = Run(self, 9876)
+        restored.kept = saved
+        restored.open("start").to(4).press("next")
+        self.assertIn("shop", str(restored.game.clicks))
+        for game in (r, restored):
+            game.open("shop").to(3).press("next").to(4).press("next")
+        for k in self.pack.saved:
+            self.assertEqual(r.kept.get(self.pack.key(k)), restored.kept.get(self.pack.key(k)), k)
+
     def shop(self, kind, **more):
         r = self.new().match(True)
         d = C.CARDS[0]
@@ -125,6 +185,21 @@ class StreetRun(unittest.TestCase):
         r.to(0).press("next")
         self.assertEqual((r["c2b"], r["bills"], r["d0kind"]), (77, 4700, 0))
         self.assertNotEqual(r.game.clip["modCursor"], 0)
+
+    def test_two_cards_for_the_same_ability(self):
+        r = self.shop(C.UPGRADE, d0who=0, d0stat=4, d0e=99, d0d=68,
+                      d1kind=C.RESHAPE, d1who=0, d1stat=4, d1gain=22,
+                      d2kind=C.UPGRADE, d2who=0, d2stat=4, d2gain=8)
+        r.to(0).press("next")
+        self.assertEqual((r["d1stat"], r["d1d"], r["d2stat"], r["d2d"]), (3, 90, 3, 76))
+        r.to(2).press("next")
+        self.assertEqual((r["c0d"], r["d1d"]), (76, 98))
+
+    def test_a_keeper_with_both_abilities_at_the_limit(self):
+        r = self.shop(C.UPGRADE, d0who=0, d0e=99, d0d=99, d1kind=C.RESHAPE, d1who=0, d1stat=3, d1gain=22)
+        r.to(0).press("next")
+        self.assertEqual(r["d1kind"], 0)
+        self.assertEqual(r["bills"], 4700)
 
     def test_a_card_nobody_can_pay_for(self):
         r = self.shop(C.UPGRADE, bills=299)
@@ -158,6 +233,18 @@ class StreetRun(unittest.TestCase):
         self.assertEqual(r["c1n"], "Secret")
         self.assertIn("Secret", [f([], r.game.clip) for f in r.open("reveal").game.clip["modFields"]])
 
+    def test_simulation_matches_the_compiled_menus(self):
+        import crew_balance as B
+        r, v = self.new(1234), B.start(1234)
+        for step in ("start", "win", "3", "4"):
+            if step == "win": r.match(True, points=4000).open("shop")
+            elif step != "start": r.to(int(step)).press("next")
+            if step != "start": B.act(v, step)
+            for name in self.pack.saved:
+                if name == "seed": self.assertEqual(str(v[name]), r.kept[self.pack.key(name)])
+                elif isinstance(v[name], float): self.assertAlmostEqual(v[name], r[name], places=4)
+                else: self.assertEqual(v[name], r[name], (step, name))
+
     def test_whole_runs(self):
         """Every screen of runs with a careless player: nobody twice, no money from nowhere, a star behind every boss."""
         kinds, crews, formats, grounds = set(), set(), set(), set()
@@ -190,6 +277,11 @@ class StreetRun(unittest.TestCase):
         import crew_names as N
         for words in (N.PEOPLE, N.GANGS, [w for line in N.CREWS for w in line]): self.assertEqual(len(words), len(set(words)) if words is not N.CREWS else 0)
         self.assertEqual((len(N.CREWS), {len(line) for line in N.CREWS}), (len(C.STYLES), {8}))
+        self.assertLessEqual(max(map(len, self.content["menus"]["tables"].values())), 200)
+        self.assertLessEqual(max(map(len, N.PEOPLE)) + 1 + max(map(len, N.FRONT)), 11)
+        self.assertLessEqual(max(len(n) for _, n, _ in C.STARS), 11)
+        self.assertTrue(set(N.PEOPLE).isdisjoint(n for _, n, _ in C.STARS))
+        self.assertEqual(len(C.STARS), C.prime(len(C.STARS)))
         self.assertEqual({len(t) for t in C.TYPES} | {len(t) for t, _ in C.STYLES}, {5})
 
 

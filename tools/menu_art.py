@@ -72,7 +72,7 @@ def shared(archive, screen: str, names):
         n = todo.pop(); c = m.characters[n]
         if n in shapes: continue
         shapes.add(n)
-        if isinstance(c, A.Sprite): todo += [i.character for i in c.frames[0] if isinstance(i, A.Place) and i.character > 0]
+        if isinstance(c, A.Sprite): todo += [i.character for frame in c.frames for i in frame if isinstance(i, A.Place) and i.character > 0]
     # a shape's picture is the piece in front of it; a plain one, such as the bar's filling, has none
     images = {n - 1 for n in shapes if isinstance(m.characters[n], A.Shape) and isinstance(m.characters[n - 1], A.Image)}
     m.characters = [c if k in shapes | images else None if k == 0 else A.Sprite([[]]) for k, c in enumerate(m.characters)]

@@ -83,6 +83,18 @@ class Game:
     def labels(self): return [self.clip[f"r_{k}"]["topText"].get("text") for k in range(self.clip["modSpots"]) if self.clip[f"r_{k}"].get("_visible")]
 
 
+class MenuArt(unittest.TestCase):
+    def test_shared_art_keeps_later_frames(self):
+        from types import SimpleNamespace
+        chars = [None, A.Shape((0, 0, 4, 4), 1), A.Shape((0, 0, 4, 4), 2), None,
+                 A.Sprite([[], [A.Place(A.Place.CHARACTER, 1, 2)]])]
+        screen = SimpleNamespace(movie=SimpleNamespace(characters=chars), pictures=b"SHPS" + bytes(12))
+        art = M.menu_art
+        shared = art.shared(SimpleNamespace(read=lambda name: screen), art.SKILLS, ["panel"])
+        self.assertIsInstance(shared.movie.characters[2], A.Shape)
+        self.assertIsInstance(shared.movie.characters[1], A.Sprite)
+
+
 class Packs(unittest.TestCase):
     def bad(self, path, value, message, base=GOOD):
         data = copy.deepcopy(base); at = data
@@ -288,10 +300,19 @@ class Behaviour(unittest.TestCase):
         self.assertNotEqual(Game(M.Pack("a", data), "s", kept).press("down", "next", "up", "next").clip["modV"]["n"], first)
         Packs.bad(self, ("screens", "s", "items", 0, "do"), [{"random": "n", "of": 6, "stream": "n"}], "starts as a text", data)
 
+        Packs.bad(self, ("screens", "s", "items", 0, "do"), [{"random": "seed", "of": 6, "stream": "seed"}], "separately", data)
+
     def test_only_a_mods_own_players_become_others(self):
         dress = {"player": "mine", "like": 22, "last_name": "N{n}", "number": "n * 200", "position": 9, "stats": dict.fromkeys(M.DRESS_STATS, "n * 60")}
         data = {"values": {"n": 1}, "screens": {"s": {"title": "S", "items": [{"text": "Go", "do": [{"dress": dress}, {"set": {"n": 2}}, {"dress": {**dress, "kit": 7}}]}]}}}
         pack = M.Pack("a", data, {"mine": {}}); pack.find = lambda kind, where, v: 616 if v == "mine" else v
+        class Refused(Game):
+            def answer(self, text):
+                if "sub=dress" in text and "last=N1" in text: return "error=no room for the name"
+                return super().answer(text)
+        skills = [c for c in Refused(pack, "s").press("next").clip["commands"] if "singleplayer" in c]
+        self.assertEqual(len(skills), 1)
+        self.assertIn("playerspeed=99", skills[0])
         sent = [c for c in Game(pack, "s").press("next").clip["commands"] if "sub=dress" in c or "singleplayer" in c]
         self.assertEqual(sent, ["mod?sub=dress&player=616&like=22&number=99&position=3&last=N1&first=N1",
                                 "Rewards?sub=setsingleplayerskills&playerid=616&playerspeed=60&playershot=60&playertricks=60&playerdefence=60&playerpower=60",

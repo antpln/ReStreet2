@@ -98,6 +98,7 @@ function modLineup(side, players) {
 function modDress(p) {
   error = "";
   command("mod?sub=dress&player=" + p.player + "&like=" + p.like + (p.kit == undefined ? "" : "&kit=" + p.kit) + "&number=" + p.number + "&position=" + p.position + "&last=" + p.last + "&first=" + p.first, modHere);
+  if (error != "") { return; }
   command("Rewards?sub=setsingleplayerskills&playerid=" + p.player + "&playerspeed=" + p.pace + "&playershot=" + p.shooting + "&playertricks=" + p.skill + "&playerdefence=" + p.defence + "&playerpower=" + p.strength, modHere);
 }
 
