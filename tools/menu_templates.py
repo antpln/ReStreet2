@@ -160,7 +160,7 @@ def tour(name, title):
                      "then": [{"set": {"stage": "max(stage, pending)", "wins": "wins + 1"}}]},
                     {"set": {"pending": "0"}}],
                     "items": [{"text": "Continue", "do": [{"open": "tour", "replace": True}]},
-                              {"text": "Score", "value": "{match_home_score} - {match_away_score}"}],
+                              {"text": "Score", "if": 'match_state == "finished"', "value": "{match_home_score} - {match_away_score}"}],
                     "parts": [{"text": "Stage won", "if": "last == 1", "x": 150, "y": 325, "colour": "#ffcc00"},
                               {"text": "Try again", "if": "last == 2", "x": 150, "y": 325, "colour": "#ffffff"},
                               {"text": "Match left", "if": "last == 3", "x": 150, "y": 325, "colour": "#ffffff"}]}},

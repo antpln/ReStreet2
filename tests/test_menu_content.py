@@ -196,6 +196,27 @@ class Behaviour(unittest.TestCase):
         data = {"values": {"cursor": 8}, "screens": {"a": {"title": "A", "parts": [{"text": "{cursor}", "x": 0, "y": 0}]}}}
         self.assertEqual(Game(M.Pack("a", data), "a").clip["modField0"], "8")
 
+    def test_focus_hides_missing_thumbnails_and_translates_native_labels(self):
+        class LocalGame(Game):
+            def answer(self, text):
+                if text == "options?sub=getstringbykstring&kstring=kMENU_YES": return "stringvalue=Oui"
+                return super().answer(text)
+
+        screen = {"title": "Teams", "items": [{"each": "teams", "text": "{item_name}"}, {"text": "~kMENU_YES"}],
+                  "parts": [{"picture": {"team": {"value": "focus_item"}}, "x": 10, "y": 10},
+                            {"text": "Selection: {focus_name}", "x": 10, "y": 100}]}
+        pack = M.Pack("a", {"screens": {"a": screen}})
+        pack.teams = lambda: [(0, "Australia")]
+        g = LocalGame(pack, "a")
+        g.clip["modPicture0"] = Clip()
+        g.clip["call"]("OnCreateComponent", "ThumbNail", "image")
+        g.press("down")
+        self.assertEqual(g.clip["modField1"], "Selection: Oui")
+        self.assertFalse(g.clip["modPicture0"]["_visible"])
+        g.press("up")
+        self.assertTrue(g.clip["modPicture0"]["_visible"])
+        self.assertEqual(g.pictures, [("/interactive/modPicture0/image", 0)])
+
     def test_pictures(self):
         parts = [{"text": "One", "x": 1, "y": 1}, {"picture": {"team": {"value": "wins"}}, "x": 1, "y": 1}, {"picture": {"player": 0}, "x": 1, "y": 1, "if": "wins > 3"}, {"text": "Two", "x": 1, "y": 1}]
         data = copy.deepcopy(GOOD); data["screens"]["club"]["parts"] = parts

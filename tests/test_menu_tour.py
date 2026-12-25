@@ -33,6 +33,7 @@ class Tour(unittest.TestCase):
             self.assertEqual(hub.clip["modV"]["pending"], stage + 1)
             for state, winner in (("left", "home"), ("finished", "away"), ("finished", "draw"), ("finished", "home")):
                 result = Game(self.pack, "result", {**hub.kept, "match.state": state, "match.winner": winner})
+                self.assertEqual("Score" in result.labels(), state == "finished")
                 expected = stage + int(state == "finished" and winner == "home")
                 for screen in (result, Game(self.pack, "result", result.kept)):
                     values = screen.clip["modV"]

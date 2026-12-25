@@ -134,10 +134,11 @@ function modDraw() {
   modFocusName = "";
   if (count > 0) {
     var focus = modShown[modCursor];
-    modFocusName = focus.text();
     if (focus.item != undefined) {
       modFocusItem = focus.item;
       modFocusName = focus.item_name;
+    } else if (modFields.length > 0) {
+      modFocusName = modWords(focus.text());
     }
   }
   // Scroll by whole lines. A short last line still starts in the first column.
@@ -167,7 +168,7 @@ function modDraw() {
 // The game loads a picture when it is asked for another one, so only a changed number is sent.
 function modDrawPicture(picture) {
   var index = picture.index();
-  var shown = picture.shown() ? true : false;
+  var shown = picture.shown() && index >= 0 ? true : false;
   modHere[picture.clip]._visible = shown;
   if (shown && index != picture.last) {
     picture.last = index;
