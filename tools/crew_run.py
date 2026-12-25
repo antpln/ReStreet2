@@ -320,7 +320,7 @@ class Mode:
                        "items": [row('{active ? (won ? "Shop" : "Next match") : "Done"}', when("active", when("won", go("shop"), other=[go("match")]), other=[go("start")]))],
                        "parts": [line(0, "Score", "{match_home_score} - {match_away_score}", 'active && match_state == "finished"'),
                                  line(0, "Match left", "", 'active && match_state != "finished"'), line(1, "Win", "+{pay}", "active && won"), line(2, "Style", "+{flair}", "active && won"),
-                                 line(3, "{r1n}", "In the shop", "active && won && boss"),
+                                 line(3, "{r1n}", "{d2cost}", "active && won && boss"),
                                  *[{"group": card, "x": 142 + 116 * i, "y": 134, "scale": 108, "if": "!active"} for i, card in enumerate(crew_cards("1"))],  # how far they got
                                  *self.purse(), *self.score()]}
 

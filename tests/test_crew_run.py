@@ -141,6 +141,15 @@ class StreetRun(unittest.TestCase):
         r.match(True)
         self.assertEqual((r["d2kind"], r.person("d2")), (C.STAR, star))
 
+    def test_a_long_star_name_and_price_fit_the_result_tape(self):
+        r = self.boss()
+        r.kept[self.pack.key("r1n")] = "Beckenbauer"
+        r.match(True)
+        fields = [f([], r.game.clip) for f in r.game.clip["modFields"]]
+        at = fields.index("Beckenbauer")
+        self.assertEqual(str(fields[at + 1]), str(r["d2cost"]))
+        self.assertLessEqual(len(str(fields[at + 1])), 4)
+
     def test_a_star_waits_for_rerolls_but_only_in_one_shop(self):
         r = self.boss().match(True).open("shop")
         star, price, money = r.person("d2"), r["d2cost"], r["bills"]
