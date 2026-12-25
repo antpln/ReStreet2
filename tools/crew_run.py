@@ -177,7 +177,7 @@ class Mode:
                 {"art": "brush", "x": -56, "y": -14, "width": 112, "height": 32},
                 {"text": head, "x": -55, "y": -11, "width": 110, "align": "centre", "size": 19, "colour": PAPER},
                 {"text": number, "x": -43, "y": 122, "width": 86, "align": "centre", "size": 34, "colour": INK}]
-        if keeper: out.append({"art": "keeper icon", "x": -47, "y": 19, "width": 24, "height": 24, "if": keeper})
+        if keeper: out.append({"art": "keeper icon", "x": -44, "y": 20, "width": 24, "height": 24, "if": keeper})
         if price:
             out += [{"art": "tag", "x": -36, "y": 158, "width": 72, "height": 32}]
             out += [{"text": "{" + price + "}", "x": -36, "y": 162, "width": 72, "align": "centre", "size": 21, "colour": c, "if": t} for c, t in ((INK, f"{price} <= bills"), (DOWN, f"{price} > bills"))]
