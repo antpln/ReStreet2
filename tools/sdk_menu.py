@@ -347,6 +347,32 @@ def reference(known):
     return "\n".join(out) + "\n" + "".join(f"| `{k}` | {v} |\n" for k, v in known["screens"].items())
 
 
+def preview_steps(screen, background=None, context=None, press=()):
+    """Reach the right screen manager before asking it to open a screen."""
+    import menu_sweep, menu_test
+    m = re.fullmatch(r"f_([A-Za-z0-9]+)_(?:i_)?(\w+)", screen)
+    if not m: raise ValueError(f"{screen} is not a screen's name (f_MAIN_i_0300). Parts and backgrounds show only inside a screen.")
+    name = f"f_{m[1]}_{m[2]}"
+    steps = list(menu_test.TO_MAIN)
+    if menu_sweep.in_match(name):
+        # Pregame and the match itself need live game state. They cannot be entered from pause.
+        if name in menu_sweep.IN_MATCH:
+            steps.extend(menu_sweep.PLAY_NOW)
+            steps.append(f"screen {name} 3000")
+        else:
+            steps.extend(menu_sweep.TO_PAUSE)
+            if name != "f_INGAME_0200" or background or context:
+                if not context:
+                    context = menu_sweep.ways(Menus()).get(name, (None, "INGAME"))[1]
+                steps.extend([f"go {m[1]} {m[2]} {background or 'f_INGAME_b_default'} {context}", f"screen {name}"])
+    else:
+        steps.append(f"go {m[1]} {m[2]} {background or 'f_bg_default'} {context or 'MAIN'}")
+    steps.extend(["wait 150", "shot screen"])
+    for button in press:
+        steps.extend([f"press {button}", "wait 60", f"shot after-{button}"])
+    return steps
+
+
 def add_arguments(sub):
     p = sub.add_parser("menu", help="the game's own menus: list, show, find, commands, reference, map, verify")
     s = p.add_subparsers(dest="action", required=True)
@@ -364,7 +390,10 @@ def add_arguments(sub):
         q.add_argument("what", help="a file of steps" if name == "test" else "a screen"); q.add_argument("mods", nargs="*"); q.add_argument("--out", type=Path, required=True)
         q.add_argument("--renderer", choices=("classic", "gpu"), default="gpu"); q.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
         q.add_argument("--card", type=Path, help="a memory card file to use and keep, for tests of saving; without it a new one each time")
-        if name == "preview": q.add_argument("--background", default="f_bg_default"); q.add_argument("--context", default="MAIN"); q.add_argument("--press", action="append", default=[], help="buttons to press before the last picture")
+        if name == "preview":
+            q.add_argument("--background", help="override the front end or match background")
+            q.add_argument("--context", help="override the navigation context")
+            q.add_argument("--press", action="append", default=[], help="buttons to press before the last picture")
 
 
 def main(a) -> int:
@@ -377,11 +406,7 @@ def main(a) -> int:
         import menu_test, sdk
         folders = [sdk.mod_folder(m) for m in a.mods]
         if a.action == "test": steps = menu_test.read_steps(a.what)
-        else:
-            m = re.fullmatch(r"f_([A-Za-z0-9]+)_(?:i_)?(\w+)", a.what)
-            if not m: raise ValueError(f"{a.what} is not a screen's name (f_MAIN_i_0300). Parts and backgrounds show only inside a screen.")
-            steps = [*menu_test.TO_MAIN, f"go {m[1]} {m[2]} {a.background} {a.context}", "wait 150", "shot screen",
-                     *(x for b in a.press for x in (f"press {b}", "wait 60", f"shot after-{b}"))]
+        else: steps = preview_steps(a.what, a.background, a.context, a.press)
         r = menu_test.run(steps, a.out, folders, renderer=a.renderer, env=a.env, card=a.card)
         print(json.dumps(r))
         return 0 if r["ok"] else 1

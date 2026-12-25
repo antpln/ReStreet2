@@ -208,6 +208,18 @@ In a match without controllers nobody can pause or skip. The screen after it goe
 
 ## Testing
 
+Preview a native match screen with a temporary card. For example, open the pause menu and move down one row.
+
+```sh
+./restreet sdk menu preview f_INGAME_i_0200 --press down --out /tmp/pause
+```
+
+For `f_INGAME` screens, preview starts Play Now and waits for the requested screen before capturing it. It reaches the
+pre-match screen (`1400`), match (`0100`) and pause menu (`0200`) through normal play. Other match screens open from
+pause using the navigation table's context when available. Override it with `--context` or change the background with
+`--background`. A jump cannot supply a completed match's results or Rule the Street progress. Test those with a script
+that plays through the relevant steps.
+
 A menu test is a text file with one step a line. `sdk menu test FILE MOD... --out DIR` plays it and writes `result.json`, `sheet.png` and `game.log`. The game
 gets a memory card and folders of its own, never yours.
 
