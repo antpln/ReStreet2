@@ -476,7 +476,7 @@ class Pack:
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
         rest = [f"modColumns = {cols};", f"modRows = {rows};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
-                f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"]
+                f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} modTitle = {self.text(f'{where}.title', s['title'])}; }}"]
         self.paused = False
         tables = [self.table_script(n) for n in sorted(self.used_tables)]
         self.used_tables = None
@@ -724,9 +724,9 @@ modSpots = {r["count"]}; modHome = "{PAUSE_HOME if paused else BACK["MAIN"]}";
 {pack.screen(f"menus.screens.{key}", d)}
 function TriggerButton(currentButton, buttonId) {{ modTrigger(buttonId); }}
 function OnPressButton(currentButton, buttonId) {{ modPress(buttonId); }}
-{setup}
 modReturn();
 modStart();
+{setup}
 """
     first.append(A.Action(compiled(f"menus.screens.{key}", m, script)))
     if len(m.frames) < 2: m.frames.append([])
