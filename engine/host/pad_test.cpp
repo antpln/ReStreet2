@@ -461,6 +461,39 @@ void native_settings(const Settings &settings) {
     check(send("restreet?sub=change&page=mods&row=0&step=1").ends_with("rsOK=0"), "preview has no access to installed mods");
     check(settings.read("keys.ini") == keys && settings.read("graphics.ini") == graphics && settings.read("mods.txt") == mods,
           "native menu preview leaves all settings files alone");
+
+    // A key chosen on the native page: the press that starts it, every key until it is done and the key itself stay out of the game.
+    settings.write("keys.ini", "cross = Space\n");
+    settings.load();
+    pump();
+    send("OnInitScreen?scr=f_RS_keys");
+    int cross = -1;
+    std::string row;
+    for (int i = 0; i < keymap::kChangeableCount && cross < 0; ++i)
+        if (row = send("restreet?sub=row&page=keys&row=" + std::to_string(i)); row.find("rsValue=Space&") != std::string::npos) cross = i;
+    check(cross >= 0, "the native keys page shows Space");
+    const std::string at = "&page=keys&row=" + std::to_string(cross);
+    check(send("restreet?sub=change" + at + "&step=1").find("rsValue=Press a key&") != std::string::npos, "the row waits for a key");
+    tap_key(SDL_SCANCODE_ESCAPE);
+    check(send("restreet?sub=row" + at).find("rsValue=Space&") != std::string::npos, "Esc keeps the old key");
+    send("restreet?sub=change" + at + "&step=1");
+    g_keyboard[SDL_SCANCODE_SPACE] = 1;
+    pump();
+    check(buttons(poll_state(0)) == 0, "the game gets no buttons while the row waits");
+    g_keyboard[SDL_SCANCODE_SPACE] = 0;
+    tap_key(SDL_SCANCODE_K);
+    check(send("restreet?sub=row" + at).find("rsValue=K&") != std::string::npos && settings.read("keys.ini").find("cross       = K\n") != std::string::npos,
+          "the new key is shown and written");
+
+    send("OnInitScreen?scr=f_RS_controllers");
+    const auto count = send("restreet?sub=row&page=controllers&row=0");
+    const int keyboard = std::stoi(count.substr(count.find('=') + 1)) - 1;
+    const std::string seat = "&page=controllers&row=" + std::to_string(keyboard);
+    const auto first = send("restreet?sub=row" + seat);
+    check(first.find("rsLabel=Keyboard&") != std::string::npos, "the keyboard is the last row");
+    const auto moved = send("restreet?sub=change" + seat + "&step=1");
+    check(moved != first && moved.ends_with("rsOK=1") && settings.read("controllers.ini").find("keyboard = ") != std::string::npos, "the keyboard changes player");
+    check(send("restreet?sub=change" + seat + "&step=-1") == first, "and back");
     ps2::menu::set_settings_handler(nullptr);
 }
 

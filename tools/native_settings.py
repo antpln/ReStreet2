@@ -2,9 +2,13 @@
 import menu_content as M
 
 PAGES = {"graphics": ("Graphics", "No graphics options available."),
+         "controllers": ("Controllers", "No controllers detected."),
+         "keys": ("Key bindings", "No bindings available."),
          "mods": ("Mods", "No mods installed."),
-         "keys": ("Key bindings", "No bindings available. Use F1 to edit keys."),
-         "controllers": ("Controllers", "No controllers detected. Use F3 to assign players.")}
+         "online": ("Online", "Online play is not available."),
+         "game": ("Game", "")}
+TURNS = ("graphics", "mods", "controllers")  # left and right change the row; on every page Cross does
+LIVE = ("keys", "controllers", "online")  # what they show can change by itself: a key pressed, a controller plugged in, a friend joining
 SCRIPT = (M.TOOLS / "apt" / "native_settings.as").read_text(encoding="utf-8")
 OPTIONS = "f_MAIN_i_0300"
 
@@ -34,7 +38,7 @@ class Settings(M.Pack):
         if name == "settings": return super().screen(where, s)
         title, empty = PAGES[name]
         return (f'modTitle = "{title}"; rsPage = "{name}"; rsEmpty = "{empty}"; '
-                f'rsEditable = {int(name in ("graphics", "mods"))};\n' + SCRIPT)
+                f'rsTurns = {int(name in TURNS)}; rsLive = {int(name in LIVE)};\n' + SCRIPT)
 
 
 def shortcuts(fe):

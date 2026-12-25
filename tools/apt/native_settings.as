@@ -1,5 +1,6 @@
 // The settings pages use the same scrolling list, highlight, prompts and return stack as other APT screens.
-// The host supplies data only. Read on entry and after a change, never on a timer.
+// The host supplies data only. Read on entry and after a change; a page that can change by itself is also read three times a second and
+// drawn again only when it differs.
 function rsRead(index, delta) {
   rsOK = "0";
   rsCount = "0";
@@ -29,13 +30,15 @@ function rsShort(word, limit) {
 function rsRow() {
   var row = {label: rsLabel, setting: rsValue, note: rsNote,
              text: function () { return rsShort(this.label, 18); },
-             value: function () { return rsShort(this.setting, 12); }};
-  if (rsEditable) { row.turn = rsTurn; row.act = rsChoose; }
+             value: function () { return rsShort(this.setting, 14); }};
+  if (rsTurns) { row.turn = rsTurn; }
+  row.act = rsChoose;
   return row;
 }
 
 function rsRefresh() {
   modRows = [];
+  rsSeen = "";
   rsRead(0, 0);
   var n = Number(rsCount);
   if (rsOK != "1" || n < 1) {
@@ -49,16 +52,30 @@ function rsRefresh() {
   for (var i = 0; i < n && i < 64; i++) {
     if (i > 0) { rsRead(i, 0); }
     modRows[i] = rsRow();
+    rsSeen = rsSeen + rsLabel + "=" + rsValue + "=" + rsNote + "&";
   }
 }
 
 function rsDetail() {
   var row = modShown[modCursor];
-  if (row.label.length > 18 || row.setting.length > 12) { return row.label + "  " + row.setting; }
+  if (row.label.length > 18 || row.setting.length > 14) { return row.label + "  " + row.setting; }
   return row.note;
 }
 
 modRows = [];
 modPictures = [];
 modFields = [rsDetail, function () { return (modCursor + 1) + " / " + modCount; }];
-function modStart() { rsRefresh(); }
+rsWaited = 0;
+function modStart() {
+  rsRefresh();
+  if (rsLive) {
+    onEnterFrame = function () {
+      rsWaited++;
+      if (rsWaited < 20) { return; }
+      rsWaited = 0;
+      var before = rsSeen;
+      rsRefresh();
+      if (rsSeen != before) { modDraw(); }
+    };
+  }
+}

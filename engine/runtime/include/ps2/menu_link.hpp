@@ -25,8 +25,8 @@ inline constexpr std::uint32_t kMaxKey = 96, kMaxValue = 1024, kMaxValues = kEnd
 inline constexpr int kVersion = 1;
 
 // Settings use the host's own controls. The hook is installed before starting emulation.
-// step = 0 reads a page; +/-1 changes a row and reads the resulting page.
-enum class SettingsPage { graphics, mods, keys, controllers };
+// step = 0 reads a page; +/-1 changes a row (or does what it says) and reads the resulting page.
+enum class SettingsPage { graphics, mods, keys, controllers, online, game };
 struct SettingsRow {
     std::string label, value, note;
 };

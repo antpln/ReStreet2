@@ -214,6 +214,12 @@ struct OnlineRow {
 };
 std::vector<OnlineRow> online_rows();
 void stop_code_editing();
+void online_row(int row);
+void menu_command(quickmenu::Command c, int step);
+// A page in the game's own menus waits for a key or takes a code (settings_page): keys and buttons are its, as with the quick menu open.
+int g_native_key = -1;      // the row of the keys page that waits
+bool g_native_code = false;
+bool native_editing() { return g_native_key >= 0 || g_native_code; }
 bool g_menu_direct = false;  // the graphics page was opened from the game's own menu: back leaves to the game
 bool g_menu_redraw = false;  // show the picture again: the panel changed while the game sends none
 quickmenu::Picture g_menu_picture;
@@ -1201,7 +1207,7 @@ void poll_port(int port, const Uint8 *keys) {
         read_stick(state.center_left, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
         read_stick(state.center_right, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
     }
-    if (g_menu.is_open() || !g_pad_focus) {
+    if (g_menu.is_open() || native_editing() || !g_pad_focus) {
         state.select_since = state.select_tap_until = 0;
         state.combo = false;
         state.blocked = 0xFFFF;
@@ -1597,14 +1603,21 @@ int wheel_step(const SDL_MouseWheelEvent &wheel) {
 // The keys page waits for a key: the next key or mouse button (wheel too) is the highlighted button's new key. Esc or a controller button
 // cancels. Always true for the events that belong to input (nothing reaches the game).
 bool capture_event(const SDL_Event &e) {
+    const auto stop = [] {
+        if (g_native_key >= 0) g_native_key = -1;
+        else g_menu.stop_capture();
+    };
+    const auto show = [] {
+        if (g_menu.is_open()) menu_paint(true);
+    };
     int input = 0;
     switch (e.type) {
     case SDL_KEYDOWN:
         if (e.key.repeat) return true;
         if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
-            g_menu.stop_capture();
+            stop();
             g_key_note = "Nothing changed.";
-            menu_paint(true);
+            show();
             return true;
         }
         input = e.key.keysym.scancode;
@@ -1614,9 +1627,9 @@ bool capture_event(const SDL_Event &e) {
         if (const int step = wheel_step(e.wheel)) input = step > 0 ? keymap::kWheelUp : keymap::kWheelDown;
         break;
     case SDL_CONTROLLERBUTTONDOWN:
-        g_menu.stop_capture();
+        stop();
         g_key_note = "Nothing changed.";
-        menu_paint(true);
+        show();
         return true;
     case SDL_KEYUP: case SDL_MOUSEBUTTONUP: case SDL_MOUSEMOTION: case SDL_CONTROLLERBUTTONUP: case SDL_CONTROLLERAXISMOTION: return true;
     default: return false;
@@ -1624,16 +1637,16 @@ bool capture_event(const SDL_Event &e) {
     if (input == 0) return true;
     std::vector<int> changed;
     std::string message;
-    const int action = g_menu.key_row();
+    const int action = g_native_key >= 0 ? g_native_key : g_menu.key_row();
     if (!keymap::assign_input(g_keys, action, input, changed, message)) {
         g_key_note = message;  // (it stays waiting)
     } else {
-        g_menu.stop_capture();
+        stop();
         g_key_note = message;
         write_key_lines(changed);
         std::fprintf(stderr, "[menu] keys: %s\n", message.c_str());
     }
-    menu_paint(true);
+    show();
     return true;
 }
 
@@ -1714,9 +1727,26 @@ void graphics_row(int row, int step) {
 using ps2::menu::SettingsPage;
 using ps2::menu::SettingsRows;
 
+// The controllers in the order they were found, then the keyboard: left and right go through the players and "Not playing".
+bool seat_row(int row, int step) {
+    const int pads = static_cast<int>(g_open_pads.size());
+    if (row > pads) return false;
+    if (row == pads) {
+        g_keyboard_seat = (g_keyboard_seat + 1 + step + g_players + 1) % (g_players + 1) - 1;
+    } else {
+        const SDL_JoystickID id = g_open_pads[static_cast<std::size_t>(row)].id;
+        const int seat = g_seats.player(id);
+        const bool changed = seat < 0 ? g_seats.join(id) : seat + step < 0 || seat + step >= g_players ? g_seats.leave(id) : g_seats.move(id, step);
+        if (!changed) return false;
+    }
+    seats_changed();
+    return true;
+}
+
 // Called on the window thread only (or a headless SDK menu test, with no SDL window or settings files).
 bool settings_page(SettingsPage page, int row, int step, SettingsRows &rows) {
     quickmenu::Values v;
+    const bool preview = !g_window && g_keys_path.empty();  // an SDK menu test: no keys, no controllers
     if (page == SettingsPage::graphics) {
         if (row >= kGraphicsRows && step) return false;
         if (g_window) g_scale_now = static_cast<int>(ps2::video_scale());
@@ -1728,6 +1758,49 @@ bool settings_page(SettingsPage page, int row, int step, SettingsRows &rows) {
             v.fullscreen = fullscreen;
         }
         choice_values(v, false, false);
+    } else if (page == SettingsPage::keys) {
+        if (step) {
+            if (preview || row >= keymap::kChangeableCount) return false;
+            reload_keys_if_changed();
+            g_key_note.clear();
+            g_native_key = row;
+        }
+        for (int a = 0; a < keymap::kChangeableCount; ++a) {
+            const bool waits = a == g_native_key;
+            rows.push_back({keymap::action_label(a), waits ? "Press a key" : keymap::keys_text(g_keys, a),
+                            !g_key_note.empty() ? g_key_note : waits ? "A key or mouse button. Esc keeps the old one." : "Cross, then the new key."});
+        }
+    } else if (page == SettingsPage::online) {
+        if (step) {
+            if (!g_window || row >= static_cast<int>(online_rows().size())) return false;
+            online_row(row);
+            g_native_code = g_code_editing;
+        }
+        for (const OnlineRow &r : online_rows())  // the first says where things stand, too long for a row
+            rows.push_back(rows.empty() ? ps2::menu::SettingsRow{"Lobby", "", r.label + ". " + r.note} : ps2::menu::SettingsRow{r.label, r.value, r.note});
+    } else if (page == SettingsPage::game) {
+        static Uint32 asked_at = 0;  // Quit was chosen once: the question stands for five seconds
+        bool quit_asked = asked_at && SDL_GetTicks() - asked_at < 5000;
+        if (step) {
+            if (!g_window || row > 2) return false;
+            const bool quit = row == 2 && quit_asked;
+            quit_asked = row == 2 && !quit;
+            asked_at = quit_asked ? std::max<Uint32>(SDL_GetTicks(), 1) : 0;
+            if (row < 2) {
+                g_note_wanted = true;  // the answer ("Saved") is shown over the picture
+                ps2::quick_request(row ? ps2::QuickKey::load : ps2::QuickKey::save);
+            } else if (quit) menu_command(quickmenu::Command::quit, 1);
+        }
+        rows.push_back({"Quick save", "", "Keeps this exact moment. F5 does the same."});
+        rows.push_back({"Quick load", "", "Goes back to the last quick save. F8 does the same."});
+        rows.push_back({"Quit the game", quit_asked ? "Sure?" : "", quit_asked ? "Once more to quit." : "The memory card is written first."});
+    } else if (page == SettingsPage::controllers) {
+        if (preview) return !step;
+        if (step && !seat_row(row, step)) return false;
+        const auto player = [](int seat) { return seat < 0 ? std::string("Not playing") : "Player " + std::to_string(seat + 1); };
+        constexpr auto note = "Left and right choose the player.";
+        for (const OpenPad &p : g_open_pads) rows.push_back({p.model.name, player(g_seats.player(p.id)), note});
+        rows.push_back({"Keyboard", player(g_keyboard_seat), note});
     } else if (!g_window) {
         return !step;
     } else if (page == SettingsPage::mods) {
@@ -1739,17 +1812,6 @@ bool settings_page(SettingsPage page, int row, int step, SettingsRows &rows) {
             if (g_mods[row].on == before) return false;
         }
         choice_values(v, false, true);
-    } else if (page == SettingsPage::keys) {
-        for (int a = 0; a < keymap::kChangeableCount; ++a)
-            rows.push_back({keymap::action_label(a), keymap::keys_text(g_keys, a), "F1 > Change keys to reassign."});
-    } else {
-        controllers_values(v);
-        for (const auto &seat : v.seats) {
-            std::string devices;
-            for (const auto &name : seat.names) devices += (devices.empty() ? "" : " + ") + name;
-            rows.push_back({"Player " + std::to_string(rows.size() + 1), devices.empty() ? "Free" : devices, "F3 to change players."});
-        }
-        for (const auto &device : v.waiting) rows.push_back({"Waiting", device, "F3 to change players."});
     }
     for (const auto &c : v.choices) rows.push_back({c.label, c.value, c.note});
     return true;
@@ -1854,6 +1916,7 @@ void open_online() {
 }
 
 void refresh_online() {  // the lobby changed: new rows, same highlight
+    if (!g_menu.is_open()) return;  // (the game's own menu asks for its rows again)
     g_choice_rows = static_cast<int>(online_rows().size());
     g_menu.set_rows(g_choice_rows);
     g_lobby_shown = g_lobby.version();
@@ -1862,7 +1925,7 @@ void refresh_online() {  // the lobby changed: new rows, same highlight
 
 void stop_code_editing() {
     if (!g_code_editing) return;
-    g_code_editing = false;
+    g_code_editing = g_native_code = false;
     SDL_StopTextInput();
 }
 
@@ -2062,6 +2125,8 @@ int menu_prompt(const SDL_Event &e) {
 
 bool menu_event(const SDL_Event &e) {
     using quickmenu::Command;
+    if (g_native_key >= 0) return capture_event(e);
+    if (g_native_code && code_event(e)) return true;
     // Track pushes in event order even during play. Polling at menu open would also see pushes queued after F1.
     int stick = 0;
     if (e.type == SDL_CONTROLLERAXISMOTION && e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {

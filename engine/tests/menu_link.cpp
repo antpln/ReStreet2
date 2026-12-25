@@ -141,7 +141,7 @@ void settings() {
     check(calls == 2, "invalid reads or edits never reach the host");
     check(send(change).find("rsValue=4x") != std::string::npos && calls == 3, "apply the requested direction");
     send("OnInitScreen?scr=f_RS_keys");
-    check(send("restreet?sub=change&page=keys&row=0&step=1") == unavailable && calls == 3, "read-only page");
+    check(send(change) == unavailable && calls == 3, "another screen cannot change this page");
     set_settings_handler(nullptr);
 }
 

@@ -199,13 +199,14 @@ std::string answer_settings(const std::string &text) {
     else if (page == "mods") which = SettingsPage::mods;
     else if (page == "keys") which = SettingsPage::keys;
     else if (page == "controllers") which = SettingsPage::controllers;
+    else if (page == "online") which = SettingsPage::online;
+    else if (page == "game") which = SettingsPage::game;
     else return unavailable;
     int row = 0, step = 0;
     auto parsed = std::from_chars(index.data(), index.data() + index.size(), row);
     if (parsed.ec != std::errc() || parsed.ptr != index.data() + index.size() || row < 0 || row >= 200) return unavailable;
     if (sub == "change") {
-        if ((which != SettingsPage::graphics && which != SettingsPage::mods) || g_screen != "f_RS_" + page ||
-            !argument(text, "step", delta) || (delta != "1" && delta != "-1")) return unavailable;
+        if (g_screen != "f_RS_" + page || !argument(text, "step", delta) || (delta != "1" && delta != "-1")) return unavailable;
         step = delta == "1" ? 1 : -1;
     } else if (sub != "row") return unavailable;
     if (text != "restreet?sub=" + sub + "&page=" + page + "&row=" + std::to_string(row) + (step ? "&step=" + delta : "")) return unavailable;

@@ -4,7 +4,7 @@ Two to four computers play one match. Each runs the whole game; they only exchan
 
 ## Play
 
-Everything is in the game: open the pause menu (F1, or Select + Start / Guide on a controller) and choose **Online**.
+Everything is in the game: choose Options > ReStreet > **Online** (also in the pause menu of a match), or open the quick menu (F1, or Select + Start / Guide on a controller) and choose **Online**.
 
 - **Host a lobby.** The page shows a code for players on the internet and one for players on the same network; Enter copies it, to
   send to your friends.
