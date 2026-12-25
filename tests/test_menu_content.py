@@ -256,6 +256,61 @@ class Behaviour(unittest.TestCase):
         self.assertIn("teaminfo?sub=setteam&side=0&teamid=0", g.clip["commands"])  # names are looked up when the mods are put together
 
 
+class Decisions(unittest.TestCase):
+    def result(self, order, stats, state="started", count=None):
+        movie = A.Movie(1, 1, 16, [[]], [None], [], [], [])
+        code = M.compiled("result", movie, M.RESULT.read_text(encoding="utf-8"))
+        kept = {"match.state": state, "match.decide": order}
+        ended = []
+        manager = Clip({"modEvent": True}, modEnded=lambda: ended.append(kept.copy()))
+
+        def answer(text):
+            if text.startswith("mod?"):
+                args = dict(x.split("=", 1) for x in text.split("?")[1].split("&"))
+                if args["sub"] == "get": return "value=" + kept[args["key"]]
+                kept[args["key"]] = args["value"]
+            if text == "gamestats?sub=finalscore": return "winTeam=away&score_0=0&score_1=1&matchtime=01:00"
+            if text == "gamestats":
+                pairs = [stats.get(name, (0, 0)) for name in M.STATS]
+                return "&".join([f"MAX_NUM_STAT={count if count is not None else len(pairs)}",
+                                 *(f"stat_h_{i}={h}&stat_a_{i}={a}" for i, (h, a) in enumerate(pairs))])
+            if text.startswith("controller?"): return "selectedside=1"
+
+        run(movie, code, Clip({"_parent": manager}), answer)
+        self.assertEqual(len(ended), 1)
+        self.assertEqual(ended[0]["match.state"], "finished")
+        self.assertEqual(ended[0]["match.winner"], "away")
+        return ended[0]["match.rule_winner"]
+
+    def test_compare_in_order_before_match_ended(self):
+        stats = {"shots": (2, 2), "beats": (12, 9), "points": (45, 50)}
+        self.assertEqual(self.result("shots,beats,points", stats), "home")
+        self.assertEqual(self.result("points,beats", stats), "away")
+        self.assertEqual(self.result("shots", stats), "draw")
+
+    def test_default_native_and_missing_table_use_native_winner(self):
+        self.assertEqual(self.result("", {}), "away")
+        self.assertEqual(self.result("shots", {"shots": (3, 1)}, state="finished"), "away")
+        self.assertEqual(self.result("shots", {}, count=0), "away")
+
+    def test_preset_and_override(self):
+        data = {"rulesets": {"cup": {"decide_by": ["beats", "points"]}},
+                "screens": {"cup": {"title": "Cup", "items": [{"text": "Play", "do": [
+                    {"match": {"home": 1, "away": 2, "then": "cup", "ruleset": "cup"}}]}]}}}
+        def start():
+            g = Game(M.Pack("example", data), "cup", {"match.rule_winner": "home"}).press("next")
+            self.assertEqual(g.kept["match.rule_winner"], "")
+            return g.kept["match.decide"]
+        self.assertEqual(start(), "beats,points")
+        data["screens"]["cup"]["items"][0]["do"][0]["match"]["decide_by"] = ["shots"]
+        self.assertEqual(start(), "shots")
+
+    def test_bad_decisions(self):
+        for invalid in ("points", [], ["invalid"], ["beats", "beats"], [[]], None):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(M.MenuError, "menus.rulesets.cup.decide_by"):
+                M.Pack("example", {"rulesets": {"cup": {"decide_by": invalid}}})
+
+
 class Events(unittest.TestCase):
     def test_what_happens_reaches_every_mod(self):
         one = M.Pack("one", {"values": {"goals": 0, "last": "", "seen": 0, "paused": 0, "ended": 0}, "on": {

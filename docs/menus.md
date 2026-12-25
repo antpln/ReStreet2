@@ -158,13 +158,14 @@ memory card, and come back when that save is loaded:
 | `stadium` | a stadium (`sdk list stadiums`) or your own by its key; without it, any |
 | `home_players`, `away_players` | four players, the goalkeeper first |
 | `end` | `time`, `goals`, `gamebreaker points`, `trick points`, `goal difference`, `back to basics` or `panna` |
+| `decide_by` | optional ordered list of final stats that decide the mode winner |
 | `target`, `seconds` | what `end` needs |
 | `difficulty` | `easy`, `medium`, `hard` or `super hard` |
 | `head_start` | goals to begin with, `[home, away]` |
 | `ball` | 1 to 13 |
 | `pads` | the side of each controller, `home`, `away` or `none`. `["home"]` unless you say so. A side without one is the computer's |
 
-Use a ruleset to share `end`, `seconds`, `target`, `difficulty`, `ball` and `head_start` across matches.
+Use a ruleset to share `decide_by`, `end`, `seconds`, `target`, `difficulty`, `ball` and `head_start` across matches.
 Settings on a match override its preset for that match alone. Switching to a different `end`
 uses the new ending's default target unless the match provides one. Keep the teams, squads, stadium, controllers
 and result screen on the match. A preset belongs to one mod and cannot refer to another preset.
@@ -179,6 +180,18 @@ Where a number can stand, `{"value": "an expression"}` can too: `"home": {"value
 Afterwards these can be read in expressions and texts: `match_state` (`finished`, or `left` when the player quit), `match_winner` (`home`, `away`, `draw`),
 `match_time`, and for each side, `match_home_...` and `match_away_...`: `goals`, `shots`, `points`, `beats`, `possession`, `attempted_beats`, `blocked_beats`,
 `gamebreakers`, `combo`, `combo_value`.
+
+### Deciding who advances
+
+Add `"decide_by": ["beats", "possession"]` to a match or ruleset to reward beating opponents.
+The higher beats count wins. If both sides have the same count, higher possession wins.
+If every comparison ties, the mode result is `draw`. Use any of the final stats above or `score`, each at most once.
+A match's list replaces its preset's list.
+
+Use `match_rule_winner` in the result screen or a `match_ended` handler to read `home`, `away` or `draw`.
+It is empty when a match starts or the player leaves it. Without a list or a complete stats table,
+it follows `match_winner`. The game still uses its own ending condition, scoreboard and winner.
+Check `match_state == "finished"` before awarding progress.
 
 In a match without controllers nobody can pause or skip. The screen after it goes on by itself.
 
