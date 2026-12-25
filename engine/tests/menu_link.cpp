@@ -110,6 +110,17 @@ void commands() {
     const std::string one = send("mod?sub=random&key=a:r&n=1000"), two = send("mod?sub=random&key=a:r&n=1000");
     send("mod?sub=seed&key=a:r&value=5");
     check(one != two && send("mod?sub=random&key=a:r&n=1000") == one, "the same seed, the same numbers");
+    send("mod?sub=set&key=a:s&value=");
+    const std::string first = send("mod?sub=random&own=1&key=a:s&n=1000");
+    std::string kept;
+    check(get_value("a:s", kept) && !kept.empty() && !get_value("random:a:s", kept), "a row of its own stays in the value");
+    get_value("a:s", kept);
+    const std::string next = send("mod?sub=random&own=1&key=a:s&n=1000");
+    set_value("a:s", kept);
+    check(first != next && send("mod?sub=random&own=1&key=a:s&n=1000") == next, "a value put back goes on with the same numbers");
+    get_value("a:s", kept);
+    std::string shuffled;
+    check(send("mod?sub=shuffle&own=1&key=a:s") == "ok=1" && get_value("a:s", shuffled) && shuffled != kept, "a shuffle begins another row");
     check(send("NavTo?sub=navTo&currentId=f_MAIN_0350_bgo:XCLUB:main:f_bg_x:MAIN_OLD") ==
               "startAtSection=XCLUB&startAtSubSection=main&startAtBackground=f_bg_x&startAtContext=MAIN&forceReload=1", "a way to any screen");
     check(send("NavTo?sub=navTo&currentId=f_MAIN_0350_bnext_MAIN") == "-", "the game's own ways stay");
@@ -166,12 +177,48 @@ void first_screen() {
 
 }
 
+// The two player tables, as small as they can be: three players, the second the mod's, whose names have room for eight letters.
+void dressing() {
+    clear();
+    const auto word = [](std::uint32_t at, std::uint32_t v) { std::memcpy(ps2::g_ram + at, &v, 4); };
+    const auto half = [](std::uint32_t at, std::uint32_t v) { std::memcpy(ps2::g_ram + at, &v, 2); };
+    const auto read = [](std::uint32_t at) { std::uint16_t v; std::memcpy(&v, ps2::g_ram + at, 2); return std::uint32_t(v); };
+    struct Made { std::uint32_t pointer, at, fields, rows, texts; };
+    const Made names{0x5042A0u, 0x900000u, 18, 0x900000u + 32u, 0x900000u + 32u + 108u}, looks{0x504090u, 0x910000u, 67, 0x910000u + 44u, 0x910000u + 44u + 404u};
+    check(send("mod?sub=dress&player=600&like=7&number=9&position=2&last=NEW&first=BOY").rfind("error=", 0) == 0, "no tables: refused");
+    for (const Made &t : {names, looks}) {
+        word(t.pointer, t.at), word(t.at, t.fields), word(t.at + 4u, 3), word(t.at + 16u, t.texts - t.at);
+        for (std::uint32_t r = 0; r < 3; ++r)
+            for (std::uint32_t f = 0; f < t.fields; ++f) half(t.rows + (r * t.fields + f) * 2u, f ? r * 100u + f : (r == 0 ? 7u : r == 1 ? 600u : 601u));
+    }
+    const char pool[] = "OLD\0MAN\0AAAAAAAA\0BBBBBBBB\0LAST\0END";
+    std::memcpy(ps2::g_ram + names.texts, pool, sizeof pool);
+    const std::uint32_t offsets[3][2] = {{0, 4}, {8, 17}, {26, 26}};
+    for (std::uint32_t r = 0; r < 3; ++r)
+        for (std::uint32_t k = 0; k < 2; ++k) half(names.rows + (r * 18u + 1u + k) * 2u, offsets[r][k]);
+    const auto look = [&](std::uint32_t r, std::uint32_t f) { return read(looks.rows + (r * 67u + f) * 2u); };
+    const auto text = [&](std::uint32_t at) { return std::string(reinterpret_cast<const char *>(ps2::g_ram + names.texts + at)); };
+    check(send("mod?sub=dress&player=600&like=7&kit=601&number=9&position=2&last=NEW&first=BOY") == "ok=1", "dressed");
+    check(text(8) == "NEW" && text(17) == "BOY" && text(0) == "OLD" && text(4) == "MAN" && text(26) == "LAST", "only its own names change");
+    check(look(1, 0) == 600u && look(1, 1) == 1u && look(1, 66) == 66u && look(1, 3) == 203u && look(1, 25) == 225u && look(1, 20) == 20u, "the look of one player, the kit of another");
+    check(read(names.rows + (18u + 4u) * 2u) == 9u && read(names.rows + (18u + 6u) * 2u) == 2u, "number and position");
+    check(send("mod?sub=dress&player=600&like=7&number=9&position=2&last=EIGHTLET&first=B") == "ok=1" && text(8) == "EIGHTLET" && look(1, 3) == 3u, "a longer name after a shorter one, its own kit");
+    for (const char *bad : {"player=600&like=7&number=9&position=2&last=NINELETTR&first=B", "player=601&like=7&number=9&position=2&last=LONGER&first=B", "player=5&like=7&number=9&position=2&last=A&first=B",
+                            "player=600&like=8&number=9&position=2&last=A&first=B", "player=600&like=7&kit=8&number=9&position=2&last=A&first=B", "player=600&like=7&number=0&position=2&last=A&first=B",
+                            "player=600&like=7&number=9&position=4&last=A&first=B", "player=600&like=7&number=9&position=2&last=&first=B", "player=600&like=7&number=9&position=2&last=A", "player=-1&like=7&number=9&position=2&last=A&first=B"})
+        check(send(std::string("mod?sub=dress&") + bad).rfind("error=", 0) == 0 && text(8) == "EIGHTLET" && text(26) == "LAST" && look(1, 1) == 1u, std::string("refused, and nothing changed: ") + bad);
+    word(names.pointer, 0x1FFFFF0u);
+    check(send("mod?sub=dress&player=600&like=7&number=9&position=2&last=A&first=B").rfind("error=", 0) == 0, "a pointer into nothing");
+    word(names.pointer, 0), word(looks.pointer, 0);
+}
+
 int main() {
     against_a_map();
     full();
     damaged();
     commands();
     first_screen();
+    dressing();
     goals();
     std::printf("menu link: %d of %d checks passed, %d failed\n", checks - failed, checks, failed);
     return failed ? 1 : 0;

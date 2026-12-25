@@ -68,10 +68,92 @@ std::uint32_t next_random(std::uint32_t x) {  // xorshift32: never 0
     return x ^ (x << 5);
 }
 
-std::string seed(const std::string &key, std::uint32_t value) {
+std::string seed(const std::string &name, std::uint32_t value) {
     // spread, so that seeds 1 and 2 do not begin alike
     value = (value ^ 0x9E3779B9u) * 2654435761u;
-    return set_value("random:" + key, std::to_string(value ? value : 1u));
+    return set_value(name, std::to_string(value ? value : 1u));
+}
+
+// A table of the game's database as it lies in memory: a header, rows of 16-bit numbers in the order of their ids, and the texts some of
+// them lead to (tools/xdb_codec.py). The program keeps where each one is at a fixed place.
+struct Table {
+    std::uint32_t rows = 0, fields = 0, count = 0, texts = 0;  // rows and texts: addresses; 0 fields: it is not there
+    std::uint32_t cell(std::uint32_t row, std::uint32_t field) const { return rows + (row * fields + field) * 2u; }
+};
+constexpr std::uint32_t kPlayerNames = 0x5042A0u, kPlayerLooks = 0x504090u, kNameFields = 18, kLookFields = 67;
+
+std::uint32_t half(std::uint32_t at) {
+    std::uint16_t v;
+    std::memcpy(&v, g_ram + at, 2);
+    return v;
+}
+void put_half(std::uint32_t at, std::uint32_t v) {
+    const std::uint16_t h = static_cast<std::uint16_t>(v);
+    std::memcpy(g_ram + at, &h, 2);
+}
+
+Table table(std::uint32_t pointer, std::uint32_t fields) {
+    const std::uint32_t at = word(pointer) & 0x1FFFFFFu;
+    if (at < 0x100000u || at > 0x2000000u - 0x20000u || (at & 3u)) return {};
+    Table t{at, fields, word(at + 4u), at + word(at + 16u)};
+    // the rows begin behind the header and two bits a column, the first of whose words is the header's last
+    t.rows = at + 24u + (fields * 2u + 31u) / 32u * 4u;
+    if (word(at) != fields || !t.count || t.count > 2000u || word(at + 16u) > 0x10000u || t.cell(t.count, 0) > t.texts) return {};
+    return t;
+}
+
+bool find_row(const Table &t, std::uint32_t id, std::uint32_t &row) {
+    for (row = 0; row < t.count; ++row)
+        if (half(t.cell(row, 0)) == id) return true;
+    return false;
+}
+
+// How long a text may be that takes the place of the one at `at`: up to the next text, which one zero must part from it.
+std::uint32_t room(std::uint32_t at) {
+    std::uint32_t end = at;
+    while (end < at + 64u && g_ram[end]) ++end;
+    while (end < at + 64u && !g_ram[end]) ++end;
+    return end > at ? end - at - 1u : 0u;
+}
+
+// The columns of a player's look that all players of a team share: shirt, shorts and socks (docs/how-it-works.md). The others are the head,
+// the build and what they wear for themselves.
+constexpr bool is_kit(std::uint32_t field) { return (field >= 3u && field <= 12u) || field == 18u || field == 19u || (field >= 22u && field <= 25u); }
+
+// One of the mod's own players becomes someone else: another name, and the look of any player. The menus compiler lets a mod name only
+// players it added, with names of 20 letters that no other player shares, so nothing of another player changes.
+std::string dress(const std::string &text) {
+    std::string value;
+    const auto number = [&](const char *name, std::uint32_t &out) {
+        if (!argument(text, name, value) || value.empty() || value.size() > 5u || value.find_first_not_of("0123456789") != std::string::npos) return false;
+        out = static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
+        return true;
+    };
+    std::uint32_t player, like, kit, shirt, position, row, from, look, model, dresser;
+    if (!number("player", player) || !number("like", like) || !number("number", shirt) || !number("position", position) || shirt < 1u || shirt > 99u || position > 3u)
+        return "error=wrong numbers";
+    const Table names = table(kPlayerNames, kNameFields), looks = table(kPlayerLooks, kLookFields);
+    if (!names.fields || !looks.fields) return "error=the game has no players yet";
+    if (!find_row(names, player, row) || !find_row(looks, player, look)) return "error=no such player";
+    if (!find_row(names, like, from) || !find_row(looks, like, model)) return "error=no such look";
+    if (argument(text, "kit", value) && (!number("kit", kit) || !find_row(looks, kit, dresser))) return "error=no such kit";
+    const bool dressed = argument(text, "kit", value);
+    std::string word_of[2];
+    for (std::uint32_t k = 0; k < 2u; ++k) {
+        std::string &name = word_of[k];
+        const std::uint32_t at = names.texts + half(names.cell(row, 1u + k));
+        if (!argument(text, k ? "first" : "last", name) || name.empty() || !plain(name)) return "error=wrong name";
+        if (name.size() > room(at)) return "error=no room for the name";
+    }
+    for (std::uint32_t k = 0; k < 2u; ++k) {
+        const std::uint32_t at = names.texts + half(names.cell(row, 1u + k));
+        std::memset(g_ram + at, 0, room(at));
+        std::memcpy(g_ram + at, word_of[k].c_str(), word_of[k].size());
+    }
+    put_half(names.cell(row, 4), shirt);
+    put_half(names.cell(row, 6), position);
+    for (std::uint32_t f = 1; f < looks.fields; ++f) put_half(looks.cell(look, f), half(looks.cell(dressed && is_kit(f) ? dresser : model, f)));
+    return "ok=1";
 }
 
 std::string answer_mod(const std::string &text) {
@@ -88,21 +170,31 @@ std::string answer_mod(const std::string &text) {
         const std::string why = set_value(key, value);
         return why.empty() ? "ok=1" : "error=" + why;
     }
-    if (sub == "seed") {
-        argument(text, "value", value);
-        const std::string why = seed(key, static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
+    // A row of random numbers is kept under a name of its own, or, with own=1, in one of the mod's values, which a save can hold.
+    std::string own;
+    const std::string row = argument(text, "own", own) && own == "1" ? key : "random:" + key;
+    if (sub == "shuffle") {  // the frame of a player's press: no two begin alike, and the same presses played again give the same numbers
+        get_value(row, value);
+        const std::uint32_t before = static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
+        const std::string why = seed(row, before * 31u + static_cast<std::uint32_t>(frame_count()));
         return why.empty() ? "ok=1" : "error=" + why;
     }
+    if (sub == "seed") {
+        argument(text, "value", value);
+        const std::string why = seed(row, static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
+        return why.empty() ? "ok=1" : "error=" + why;
+    }
+    if (sub == "dress") return dress(text);
     if (sub == "random") {
         std::string count;
         argument(text, "n", count);
         const std::uint32_t n = static_cast<std::uint32_t>(std::strtoul(count.c_str(), nullptr, 10));
-        if (!get_value("random:" + key, value)) {
-            if (const std::string why = seed(key, 0); !why.empty()) return "error=" + why;
-            get_value("random:" + key, value);
+        if (!get_value(row, value) || value.empty()) {
+            if (const std::string why = seed(row, 0); !why.empty()) return "error=" + why;
+            get_value(row, value);
         }
         const std::uint32_t x = next_random(static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
-        set_value("random:" + key, std::to_string(x ? x : 1u));
+        set_value(row, std::to_string(x ? x : 1u));
         return "value=" + std::to_string(n ? static_cast<std::uint32_t>(static_cast<std::uint64_t>(x) * n >> 32) : 0u);
     }
     return "error=unknown command";

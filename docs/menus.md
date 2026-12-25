@@ -121,7 +121,7 @@ The game loads a separate set of menus during a match, so links between pause sc
 | `pause` | set to `true` for a screen that uses the pause menu’s panel, title font and rows during a match |
 | `like` | the screen of the game whose picture yours takes; `f_MAIN_i_0350` unless you say so |
 | `background` | a background of the game, such as `f_bg_default` |
-| `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values |
+| `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values, `cards` for a line of cards, see below |
 | `open` | actions done each time the screen opens |
 | `prompts` | the words next to the buttons: `select`, `back` |
 
@@ -137,6 +137,25 @@ value, and the picture changes with the value:
   "parts": [{"picture": {"team": {"value": "team"}}, "x": 440, "y": 60, "width": 90},
             {"text": "Your team", "x": 440, "y": 40}]}}}}
 ```
+
+A part can also be one of these:
+
+| Part | Shows |
+|---|---|
+| `{"art": "tape", "x": 100, "y": 100}` | a piece of the game's own menus. `width` and `height` stretch it, `turn` turns it by degrees, `flip` mirrors it, `colour` tints it |
+| `{"bar": "pace", "from": "before", "x": 100, "y": 100, "width": 92}` | the game's ability bar, 0 to 100. What is won or lost since `from` has another colour. `y` is its middle |
+| `{"group": [], "x": 100, "y": 100}` | parts that move together. Their places are from the group's. `x`, `y`, `scale` and `opacity` (both in percent) can be `{"value": "an expression"}` |
+| `{"text": "Kano", "in": "homelineup_mc/player0_txt"}` | a text of the screen in `like`, where the game has it and as the game writes it. `"outline": true` gives numbers the game's dark edge |
+
+The pieces for `art` are `arrow`, `blue card`, `brush`, `dark frame`, `defence icon`, `fire icon`, `frame`, `keeper icon`, `panel`, `paper strip`, `power icon`,
+`prompt bar`, `red card`, `shot icon`, `speed icon`, `splash`, `tag`, `tape`, `tricks icon` and `wood`. A picture can be a small `face` too, as in the game's line-ups.
+Keep to about eight pictures of players on a screen: the game has little memory for them.
+
+### Cards
+
+With `"rows": {"cards": 3, "count": 2}` the first three rows are cards: your parts draw them, usually a group each, and the list has the other two. Left and right go
+through the cards, down leads to the list and up back to the card you came from. A card whose `if` is false is passed over, and `cursor` still counts it, so card 2
+is always `cursor == 2`. A list with cards does not scroll.
 
 ### Grids and live previews
 
@@ -165,6 +184,7 @@ Every row has a `text`. It can also have:
 - `value`: a text on the right.
 - `toggle`: the name of a value to turn on and off.
 - `choice`: `{"value": "level", "options": ["Easy", "Hard"]}`. The value is the place in the list, from 0. Left and right change it.
+- `turn`: actions for left and right. `by` is -1 or 1 in them: `{"set": {"page": "(page + by + 4) % 4"}}`.
 - `slider`: `{"value": "speed", "min": 0, "max": 100, "step": 5}`.
 - `each`: one row for each thing of a list: `"teams"`, `"stadiums"` (those that are unlocked) or `{"players": "Brazil"}`. In such a row `item` is the thing's
   number and `item_name` its name. Created teams are not in the list.
@@ -201,7 +221,9 @@ memory card, and come back when that save is loaded:
 | `{"open": "club"}` | opens a screen of yours (add `"replace": true` to omit the current screen from Back history), or one of the game's: `{"open": "f_MAIN_i_0300", "background": "f_bg_options"}` |
 | `{"back": true}` | goes back to the screen before, with the cursor where it was. The back button does this too |
 | `{"set": {"wins": "wins + 1"}}` | changes values |
-| `{"random": "luck", "of": 6}` | a whole number from 0 to 5. The same steps give the same numbers |
+| `{"random": "luck", "of": 6}` | a whole number from 0 to 5. The same steps give the same numbers. With `"stream": "seed"` they come from a row of their own, kept in your value `seed`, which starts as `""` |
+| `{"shuffle": "seed"}` | begins such a row anew, from the moment of the player's press |
+| `{"dress": {}}` | turns a player of your mod into somebody else, see below |
 | `{"sound": "kCMN_MENU_ACCEPT"}` | plays one of the game's sounds ([names](menu-commands.md#audiosfx)) |
 | `{"if": "wins > 3", "then": [], "else": []}` | one or the other |
 | `{"match": {}}` | starts a match, see below |
@@ -239,6 +261,20 @@ Afterwards these can be read in expressions and texts: `match_state` (`finished`
 `gamebreakers`, `combo`, `combo_value`.
 
 In a match without controllers nobody can pause or skip. The screen after it goes on by itself.
+
+### Players made while playing
+
+`dress` gives a player from your own `players` another name, look and abilities, until it does so again or the game is closed. Do it before each match:
+
+```json
+{"players": {"rookie": {"like": "RONALDINHO", "first_name": "FIRSTABCDEFGHIJKLM", "last_name": "ROOKIEABCDEFGHIJKLM", "number": 9, "position": "forward"}},
+ "menus": {"values": {"look": 22, "luck": 5, "name": "Kano"}, "screens": {"club": {"title": "Club", "items": [{"text": "Dress", "do": [
+   {"dress": {"player": "rookie", "like": {"value": "look"}, "kit": 22, "last_name": "{name}", "number": 9, "position": 3,
+              "stats": {"pace": "60 + luck", "shooting": 55, "skill": 70, "defence": 30, "strength": 48}}}]}]}}}}
+```
+
+`like` is the player whose face and build it gets, `kit` the one whose shirt, shorts and socks. `position` is 0 for a goalkeeper, then defender, midfielder and forward.
+A new name has room for as many letters as the longest it had, so give the player long first and last names of its own in `players`, such as `ROOKIEABCDEFGHIJKLM`.
 
 ## When something happens
 
@@ -315,7 +351,7 @@ Your screens are named `f_X`, the letters and digits of the mod's id in capitals
 
 ## Limits
 
-- 200 rows in a list, 1000 actions in a mod, ifs up to 6 deep, 16 screens to go back through, about 128 KB of values for all mods together.
+- 200 rows in a list, 4000 actions in a mod, ifs up to 6 deep, 16 screens to go back through, about 128 KB of values for all mods together.
 - No pictures of your own in a menu yet. `like` gives you those of any screen, and `textures/` repaints them.
 - During a match, `change` can edit `f_INGAME_i_...` screens. Only the pause menu accepts added rows.
 - Pause screens support text parts, grids, choices, sliders and toggles. They use a fixed layout for the background and prompts. They cannot use `like`, pictures, `each`, `ask` or `match`.

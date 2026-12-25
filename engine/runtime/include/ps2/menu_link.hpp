@@ -7,6 +7,11 @@
 //   mod?sub=set&key=K&value=V            ok=1, or error=why       V is the rest of the text and may hold no '&'
 //   mod?sub=seed&key=K&value=N           ok=1                     starts a row of random numbers named K
 //   mod?sub=random&key=K&n=N             value=0 to N-1           the next number of that row
+//   mod?sub=dress&player=ID&like=ID&kit=ID&number=N&position=P&last=NAME&first=NAME    ok=1, or error=why: a player the mod added gets
+//                                        another name, the look of any player and the kit of another (or of the same one, without kit);
+//                                        its abilities have a command of the game's own
+//   mod?sub=shuffle&key=K                ok=1                     starts the row anew from the moment of the player's press
+//   ...&own=1 (seed, random, shuffle)                             the row is kept in the value K itself, so a save can hold it
 //   mod?sub=version                      version=1
 //   NavTo?sub=navTo&currentId=..._bgo:SECTION:SUB:BACKGROUND:CONTEXT_...    leads to any screen without a row in the game's own table
 //

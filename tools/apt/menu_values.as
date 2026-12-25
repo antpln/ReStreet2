@@ -18,11 +18,13 @@ function modSet(name, key, to) {
   command("mod?sub=set&key=" + key + "&value=" + to, modHere);
 }
 
-function modRandom(name, key, n) {
+function modRandom(name, key, n, row) {
   error = "";
-  command("mod?sub=random&key=" + key + "&n=" + n, modHere);
+  command("mod?sub=random&key=" + (row == undefined ? key : row + "&own=1") + "&n=" + n, modHere);
   if (error == "") { modSet(name, key, Number(value)); }
 }
+
+function modShuffle(row) { command("mod?sub=shuffle&own=1&key=" + row, modHere); }
 
 // The game's own dialog. It calls modAnswered of the screen with the number of the answer; its back button closes it and calls nothing.
 // The answers run as functions of the row that asked, so that they can read its item.

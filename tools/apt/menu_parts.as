@@ -3,9 +3,12 @@
 //
 // The data: modRows, objects with text() and maybe show(), value(), act(), turn(by); modSpots, how many rows are on the screen;
 // modFields, functions that give the texts of modField0, modField1...; 
+// modHolders, the group each part is in, by the part's number; modThings, the parts that move or come and go: clip, holder, shown(), draw(clip);
 // modPictures, objects with clip, shown(), index(), the number of the team, player or stadium, and last, the number shown (-1 at first); modHome, where "back" leads when nothing else is left.
 
 modColumns = 1;
+modCards = 0;      // the first rows that are cards beside each other, drawn by the screen's parts; the list stands below them
+modLastCard = 0;
 modCursor = 0;
 modTop = 0;
 modShown = [];
@@ -91,6 +94,13 @@ function modLineup(side, players) {
   command("playerinfo?sub=setlineup&side=" + side + "&count=4&player0=" + players[0] + "&player1=" + players[1] + "&player2=" + players[2] + "&player3=" + players[3], modHere);
 }
 
+// One of the mod's own players gets another name, look and abilities (menu_link.hpp). The abilities are the game's own command.
+function modDress(p) {
+  error = "";
+  command("mod?sub=dress&player=" + p.player + "&like=" + p.like + (p.kit == undefined ? "" : "&kit=" + p.kit) + "&number=" + p.number + "&position=" + p.position + "&last=" + p.last + "&first=" + p.first, modHere);
+  command("Rewards?sub=setsingleplayerskills&playerid=" + p.player + "&playerspeed=" + p.pace + "&playershot=" + p.shooting + "&playertricks=" + p.skill + "&playerdefence=" + p.defence + "&playerpower=" + p.strength, modHere);
+}
+
 // The place this screen is, for the way back. The stack is kept by the screen manager, which outlives the screens.
 function modOpen(to, fresh, replace) {
   if (fresh || _parent.modStack == undefined) { _parent.modStack = []; _parent.modDepth = 0; }
@@ -125,10 +135,14 @@ function modDraw() {
   modShown = [];
   var count = 0;
   for (var i = 0; i < modRows.length; i++) {
-    if (modRows[i].show == undefined || modRows[i].show()) { modShown[count] = modRows[i]; count++; }
+    if (i < modCards || modRows[i].show == undefined || modRows[i].show()) { modShown[count] = modRows[i]; count++; }
   }
   modCount = count;
   if (modCursor >= count) { modCursor = count > 0 ? count - 1 : 0; }
+  if (modCards > 0) {
+    if (modCursor < modCards) { modCursor = modNextCard(modCursor, 1); }  // the card under the cursor may be gone
+    if (modCursor < modCards) { modLastCard = modCursor; }
+  }
   // Resolve previews against the filtered list, including when a row just disappeared.
   modFocusItem = 0 - 1;
   modFocusName = "";
@@ -147,6 +161,7 @@ function modDraw() {
   if (line < modTop) { modTop = line; }
   if (line >= modTop + modSpots) { modTop = line - modSpots + modColumns; }
   if (modTop + modSpots > end) { modTop = end > modSpots ? end - modSpots : 0; }
+  if (modCards > 0) { modTop = modCards; }
   for (var k = 0; k < modSpots; k++) {
     var clip = modHere["r_" + k];
     var row = modShown[modTop + k];
@@ -161,18 +176,56 @@ function modDraw() {
       modHere["modValue" + k] = "";
     }
   }
-  for (var f = 0; f < modFields.length; f++) { modHere["modField" + f] = modFields[f](); }
+  for (var f = 0; f < modFields.length; f++) {
+    if (modHolders[f] == undefined || modHolders[f] == "") { modHere["modField" + f] = modFields[f](); }
+    else { modHere[modHolders[f]]["modField" + f] = modFields[f](); }
+  }
+  for (var t = 0; t < modThings.length; t++) {
+    var thing = modThings[t];
+    var part = thing.holder == "" ? modHere[thing.clip] : modHere[thing.holder][thing.clip];
+    part._visible = thing.shown() ? true : false;
+    if (thing.draw != undefined) { thing.draw(part); }
+  }
   modDrawPictures();
+}
+
+// The next card that is still there, from this one on; the first row of the list when none is.
+function modNextCard(from, by) {
+  for (var i = 0; i < modCards; i++) {
+    var card = (from + by * i + modCards * modCards) % modCards;
+    if (modRows[card].show == undefined || modRows[card].show()) { return card; }
+  }
+  return modCards;
+}
+
+// The stat bar: the game's filling up to the lower of two abilities, then another colour up to the higher. Its script moves them this way too.
+function modBar(clip, was, now) {
+  was = Number(was);
+  now = Number(now);
+  var low = was < now ? was : now;
+  var high = was < now ? now : was;
+  var step = 1.74;
+  clip.now._width = low > 0 ? low * step : 0.1;
+  clip.more._visible = now > was;
+  clip.less._visible = now < was;
+  var change = now > was ? clip.more : clip.less;
+  if (now != was) {
+    change._x = 0 - 86.9 + low * step;
+    change._width = (high - low) * step;
+  }
+  clip.notch._x = 0 - 86.9 + now * step;
 }
 
 // The game loads a picture when it is asked for another one, so only a changed number is sent.
 function modDrawPicture(picture) {
   var index = picture.index();
   var shown = picture.shown() && index >= 0 ? true : false;
-  modHere[picture.clip]._visible = shown;
+  var grouped = picture.holder != undefined && picture.holder != "";
+  var clip = grouped ? modHere[picture.holder][picture.clip] : modHere[picture.clip];
+  clip._visible = shown;
   if (shown && index != picture.last) {
     picture.last = index;
-    command("thumb?sub=setthumb&index=" + index + "&name=/interactive/" + picture.clip + "/image", modHere);
+    command("thumb?sub=setthumb&index=" + index + "&name=/interactive/" + (grouped ? picture.holder + "/" : "") + picture.clip + "/image", modHere);
   }
 }
 
@@ -192,6 +245,7 @@ function modDrawPictures() {
 
 function modMove(by, across) {
   if (modCount < 2) { return; }
+  if (modCards > 0) { modMoveCards(by, across); return; }
   var column = modCursor % modColumns;
   var first = modCursor - column;
   var next = modCursor + by * modColumns;
@@ -211,11 +265,28 @@ function modMove(by, across) {
   modDraw();
 }
 
+function modMoveCards(by, across) {
+  var next;
+  if (across) { next = modNextCard(modCursor + by, by); }
+  else if (modCursor < modCards) { next = by > 0 ? modCards : modCount - 1; }
+  else {
+    next = modCursor + by;
+    if (next < modCards || next >= modCount) {
+      next = modNextCard(modLastCard, 1);
+      if (next == modCards && by < 0) { next = modCount - 1; }
+    }
+  }
+  if (next == modCursor) { return; }
+  modCursor = next;
+  modSound("kCMN_MENU_FOCUS");
+  modDraw();
+}
+
 function modPress(button) {
   if (button == "up") { modMove(-1, false); }
   if (button == "down") { modMove(1, false); }
   if (button == "left" || button == "right") {
-    if (modColumns > 1) { modMove(button == "left" ? -1 : 1, true); return; }
+    if (modColumns > 1 || modCursor < modCards) { modMove(button == "left" ? -1 : 1, true); return; }
     if (modCount > 0 && modShown[modCursor].turn != undefined) {
       modShown[modCursor].turn(button == "left" ? -1 : 1);
       modSound("kCMN_MENU_FOCUS");

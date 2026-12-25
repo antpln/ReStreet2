@@ -851,7 +851,7 @@ class Content:
         if "radios" in data:
             self.radios.add(pack, data["radios"], folder, self.pack_file)
         if "menus" in data:
-            self.menus.apply(owner or pack, data["menus"])
+            self.menus.apply(owner or pack, data["menus"], data.get("players", {}))
         for table, rows in data.get("tables", {}).items():
             for key, edits in rows.items():
                 row = self.db.find(table, int(key)) if key.isdigit() else None

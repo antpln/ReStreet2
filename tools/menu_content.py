@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ TOOLS = Path(__file__).resolve().parent
 sys.path[:0] = [p for p in (str(TOOLS), str(TOOLS / "apt")) if p not in sys.path]
 import actionscript  # noqa: E402
 import aptfile as A  # noqa: E402
+import menu_art  # noqa: E402
 from archive import Archive  # noqa: E402
 
 MENUS_VERSION = 1
@@ -33,7 +35,7 @@ SCREEN = re.compile(r"f_[A-Za-z0-9]+_i_[A-Za-z0-9]+\Z")
 FOCUS = {"cursor": "modCursor", "focus_item": "modFocusItem", "focus_name": "modFocusName"}
 FUNCTIONS = {"min": 2, "max": 2, "int": 1}
 SIGNS = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "!", "?", ":", "(", ")", ","}
-MAX_ROWS, MAX_TEXT, MAX_DEPTH, MAX_ACTIONS = 200, 200, 6, 1000
+MAX_ROWS, MAX_TEXT, MAX_DEPTH, MAX_ACTIONS = 200, 200, 6, 4000
 BACK = {"MAIN": "MAIN:0100:f_bg_default:MAIN"}
 
 
@@ -87,12 +89,14 @@ def asks(action, depth=0) -> bool:
 class Pack:
     """One mod's menus, checked against themselves; compiling needs the disc's screens (Menus)."""
 
-    def __init__(self, owner: str, data: dict):
+    def __init__(self, owner: str, data: dict, owned=None):
         self.owner, self.find, self.teams = owner, None, None  # find(kind, where, name) -> number, teams() -> [(number, name)]: from Menus.finish
+        self.owned = owned  # the keys of the mod's own players, when they are known
         self.asking = False  # inside the answers of a question
         self.event = ""  # inside what is done at an event: its words can be read
         self.paused = False
         self.in_parts = False
+        self.turning = False  # inside what left and right do on a row: by can be read
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
         self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
@@ -103,7 +107,7 @@ class Pack:
         self.values, self.actions = {}, 0
         for name, v in fields("menus.values", d.get("values", {}), d.get("values", {})).items():
             where = f"menus.values.{name}"
-            if not VALUE.match(name) or name in FUNCTIONS or name in ("true", "false") or name.startswith(("match_", "event_")): raise MenuError(f"{where}: a value's name is lowercase letters, digits and _ (up to 32), and does not start with match_ or event_")
+            if not VALUE.match(name) or name in FUNCTIONS or name in ("true", "false", "by") or name.startswith(("match_", "event_")): raise MenuError(f"{where}: a value's name is lowercase letters, digits and _ (up to 32), and does not start with match_ or event_")
             if not isinstance(v, (bool, int, float, str)): raise MenuError(f"{where} must be a number, true or false, or a text: what the value starts as")
             if isinstance(v, str): self.plain(where, v)
             elif not isinstance(v, bool): number(where, v, -1e9, 1e9)
@@ -113,7 +117,7 @@ class Pack:
         for name, entries in self.tables.items():
             where = f"menus.tables.{name}"
             if (not VALUE.match(name) or name in self.values or name in FUNCTIONS or name in FOCUS
-                    or name in ("true", "false", "item", "item_name") or name.startswith(("event_", "match_"))):
+                    or name in ("true", "false", "item", "item_name", "by") or name.startswith(("event_", "match_"))):
                 raise MenuError(f"{where}: choose a unique lowercase table name")
             if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_ROWS:
                 raise MenuError(f"{where}: a table needs 1 to {MAX_ROWS} entries")
@@ -182,9 +186,9 @@ class Pack:
                 if type(ref) not in (int, str): raise MenuError(f"{w}: expected a name or number")
                 cells.append(self.thing(w, kind, ref))
             else:
-                number(w, v, 0, 1000000)
-                cells.append(str(v))
-        return f"function modTable_{name}(i) {{ var cells = [{', '.join(cells)}]; return cells[int(i)]; }}"
+                number(w, v, -1000000, 1000000)
+                cells.append(str(v) if v >= 0 else f"0 - {-v}")
+        return f"modCells_{name} = undefined; function modTable_{name}(i) {{ if (modCells_{name} == undefined) {{ modCells_{name} = [{', '.join(cells)}]; }} return modCells_{name}[int(i)]; }}"
 
     def expression(self, where, text) -> str:
         """As script; raises for anything but numbers, texts, the mod's values, FUNCTIONS and SIGNS."""
@@ -210,6 +214,7 @@ class Pack:
             elif word in self.values: out.append(f'modV["{self.scope}{word}"]')
             elif word in FOCUS and self.in_parts: out.append(FOCUS[word])
             elif word in ("item", "item_name") and self.each: out.append(f"this.{word}")
+            elif word == "by" and self.turning: out.append("by")
             elif word in EVENT_WORDS and self.event: out.append(f"modHappened.{word[6:]}")
             elif word in EVENT_WORDS: raise MenuError(f"{where}: {word} is known only in menus.on")
             elif word in RESULTS: self.results.add(word); out.append(f'modV["{word}"]')
@@ -227,7 +232,7 @@ class Pack:
 
     def text(self, where, text) -> str:
         """A text as a script expression: "@name" from menus.texts, "~kNAME" one of the game's, "{expression}" inside any other."""
-        self.plain(where, text)
+        self.plain(where, re.sub(r"\{[^{}]*\}", "", text) if isinstance(text, str) else text)  # an expression in it has limits of its own
         if text.startswith("@"):
             if text[1:] not in self.texts: raise MenuError(f"{where}: menus.texts has no {text[1:]!r}")
             langs = self.texts[text[1:]]
@@ -256,7 +261,7 @@ class Pack:
             if not isinstance(a, dict) or not a: raise MenuError(f"{w} must be one action, such as {{\"open\": \"screen\"}}")
             if self.event and any(k in a for k in ("open", "back", "match", "ask")): raise MenuError(f"{w}: an event can only set values, play sounds, and use random and if")
             if a is not actions[-1] and asks(a): raise MenuError(f"{w}: what comes after a question would not wait for the answer; put it in the answers")
-            kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match", "ask") if k in a), None)
+            kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match", "ask", "dress", "shuffle") if k in a), None)
             if self.paused and kind in ("match", "ask"): raise MenuError(f"{w}: cannot use {kind} while paused")
             if kind == "open":
                 fields(w, a, {"open", "background", "context", "replace"})
@@ -268,9 +273,10 @@ class Pack:
                 fields(w, a, {"set"})
                 for name, e in fields(f"{w}.set", a["set"], self.values).items(): out.append(f'modSet("{self.scope}{name}", "{self.key(name)}", {self.expression(f"{w}.set.{name}", e)});')
             elif kind == "random":
-                fields(w, a, {"random", "of"}, ("of",))
+                fields(w, a, {"random", "of", "stream"}, ("of",))
                 if a["random"] not in self.values: raise MenuError(f"{w}: there is no value {a['random']!r}")
-                out.append(f'modRandom("{self.scope}{a["random"]}", "{self.key(a["random"])}", {self.expression(f"{w}.of", a["of"])});')
+                out.append(f'modRandom("{self.scope}{a["random"]}", "{self.key(a["random"])}", {self.expression(f"{w}.of", a["of"])}{f', "{self.stream(w, a['stream'])}"' if "stream" in a else ""});')
+            elif kind == "shuffle": out.append(f'modShuffle("{self.stream(w, fields(w, a, {"shuffle"})["shuffle"])}");')
             elif kind == "sound":
                 fields(w, a, {"sound"})
                 if not isinstance(a["sound"], str) or not SOUNDS.match(a["sound"]): raise MenuError(f"{w}.sound must be one of the game's sound names, such as kCMN_MENU_SELECT")
@@ -292,8 +298,9 @@ class Pack:
                         acts.append(f'function () {{ {self.do(f"{w}.answers[{k}].do", x.get("do", []), native, depth + 1)} }}')
                 finally: self.asking = False
                 out.append(f"modAsk(this, {self.text(f'{w}.ask', a['ask'])}, [{', '.join(names)}], [{', '.join(acts)}]);")
+            elif kind == "dress": out.append(self.dress(w, fields(w, a, {"dress"})["dress"]))
             elif kind == "match": out.append(self.match(w, fields(w, a, {"match"})["match"]))
-            else: raise MenuError(f"{w}: unknown action {next(iter(a))!r}; there are open, back, set, random, sound, match, ask and if")
+            else: raise MenuError(f"{w}: unknown action {next(iter(a))!r}; there are open, back, set, random, sound, match, ask, dress, shuffle and if")
         return " ".join(out)
 
     def events_script(self) -> str:
@@ -305,6 +312,11 @@ class Pack:
         self.event = ""
         return "{" + ", ".join([f"values: function () {{ {self.values_script()} }}", *out]) + "}"
 
+    def stream(self, where, name) -> str:
+        """The value that keeps a row of random numbers: a text, which no action sets."""
+        if not isinstance(name, str) or not isinstance(self.values.get(name), str): raise MenuError(f"{where}: random numbers are kept in one of your values that starts as a text, such as \"seed\": \"\"")
+        return self.key(name)
+
     def key(self, name): return f"{storage(self.owner)}:{name}"
 
     def thing(self, where, kind, v) -> str:
@@ -314,6 +326,20 @@ class Pack:
         if self.find is None: return "0"  # what the disc and the other mods have is known when the menus are put together
         try: return str(self.find(kind, where, v))
         except ValueError as e: raise MenuError(str(e)) from None
+
+    def dress(self, where, d) -> str:
+        """One of the mod's own players becomes someone else until the game is closed: a name, a look, a number, a position, abilities."""
+        fields(where, d, {"player", "like", "kit", "first_name", "last_name", "number", "position", "stats"}, ("player", "like", "last_name", "stats"))
+        if not isinstance(d["player"], str): raise MenuError(f"{where}.player must be the key of a player in your players: only yours can change")
+        if self.owned is not None and d["player"] not in self.owned: raise MenuError(f"{where}.player: {d['player']!r} is not one of your players; only yours can change")
+        stats = fields(f"{where}.stats", d["stats"], DRESS_STATS, tuple(DRESS_STATS))
+        whole = lambda k, v, low, high: f"mod_min({high}, mod_max({low}, int({self.expression(f'{where}.{k}', v)})))"
+        out = {"player": self.thing(f"{where}.player", "player", d["player"]), "like": self.thing(f"{where}.like", "player", d["like"]),
+               **({"kit": self.thing(f"{where}.kit", "player", d["kit"])} if "kit" in d else {}),
+               "last": self.text(f"{where}.last_name", d["last_name"]), "first": self.text(f"{where}.first_name", d.get("first_name", d["last_name"])),
+               "number": whole("number", d.get("number", 10), 1, 99), "position": whole("position", d.get("position", 3), 0, 3),
+               **{DRESS_STATS[k]: whole(f"stats.{k}", v, 0, 99) for k, v in stats.items()}}
+        return "modDress({" + ", ".join(f"{k}: {v}" for k, v in out.items()) + "});"
 
     def match(self, where, m) -> str:
         self.matches = True
@@ -378,7 +404,7 @@ class Pack:
         out = []
         for n, r in enumerate(rows):
             w = f"{where}[{n}]"
-            fields(w, r, {"text", "if", "value", "do", "toggle", "choice", "slider", "each"}, ("text",))
+            fields(w, r, {"text", "if", "value", "do", "toggle", "choice", "slider", "each", "turn"}, ("text",))
             if self.paused and "each" in r: raise MenuError(f"{w}: each is unavailable while paused")
             each = self.source(f"{w}.each", r["each"]) if "each" in r else None
             self.each = each is not None
@@ -387,6 +413,11 @@ class Pack:
             if "value" in r: f["value"] = f"return {self.text(f'{w}.value', r['value'])};"
             special = [k for k in ("toggle", "choice", "slider") if k in r]
             if len(special) > 1 or special and "value" in r: raise MenuError(f"{w}: a row has one of value, toggle, choice and slider")
+            if "turn" in r:
+                if special: raise MenuError(f"{w}: left and right already change the value of a {special[0]}")
+                self.turning = True
+                try: f["turn"] = self.do(f"{w}.turn", r["turn"], native)
+                finally: self.turning = False
             if special:
                 kind, s = special[0], r[special[0]]
                 name = s if kind == "toggle" else fields(f"{w}.{kind}", s, {"value", "options"} if kind == "choice" else {"value", "min", "max", "step"},
@@ -429,13 +460,26 @@ class Pack:
         own = [f'modLoad("{self.scope}{n}", "{self.key(n)}", {start(v)}, {number_of(v)});' for n, v in self.values.items()]
         return "\n".join(own + [f'modLoad("{n}", "match.{n[6:]}", {quoted(RESULTS[n]) if isinstance(RESULTS[n], str) else 0}, {number_of(RESULTS[n])});' for n in sorted(self.results)])
 
+    def parts(self, where, parts):
+        """(where, part, the number of the group it is in or None) of each part, a group in front of its own. new_screen counts them the same way."""
+        out = []
+        for k, p in enumerate(parts):
+            out.append((f"{where}[{k}]", p, None))
+            if isinstance(p, dict) and "group" in p:
+                inner, at = p["group"], len(out) - 1
+                if not isinstance(inner, list) or not inner: raise MenuError(f"{where}[{k}].group must be a list of parts")
+                for j, q in enumerate(inner):
+                    if isinstance(q, dict) and "group" in q: raise MenuError(f"{where}[{k}].group[{j}]: a group cannot hold another one")
+                    out.append((f"{where}[{k}].group[{j}]", q, at))
+        return out
+
     def screen(self, where, s) -> str:
         """Everything of a screen but its picture, as script."""
         self.results = set()
         self.used_tables = set()
         self.paused = s.get("pause", False)
         if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
-        r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x", "columns", "column_step"})
+        r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x", "columns", "column_step", "cards"})
         for k in ("x", "y", "value_x"):
             if k in r: number(f"{where}.rows.{k}", r[k], 0, 640)
         if "step" in r: number(f"{where}.rows.step", r["step"], 8, 200)
@@ -444,38 +488,87 @@ class Pack:
         if type(cols) is not int or cols < 1 or r.get("count", 4) % cols:
             raise MenuError(f"{where}.rows.columns must be a positive whole number dividing count")
         if "column_step" in r: number(f"{where}.rows.column_step", r["column_step"], 8, 640)
-        items = s.get("items", [])
+        items, cards = s.get("items", []), r.get("cards", 0)
+        if type(cards) is not int or not 0 <= cards <= 14: raise MenuError(f"{where}.rows.cards must be a whole number from 0 to 14")
+        if cards:
+            if cols > 1: raise MenuError(f"{where}.rows: cards stand in a line of their own; leave columns out")
+            if not isinstance(items, list) or not cards < len(items) <= cards + r.get("count", 4): raise MenuError(f"{where}: with cards every row has its place: {cards} cards, then 1 to {r.get('count', 4)} rows")
+            if any(isinstance(i, dict) and ("each" in i or n < cards and {"slider", "toggle", "choice", "turn", "value"}.intersection(i) or n >= cards and "if" in i) for n, i in enumerate(items)):
+                raise MenuError(f"{where}: with cards no row has each, a card has no value of its own, and the rows below are always there")
         rows = self.rows_script(f"{where}.items", items)
         if cols > 1 and any({"slider", "toggle", "choice"}.intersection(item) for item in items):
             raise MenuError(f"{where}: left and right move between columns, so sliders, toggles and choices need a single column")
         self.in_parts = True
-        texts, pictures = [], []
-        for n, p in enumerate(s.get("parts", []) if isinstance(s.get("parts", []), list) else [None]):
-            w = f"{where}.parts[{n}]"
-            if isinstance(p, dict) and "picture" in p:
-                if self.paused: raise MenuError(f"{w}: pictures are unavailable while paused")
+        texts, pictures, things, holders = [], [], [], []
+        if not isinstance(s.get("parts", []), list): raise MenuError(f"{where}.parts must be a list")
+        for n, (w, p, group) in enumerate(self.parts(f"{where}.parts", s.get("parts", []))):
+            holder = f"modPart{group}" if group is not None else ""
+            holders.append(quoted(holder))
+            texts.append('function () { return ""; }')  # the parts' numbers are those of the fields
+            shown = lambda: self.expression(f"{w}.if", p["if"]) if "if" in p else "1"
+            limits = lambda keys: [number(f"{w}.{k}", p[k], low, high) for k, low, high in keys if k in p and not isinstance(p[k], dict)]
+            place_limits = (("x", -640, 640), ("y", -480, 480)) if group is not None else (("x", 0, 640), ("y", 0, 480))
+            if not isinstance(p, dict): raise MenuError(f"{w} must be one part, such as {{\"text\": \"Hello\", \"x\": 10, \"y\": 10}}")
+            kind = next((k for k in ("picture", "art", "bar", "group") if k in p), "text")
+            if self.paused and kind != "text": raise MenuError(f"{w}: {'pictures are' if kind == 'picture' else f'{kind} is'} unavailable while paused")
+            if kind == "picture":
                 fields(w, p, {"picture", "x", "y", "width", "height", "if"}, ("x", "y"))
-                for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 8, 640), ("height", 8, 480)):
-                    if k in p: number(f"{w}.{k}", p[k], low, high)
+                for k in ("x", "y"):
+                    if isinstance(p[k], dict): raise MenuError(f"{w}.{k} must be a number; put the part into a group to move it")
+                limits((*place_limits, ("width", 8, 640), ("height", 8, 480)))
                 of = fields(f"{w}.picture", p["picture"], PICTURES)
                 if len(of) != 1: raise MenuError(f"{w}.picture must be one of {', '.join(PICTURES)}, such as {{\"team\": \"Brazil\"}}")
-                (kind, what), = of.items()
-                shown = self.expression(f"{w}.if", p["if"]) if "if" in p else "1"
-                texts.append('function () { return ""; }')  # the parts' numbers are those of the fields
-                pictures.append(f'{{clip: "modPicture{n}", last: 0 - 1, shown: function () {{ return {shown}; }}, index: function () {{ return {self.thing(f"{w}.picture.{kind}", kind, what)}; }}}}')
+                (what, which), = of.items()
+                pictures.append(f'{{clip: "modPicture{n}", holder: {quoted(holder)}, last: 0 - 1, shown: function () {{ return {shown()}; }}, index: function () {{ return {self.thing(f"{w}.picture.{what}", "player" if what == "face" else what, which)}; }}}}')
+                continue
+            if kind == "art":
+                fields(w, p, {"art", "x", "y", "width", "height", "colour", "turn", "flip", "if"}, ("x", "y"))
+                if not isinstance(p["art"], str) or p["art"] not in menu_art.ART: raise MenuError(f"{w}.art must be one of {', '.join(sorted(menu_art.ART))}")
+                if "flip" in p and not isinstance(p["flip"], bool): raise MenuError(f"{w}.flip must be true or false")
+                if "colour" in p: colour(f"{w}.colour", p["colour"])
+                for k in ("x", "y", "width", "height"): number(f"{w}.{k}", p.get(k, 8), *{"x": place_limits[0][1:], "y": place_limits[1][1:], "width": (4, 640), "height": (4, 480)}[k])
+                number(f"{w}.turn", p.get("turn", 0), -360, 360)
+                if "if" in p: things.append(f'{{clip: "modPart{n}", holder: {quoted(holder)}, shown: function () {{ return {shown()}; }}}}')
+                continue
+            if kind == "bar":
+                fields(w, p, {"bar", "from", "x", "y", "width", "if"}, ("x", "y"))
+                for k in ("x", "y", "width"): number(f"{w}.{k}", p.get(k, 64), *{"x": place_limits[0][1:], "y": place_limits[1][1:], "width": (32, 640)}[k])
+                now = self.expression(f"{w}.bar", p["bar"])
+                was = self.expression(f"{w}.from", p["from"]) if "from" in p else now
+                things.append(f'{{clip: "modPart{n}", holder: {quoted(holder)}, shown: function () {{ return {shown()}; }}, draw: function (c) {{ modBar(c, {was}, {now}); }}}}')
+                continue
+            if kind == "group":
+                fields(w, p, {"group", "x", "y", "scale", "opacity", "if"}, ("x", "y"))
+                put = []
+                for k, member, start, low, high in (("x", "_x", 0, -640, 1280), ("y", "_y", 0, -480, 960), ("scale", "_xscale", 100, 1, 1000), ("opacity", "_alpha", 100, 0, 100)):
+                    v = p.get(k, start)
+                    if isinstance(v, dict): e = self.expression(f"{w}.{k}", fields(f"{w}.{k}", v, {"value"}, ("value",))["value"])
+                    else: e = str(number(f"{w}.{k}", v, low, high)) if v >= 0 else f"(0 - {-number(f'{w}.{k}', v, low, high)})"
+                    if isinstance(v, dict) or k in ("scale", "opacity") and k in p: put.append(f"c.{member} = {e};" + (f" c._yscale = c._xscale;" if k == "scale" else ""))
+                if "if" in p or put: things.append(f'{{clip: "modPart{n}", holder: "", shown: function () {{ return {shown()}; }}, draw: function (c) {{ {" ".join(put)} }}}}')
+                continue
+            if "in" in p:
+                fields(w, p, {"text", "in", "outline", "if"}, ("text", "in"))
+                if "outline" in p and not isinstance(p["outline"], bool): raise MenuError(f"{w}.outline must be true or false")
+                if self.paused or group is not None: raise MenuError(f"{w}: only a screen's own parts can be in one of the game's texts, not those of a group or a pause screen")
+                if not isinstance(p["in"], str) or not re.match(r"\w+(/\w+)?\Z", p["in"], re.A): raise MenuError(f"{w}.in must name a text of the screen in like, such as \"hometeam_text\" or \"homelineup_mc/player0_txt\"")
+                holders[-1] = quoted(p["in"].partition("/")[0] if "/" in p["in"] else "")
+                t = self.text(f"{w}.text", p["text"])
+                if p.get("outline"): t = f'"&*" + {t}'  # the mark of the game's own outlined numbers
+                texts[-1] = f"function () {{ return {shown() + ' ? ' + t + ' : ' + quoted('') if 'if' in p else t}; }}"
                 continue
             fields(w, p, {"text", "x", "y", "width", "size", "lines", "colour", "align", "if"}, ("text", "x", "y"))
             if "lines" in p and (type(p["lines"]) is not int or not 1 <= p["lines"] <= 20): raise MenuError(f"{w}.lines must be a whole number from 1 to 20")
-            for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 8, 640), ("size", 8, 80)):
-                if k in p: number(f"{w}.{k}", p[k], low, high)
+            for k in ("x", "y", "width", "size"):
+                if k in p: number(f"{w}.{k}", p[k], *{"x": place_limits[0][1:], "y": place_limits[1][1:], "width": (8, 640), "size": (8, 80)}[k])
             if "colour" in p: colour(f"{w}.colour", p["colour"])
             if p.get("align", "left") not in ALIGN: raise MenuError(f"{w}.align must be left, right or centre")
             t = self.text(f"{w}.text", p["text"])
-            texts.append(f"function () {{ return {self.expression(f'{w}.if', p['if']) + ' ? ' + t + ' : ' + quoted('') if 'if' in p else t}; }}")
+            texts[-1] = f"function () {{ return {shown() + ' ? ' + t + ' : ' + quoted('') if 'if' in p else t}; }}"
         self.in_parts = False
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
-        rest = [f"modColumns = {cols};", f"modRows = {rows};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
+        rest = [f"modColumns = {cols}; modCards = {cards};", f"modHolders = [{', '.join(holders)}];", f"modThings = [{', '.join(things)}];", f"modRows = {rows};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
                 f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} modTitle = {self.text(f'{where}.title', s['title'])}; }}"]
         self.paused = False
         tables = [self.table_script(n) for n in sorted(self.used_tables)]
@@ -483,6 +576,7 @@ class Pack:
         return "\n".join([self.values_script(), *tables, *rest])  # the values last: by now it is known which results of a match are read
 
 
+DRESS_STATS = {"pace": "pace", "shooting": "shooting", "skill": "skill", "defence": "defence", "strength": "strength"}
 ENDS = {"time": 5, "goals": 5, "gamebreaker points": 4, "trick points": 10000, "goal difference": 2, "back to basics": 5, "panna": 4}  # and the usual target
 DIFFICULTY = ("easy", "medium", "hard", "super hard")
 PAD_SIDES = {"home": "0 - 1", "none": "0", "away": "1"}
@@ -513,27 +607,37 @@ def schema() -> dict:
     four = {"type": "array", "items": thing, "minItems": 4, "maxItems": 4, "description": "the goalkeeper first"}
     do = {"type": "array", "items": ref("action")}
     actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}, replace={"type": "boolean"}), obj(("back",), back={"const": True}),
-               obj(("set",), set=names(expr)), obj(("random", "of"), random={"type": "string"}, of=expr), obj(("sound",), sound={"type": "string", "pattern": "^k[A-Z][A-Z0-9_]+$"}),
+               obj(("set",), set=names(expr)), obj(("random", "of"), random={"type": "string"}, of=expr, stream={"type": "string"}), obj(("shuffle",), shuffle={"type": "string"}),
+               obj(("dress",), dress=obj(("player", "like", "last_name", "stats"), player={"type": "string"}, like=thing, kit=thing, first_name=text, last_name=text, number=expr, position=expr,
+                   stats=obj(tuple(DRESS_STATS), **{k: expr for k in DRESS_STATS}))), obj(("sound",), sound={"type": "string", "pattern": "^k[A-Z][A-Z0-9_]+$"}),
                obj(("if", "then"), **{"if": expr, "then": do, "else": do}),
                obj(("ask", "answers"), ask=text, answers={"type": "array", "items": obj(("text",), text=text, do=do), "minItems": 1, "maxItems": 3}),
                obj(("match",), match=obj(("home", "away", "then"), home=thing, away=thing, stadium=thing, home_players=four, away_players=four,
                    difficulty={"oneOf": [{"enum": list(DIFFICULTY)}, obj(("value",), value=expr)]}, end={"enum": list(ENDS)}, target=amount(1, 1000000), seconds=amount(10, 3600),
                    ball=amount(1, 13), head_start={"type": "array", "items": amount(0, 20), "minItems": 2, "maxItems": 2},
                    pads={"type": "array", "items": {"enum": list(PAD_SIDES)}, "maxItems": 4}, then={"type": "string"}))]
-    row = obj(("text",), text=text, value=text, do=do, toggle={"type": "string"},
+    row = obj(("text",), text=text, value=text, do=do, turn=do, toggle={"type": "string"},
               choice=obj(("value", "options"), value={"type": "string"}, options={"type": "array", "items": text, "minItems": 2, "maxItems": 64}),
               slider=obj(("value", "min", "max"), value={"type": "string"}, min={"type": "number"}, max={"type": "number"}, step={"type": "number", "exclusiveMinimum": 0}),
               each={"oneOf": [{"enum": ["teams", "stadiums"]}, obj(("players",), players=thing)]}, **{"if": expr})
     rows = {"type": "array", "items": ref("row"), "maxItems": MAX_ROWS}
     shown = {"oneOf": [obj((k,), **{k: thing}) for k in PICTURES]}
-    part = {"oneOf": [obj(("picture", "x", "y"), picture=shown, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}), obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), lines={"type": "integer", "minimum": 1, "maximum": 20}, colour=ink, align={"enum": list(ALIGN)}, **{"if": expr})]}
+    def drawn(low_x, low_y):
+        at = {"x": num(low_x, 640), "y": num(low_y, 480), "if": expr}
+        return [obj(("picture", "x", "y"), picture=shown, width=num(8, 640), height=num(8, 480), **at),
+                obj(("text", "x", "y"), text=text, width=num(8, 640), size=num(8, 80), lines={"type": "integer", "minimum": 1, "maximum": 20}, colour=ink, align={"enum": list(ALIGN)}, **at),
+                obj(("art", "x", "y"), art={"enum": sorted(menu_art.ART)}, width=num(4, 640), height=num(4, 480), colour=ink, turn=num(-360, 360), flip={"type": "boolean"}, **at),
+                obj(("bar", "x", "y"), bar=expr, **{"from": expr}, width=num(32, 640), **at)]
+    moved = lambda low, high: {"oneOf": [num(low, high), obj(("value",), value=expr)]}
+    part = {"oneOf": [*drawn(0, 0), obj(("text", "in"), text=text, outline={"type": "boolean"}, **{"in": {"type": "string"}, "if": expr}),
+                      obj(("group", "x", "y"), group={"type": "array", "minItems": 1, "items": {"oneOf": drawn(-640, -480)}}, x=moved(-640, 1280), y=moved(-480, 960), scale=moved(1, 1000), opacity=moved(0, 100), **{"if": expr})]}
     screen = obj(("title",), title=text, pause={"type": "boolean"}, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
-                 rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), columns={"type": "integer", "minimum": 1, "maximum": 14}, column_step=num(8, 640), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
+                 rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), columns={"type": "integer", "minimum": 1, "maximum": 14}, column_step=num(8, 640), cards={"type": "integer", "minimum": 0, "maximum": 14}, count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
     clip = obj(x=num(-2000, 2000), y=num(-2000, 2000), scale=num(0.01, 20), colour=ink, visible={"type": "boolean"}, text=text)
     return {**obj(version={"type": "integer", "minimum": 1, "maximum": MENUS_VERSION}, values=names({"type": ["number", "boolean", "string"]}),
                   tables=names({"type": "array", "minItems": 1, "maxItems": MAX_ROWS,
-                                "items": {"oneOf": [text, num(0, 1000000), *[obj((k,), **{k: {"type": ["integer", "string"]}}) for k in PICTURES]]}}),
+                                "items": {"oneOf": [text, num(-1000000, 1000000), *[obj((k,), **{k: {"type": ["integer", "string"]}}) for k in PICTURES]]}}),
                   saved={"type": "array", "items": {"type": "string"}, "description": "the values that go with the player's save"},
                   texts=names(obj(("en",), **{l: text for l in LANGUAGES})), screens={**names(ref("screen")), "propertyNames": {"pattern": "^[a-z][a-z0-9]{0,15}$"}},
                   on=obj(**{n: do for n in EVENT_NAMES}), add=names(rows), change=names(obj(clips=names(clip), texts=names(text)))),
@@ -576,8 +680,9 @@ class Menus:
     def __init__(self, layer):
         self.layer, self.packs, self.sizes = layer, [], {}
 
-    def apply(self, owner: str, data) -> None:
-        pack = Pack(owner, data)
+    def apply(self, owner: str, data, players=None) -> None:
+        """players: those the mod adds, the only ones its menus may turn into others."""
+        pack = Pack(owner, data, players)
         fe = Archive(self.layer)
         ig = Archive(self.layer, "IG") if uses_match_archive(pack) else None
         for key, s in pack.screens.items():
@@ -602,15 +707,23 @@ class Menus:
         for p in self.packs: p.find, p.teams, p.actions = find, teams, 0
         fe, added = Archive(self.layer), {}
         ig = Archive(self.layer, "IG") if any(map(uses_match_archive, self.packs)) else None
+        pieces = {}
         for p in self.packs:
             for name, c in p.change.items():
                 target = ig if name.startswith("f_INGAME_") else fe
                 s = target.read(name); change(name, s.movie, c, p); target.put(s)
-            if SHARED not in fe and any("picture" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
+            every = [(d, x) for d in p.screens.values() for _, x, _ in p.parts("", d.get("parts", []))]
+            if SHARED not in fe and any("picture" in x for _, x in every): fe.put(shared_parts(fe))
+            for d, x in every:
+                name = x.get("art", "bar" if "bar" in x else None)
+                if name is None: continue
+                source = menu_art.SKILLS if name == "bar" else menu_art.ART[name][0]
+                if source != d.get("like", LOOK) and source in fe and source != "CommonComponents": pieces.setdefault(source, set()).add(name)
             for key, d in p.screens.items():
                 target = ig if d.get("pause") else fe
                 target.put(new_screen(target, p, key, d))
             for name, rows in p.add.items(): added.setdefault(name, []).append((p, rows))
+        for source, names in pieces.items(): fe.put(menu_art.shared(fe, source, names))
         for name, more in added.items():
             target = ig if name == PAUSE else fe
             s = target.read(name); extend(name, s.movie, more); target.put(s)
@@ -649,7 +762,7 @@ def variables(movie, **values):
 # Pictures the game itself swaps by number: any quad does, with the file its picture comes from. The quad is the ball of the rules screen, the
 # smallest screen with one, 36 wide and high; its package has that screen's shapes and pictures and nothing else of it.
 SHARED, DONOR, QUAD = "modparts", "f_GAME_i_0500", (0.5, 1.6, 36.0)
-PICTURES = {"team": ("teamflag", "teamflag"), "player": ("portl", "playerl"), "stadium": ("venuelg", "venuelg")}
+PICTURES = {"team": ("teamflag", "teamflag"), "player": ("portl", "playerl"), "face": ("port", "player"), "stadium": ("venuelg", "venuelg")}
 
 
 def shared_parts(fe):
@@ -660,6 +773,32 @@ def shared_parts(fe):
     return s
 
 
+def own_texts(where, pack, movie, d) -> set:
+    """Gives the texts of the game's screen that parts are in to them, and leaves nothing else in the clips that hold them than their picture.
+    Returns the names of what stays."""
+    def child(items, name, n):
+        found = next((i for i in items if isinstance(i, A.Place) and i.name == name), None)
+        if found is None: raise MenuError(f"{where}.parts[{n}].in: the screen has no {name!r}; it has {', '.join(sorted(i.name for i in items if isinstance(i, A.Place) and i.name)) or 'none'}")
+        return found
+    kept = {}
+    for n, (_, p, _) in enumerate(pack.parts("", d.get("parts", []))):
+        if "in" not in p: continue
+        clip, _, name = p["in"].partition("/")
+        at = child(movie.frames[0], clip, n)
+        if name:
+            if not isinstance(movie.characters[at.character], A.Sprite): raise MenuError(f"{where}.parts[{n}].in: {clip!r} holds nothing")
+            kept.setdefault(clip, set()).add(name)
+            at = child(movie.characters[at.character].frames[0], name, n)
+        else: kept.setdefault(clip, set())
+        text = movie.characters[at.character]
+        if not isinstance(text, A.EditText): raise MenuError(f"{where}.parts[{n}].in: {p['in']!r} is not a text")
+        text.text, text.variable = "", f"modField{n}"
+    for clip, names in kept.items():
+        sprite = movie.characters[child(movie.frames[0], clip, 0).character]
+        if names: sprite.frames = [[i for i in sprite.frames[0] if isinstance(i, A.Place) and (not i.name or i.name in names)]]
+    return set(kept)
+
+
 def picture(movie, depth, name, kind, x, y, width, height):
     file, shape = PICTURES[kind]
     sx, sy = width / QUAD[2], height / QUAD[2]
@@ -668,6 +807,44 @@ def picture(movie, depth, name, kind, x, y, width, height):
     p.actions = [A.ClipAction(0x40000, 0, variables(movie, _type='"ThumbNail"', _file=quoted(file), _shape=quoted(shape), _totalThumbs="1", _anchorIndex="0"))]
     movie.characters.append(A.Sprite([[p]]))  # in a clip of its own: the game keeps one file for all the pictures of a clip
     return place(depth, len(movie.characters) - 1, x, y, name)
+
+
+def piece(movie, screen, number, like):
+    """A piece of a screen of the game: this movie's own when it is made from that screen."""
+    if isinstance(number, str): return character(movie, number, screen)
+    if screen != like: return character(movie, f"piece{number}", menu_art.package(screen))
+    if isinstance(movie.characters[number], A.Sprite): return number
+    movie.characters.append(A.Sprite([[A.Place(A.Place.CHARACTER | A.Place.MATRIX, 1, number)]]))
+    return len(movie.characters) - 1
+
+
+def art(movie, depth, name, p, like):
+    """x, y is the top left corner of the piece as it stands, before it is turned around its middle."""
+    screen, n = menu_art.ART[p["art"]]
+    x0, y0, x1, y1 = menu_art.size(p["art"])
+    w, h = p.get("width", x1 - x0), p.get("height", y1 - y0)
+    sx, sy, a = w / (x1 - x0) * (-1 if p.get("flip") else 1), h / (y1 - y0), math.radians(p.get("turn", 0))
+    c, s = math.cos(a), math.sin(a)
+    matrix = (sx * c, sx * s, -sy * s, sy * c)
+    mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+    at = place(depth, piece(movie, screen, n, like), p["x"] + w / 2 - mx * matrix[0] - my * matrix[2], p["y"] + h / 2 - mx * matrix[1] - my * matrix[3], name, matrix=matrix)
+    if "colour" in p: at.colour, at.flags = colour("", p["colour"]), at.flags | A.Place.COLOUR
+    return at
+
+
+def bar(movie, depth, name, x, y, width, like):
+    """The stat bar of the skills screen, with a second filling for what is won or lost. modBar in menu_parts.as moves them."""
+    get = lambda n: piece(movie, menu_art.SKILLS, menu_art.BAR[n], like)
+    items = [place(1, get("back"), -87.25, 0.4)]
+    for k, (clip, ink) in enumerate((("now", menu_art.GREEN), ("more", menu_art.MORE), ("less", menu_art.LESS))):
+        i = place(2 + k, get("back"), menu_art.BAR_START, -0.6, clip, matrix=(0.5, 0.0, 0.0, 1.0))
+        i.colour, i.add_colour, i.flags = 0xFF191919, ink[2] | ink[1] << 8 | ink[0] << 16, i.flags | A.Place.COLOUR
+        items.append(i)
+    items += [place(6, get("frame"), 0, 0), place(7, get("notch"), 0, 0.3, "notch")]
+    items[-1].colour, items[-1].add_colour, items[-1].flags = 0xFF000000, 0x00FEFEFE, items[-1].flags | A.Place.COLOUR
+    movie.characters.append(A.Sprite([items]))
+    scale = width / menu_art.BAR_WIDTH
+    return place(depth, len(movie.characters) - 1, x + width / 2, y, name, matrix=(scale, 0.0, 0.0, scale))
 
 
 def new_screen(archive, pack: Pack, key: str, d: dict):
@@ -686,8 +863,9 @@ def new_screen(archive, pack: Pack, key: str, d: dict):
     else:
         row = character(m, "Menu Item")
         helps = {character(m, "Help Button")}
+        kept = own_texts(f"menus.screens.{key}", pack, m, d)
         for items in m.frames:  # its picture stays: shapes and the clips that move them, without its rows, prompts and script
-            items[:] = [i for i in items if not isinstance(i, (A.Action, A.InitAction)) and not (isinstance(i, A.Place) and (i.name or i.character in helps))]
+            items[:] = [i for i in items if not isinstance(i, (A.Action, A.InitAction)) and not (isinstance(i, A.Place) and (i.name and i.name not in kept or i.character in helps))]
     m.exports = []
     top = max([i.depth for items in m.frames for i in items if isinstance(i, (A.Place, A.Remove))], default=0) + 1
     m.characters.append(A.Font("EAS SansCondensed", [])); font = len(m.characters) - 1
@@ -702,11 +880,20 @@ def new_screen(archive, pack: Pack, key: str, d: dict):
         first.append(place(top, row, r["x"] + dx, y, f"r_{k}", variables(m, cp_label='""', cp_bDynamicLabel="false"))); top += 1
     if any(k in i for i in d.get("items", []) for k in VALUES):
         for k, (dx, y) in enumerate(slots): field(f"modValue{k}", r["value_x"] + dx - 200, y - 14, 200, 22, "right", 0xFFB22222)
-    for n, p in enumerate(d.get("parts", [])):
-        if "picture" in p:
-            first.append(picture(m, top, f"modPicture{n}", next(iter(p["picture"])), p["x"], p["y"], p.get("width", 64), p.get("height", p.get("width", 64)))); top += 1
-            continue
-        field(f"modField{n}", p["x"], p["y"], p.get("width", 640 - p["x"]), p.get("size", 22), p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020, p.get("lines", 1))
+    groups = {}
+    for n, (_, p, group) in enumerate(pack.parts("", d.get("parts", []))):
+        items = first if group is None else groups[group]
+        width = p.get("width", 64)
+        if "picture" in p: items.append(picture(m, top, f"modPicture{n}", next(iter(p["picture"])), p["x"], p["y"], width, p.get("height", width)))
+        elif "art" in p: items.append(art(m, top, f"modPart{n}", p, d.get("like", LOOK)))
+        elif "bar" in p: items.append(bar(m, top, f"modPart{n}", p["x"], p["y"], p.get("width", 100), d.get("like", LOOK)))
+        elif "group" in p:
+            groups[n] = []
+            m.characters.append(A.Sprite([groups[n]]))
+            fixed = lambda k: 0 if isinstance(p[k], dict) else p[k]
+            items.append(place(top, len(m.characters) - 1, fixed("x"), fixed("y"), f"modPart{n}"))
+        elif "in" not in p: text_field(m, top, font, f"modField{n}", p["x"], p["y"], p.get("width", 640 - max(0, p["x"])), p.get("size", 22), p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020, p.get("lines", 1), items)
+        top += 1
     prompts = {"back": "~kBUTTON_BACK", **({"select": "~kBUTTON_SELECT"} if d.get("items") else {}), **d.get("prompts", {})}
     if paused:
         prompts = {}
@@ -738,10 +925,10 @@ modStart();
 VALUES = ("value", "toggle", "choice", "slider")
 
 
-def text_field(movie, depth, font, variable, x, y, width, size, align, ink, lines=1) -> None:
+def text_field(movie, depth, font, variable, x, y, width, size, align, ink, lines=1, items=None) -> None:
     """A text that shows a variable of the screen's script; with more than one line it wraps between words."""
     movie.characters.append(A.EditText((-2.0, -2.0, float(width), size * 1.3 * lines), font, ALIGN[align], ink, float(size), 1, int(lines > 1), int(lines > 1), "", variable))
-    movie.frames[0].append(place(depth, len(movie.characters) - 1, x, y))
+    (movie.frames[0] if items is None else items).append(place(depth, len(movie.characters) - 1, x, y))
 
 
 def compiled(where, movie, script):
@@ -766,7 +953,7 @@ def extend(name, movie, more) -> None:
         top = max(i.depth for items in movie.frames for i in items if isinstance(i, (A.Place, A.Remove))) + 1
         movie.characters.append(A.Font("EAS SansCondensed", [])); font = len(movie.characters) - 1
         for k, i in enumerate(places): text_field(movie, top + k, font, f"modValue{k}", i.x + 67, i.y - 14, 200, 22, "right", 0xFFB22222)
-    script = [PARTS, HELPERS, "modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modPictures = []; modRows = [];",
+    script = [PARTS, HELPERS, "modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modHolders = []; modThings = []; modPictures = []; modRows = [];",
               "modNativeRow = function (k) { return {text: function () { return this.label; }, label: this[\"r_\" + k].cp_label, act: undefined, native: k + 1}; };",
               "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }"]
     for n, (p, rows) in enumerate(more):
