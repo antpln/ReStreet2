@@ -180,13 +180,29 @@ function modDraw() {
     if (modHolders[f] == undefined || modHolders[f] == "") { modHere["modField" + f] = modFields[f](); }
     else { modHere[modHolders[f]]["modField" + f] = modFields[f](); }
   }
-  for (var t = 0; t < modThings.length; t++) {
-    var thing = modThings[t];
-    var part = thing.holder == "" ? modHere[thing.clip] : modHere[thing.holder][thing.clip];
-    part._visible = thing.shown() ? true : false;
-    if (thing.draw != undefined) { thing.draw(part); }
-  }
+  for (var t = 0; t < modThings.length; t++) { modDrawThing(modThings[t]); }
   modDrawPictures();
+}
+
+// The game makes no clips in a part that is hidden from the start, and would wait for its pictures for ever: until they are made such a
+// part is there, unseen.
+function modDrawThing(thing) {
+  var part = thing.holder == "" ? modHere[thing.clip] : modHere[thing.holder][thing.clip];
+  if (thing.shown()) { part._visible = true; }
+  else {
+    if (modPicturesMade < modPictures.length) {
+      part._visible = true;
+      part._alpha = 0;
+      thing.early = 1;
+      return;
+    }
+    part._visible = false;
+  }
+  if (thing.early == 1) {
+    part._alpha = 100;
+    thing.early = 0;
+  }
+  if (thing.draw != undefined) { thing.draw(part); }
 }
 
 // The next card that is still there, from this one on; the first row of the list when none is.
@@ -234,7 +250,7 @@ modPicturesMade = 0;
 function OnCreateComponent(type, name) {
   if (type == "ThumbNail") {
     modPicturesMade++;
-    if (modPicturesMade == modPictures.length) { modDrawPictures(); }
+    if (modPicturesMade == modPictures.length && modCount != undefined) { modDraw(); }
   }
 }
 

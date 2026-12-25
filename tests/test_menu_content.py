@@ -267,6 +267,19 @@ class Behaviour(unittest.TestCase):
                           ({"art": "tape", "x": {"value": "page"}, "y": 0}, "must be a number")):
             Packs.bad(self, (*shop, "parts"), [part], why, data)
 
+    def test_a_picture_in_a_hidden_group_does_not_hold_up_the_others(self):
+        data = {"values": {"on": 0}, "screens": {"s": {"title": "S", "items": [{"text": "Go", "do": [{"set": {"on": 1}}]}], "parts": [
+            {"group": [{"picture": {"player": 5}, "x": 0, "y": 0}], "x": 0, "y": 0, "if": "on"}, {"picture": {"player": 6}, "x": 9, "y": 9}]}}}
+        g = Game(M.Pack("a", data), "s")
+        group = g.clip["modPart0"] = Clip({"modPicture1": Clip()}); g.clip["modPicture2"] = Clip()
+        g.clip["call"]("modDraw")
+        self.assertEqual((group["_visible"], group["_alpha"], g.pictures), (True, 0, []))  # there for the game to make its clip, and unseen
+        for _ in (1, 2): g.clip["call"]("OnCreateComponent", "ThumbNail", "image")
+        self.assertEqual((group["_visible"], group["_alpha"]), (False, 100))
+        self.assertIn(("/interactive/modPicture2/image", 0), g.pictures)
+        g.press("next")
+        self.assertEqual((group["_visible"], group["_alpha"]), (True, 100))
+
     def test_random_numbers_that_go_with_the_save(self):
         data = {"values": {"seed": "", "n": 0}, "screens": {"s": {"title": "S", "items": [{"text": "Draw", "do": [{"random": "n", "of": 1000, "stream": "seed"}]}, {"text": "New", "do": [{"shuffle": "seed"}]}]}}}
         g = Game(M.Pack("a", data), "s").press("next", "next")

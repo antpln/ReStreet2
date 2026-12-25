@@ -47,7 +47,7 @@ LOOKS = [n for first, end in ((0, 16), (20, 36), (40, 56), (60, 76), (80, 96), (
 GROUNDS = ["marseill", "newyork", "brazil", "cameroon", "amsterda", "roma", "berlin", "barra", "mexico", "westway"]
 # What decides a match: the game's end, its target or seconds, and how the screen before the match says it.
 FORMATS = [("goals", 3, "To 3 goals"), ("goals", 4, "To 4 goals"), ("goals", 5, "To 5 goals"), ("time", 120, "2 minutes"), ("time", 180, "3 minutes"),
-           ("time", 240, "4 minutes"), ("goal difference", 2, "2 goals clear"), ("goal difference", 3, "3 goals clear")]
+           ("time", 240, "4 minutes"), ("goal difference", 2, "Lead by 2"), ("goal difference", 3, "Lead by 3")]
 UP, DOWN, INK, PAPER = "#1c6e1c", "#a01c14", "#000000", "#ffffff"
 LOOK = {"like": "f_RTS_i_Swap", "background": "f_bg_RTS"}
 
@@ -253,15 +253,16 @@ class Mode:
         grow = lambda k, big, small, n: {"scale": ref(f"cursor == {k} ? {big} : {small}"), "opacity": ref(f"cursor == {k} || cursor >= {n} ? 100 : 72")}
 
         # the crew: four cards, and into the next match
-        crew = [{"group": self.card("{active ? %sn : \"?\"}" % p, p + "l", "Keeper" if i == 0 else "Player", '{active ? %s : "?"}' % (in_goal(p) if i == 0 else average(p)), hidden="!active"),
-                 "x": 100 + 84 * i, "y": ref(f"cursor == {i} ? 150 : 162"), **grow(i, 92, 80, 4)} for i, p in enumerate(CREW)]
+        crew_cards = lambda known: [self.card('{%s ? %sn : "?"}' % (known, p), p + "l", "Keeper" if i == 0 else "Player", '{%s ? %s : "?"}' % (known, average(p) if i else in_goal(p)), hidden=None if known == "1" else f"!{known}")
+                              for i, p in enumerate(CREW)]
+        crew = [{"group": card, "x": 100 + 84 * i, "y": ref(f"cursor == {i} ? 150 : 162"), **grow(i, 92, 80, 4)} for i, card in enumerate(crew_cards("active"))]
         mean = lambda x: f"int((c0{x} + c1{x} + c2{x} + c3{x}) / 4 + 0.5)"
         show = lambda x: f"cursor > 3 ? {mean(x)} : ({one_of('cursor', [p + x for p in CREW])})"
         s["start"] = {"title": self.title, **LOOK, "rows": self.rows(4),
                       "items": [*[row(f"{i + 1}", **{"if": "active"}) for i in range(4)],
                                 row('{active ? "Continue" : "New run"}', when("active", when("at == 1", go("shop"), other=[go("match")]), other=self.new_run())),
                                 row('{active ? "Give up" : "How to play"}', when("active", {"ask": "End this run?", "answers": [{"text": "Keep playing"}, {"text": "Give up", "do": [put(active=0)]}]}, other=[{"open": "guide"}]))],
-                      "parts": [*crew, *self.panel(show, hidden="!active"), *self.score("active"), {"text": "Best {best}/%d" % WINS, "x": 138, "y": 360, "width": 110, "size": 25, "colour": "#333333", "if": "!active"}]}
+                      "parts": [*crew, *self.panel(show, hidden="!active"), *self.score("active"), *[{"text": t, "x": 138, "y": 360 + 29 * k, "width": 100, "size": 25, "colour": "#333333", "if": "!active"} for k, t in enumerate(("Best", "{best}/%d" % WINS))]]}
         s["guide"] = {"title": "How to play", **LOOK, "rows": self.rows(), "items": [row("Back", {"back": True})], "parts": [
             {"text": t, "x": 104, "y": 130 + 42 * k, "width": 420, "size": 23, "colour": INK} for k, t in enumerate((
                 f"Win {WINS} matches with a crew of four.", "Every win pays. Style pays more.", "Spend it all in the shop, or save it.", f"Two defeats end the run.", "Every fifth crew has a star."))]}
@@ -285,8 +286,10 @@ class Mode:
         s["result"] = {"title": '{active ? (won ? "Victory" : "Defeat") : (won ? "Champions" : "Run over")}', **LOOK, "rows": {**self.rows(), "count": 1},
                        "open": [when("at == 2", *self.settle())],
                        "items": [row('{active ? (won ? "Shop" : "Next match") : "Done"}', when("active", when("won", go("shop"), other=[go("match")]), other=[go("start")]))],
-                       "parts": [line(0, "Score", "{match_home_score} - {match_away_score}", "1"), line(1, "Win", "+{pay}", "won"), line(2, "Style", "+{flair}", "won"),
-                                 line(3, "{r1n}", "In the shop", "active && won && boss"), line(1, "Best run", "{best}/%d" % WINS, "!active && !won"), *self.purse(), *self.score()]}
+                       "parts": [line(0, "Score", "{match_home_score} - {match_away_score}", "active"), line(1, "Win", "+{pay}", "active && won"), line(2, "Style", "+{flair}", "active && won"),
+                                 line(3, "{r1n}", "In the shop", "active && won && boss"),
+                                 *[{"group": card, "x": 142 + 116 * i, "y": 134, "scale": 108, "if": "!active"} for i, card in enumerate(crew_cards("1"))],  # how far they got
+                                 *self.purse(), *self.score()]}
 
         # the shop
         parts = []
@@ -336,7 +339,7 @@ RIVAL_LEVEL = "44 + wins * 2.7 + boss * 2"
 STAR_LEVEL = "min(88, level + 13)"
 DIFFICULTY = "min(3, int((wins + 1) / 4))"
 WIN_PAY = "340 + wins * 15"
-STYLE_PAY = "int(400 * match_home_points / (match_home_points + 6000) / 10) * 10"
+STYLE_PAY = "int(400 * match_home_points / (match_home_points + 4000) / 10) * 10"
 ODDS = ("max(28, 48 - wins * 2)", "max(56, 76 - wins * 2)", "max(76, 90 - wins)")  # below: an upgrade, a trade, a reshape; above: an unknown
 UPGRADE_GAIN, UPGRADE_COST = "8 + x", "({gain} * 16 + wins * 8)"
 RESHAPE_GAIN, RESHAPE_COST, RESHAPE_LOSS = "20 + x", "(180 + wins * 8)", 0.4
