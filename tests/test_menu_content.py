@@ -83,6 +83,18 @@ class Game:
     def labels(self): return [self.clip[f"r_{k}"]["topText"].get("text") for k in range(self.clip["modSpots"]) if self.clip[f"r_{k}"].get("_visible")]
 
 
+class MenuArt(unittest.TestCase):
+    def test_shared_art_keeps_later_frames(self):
+        from types import SimpleNamespace
+        chars = [None, A.Shape((0, 0, 4, 4), 1), A.Shape((0, 0, 4, 4), 2), None,
+                 A.Sprite([[], [A.Place(A.Place.CHARACTER, 1, 2)]])]
+        screen = SimpleNamespace(movie=SimpleNamespace(characters=chars), pictures=b"SHPS" + bytes(12))
+        art = M.menu_art
+        shared = art.shared(SimpleNamespace(read=lambda name: screen), art.SKILLS, ["panel"])
+        self.assertIsInstance(shared.movie.characters[2], A.Shape)
+        self.assertIsInstance(shared.movie.characters[1], A.Sprite)
+
+
 class Packs(unittest.TestCase):
     def bad(self, path, value, message, base=GOOD):
         data = copy.deepcopy(base); at = data
