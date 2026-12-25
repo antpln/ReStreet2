@@ -39,6 +39,7 @@ The first line prints the folder it made. The last one plays the game without a 
 | `values` | what your menus remember: a number, `true` or `false`, or a text each starts as |
 | `saved` | the names of the values that go with the player's save, such as `["wins"]` |
 | `texts` | texts in several languages |
+| `rulesets` | named match settings shared by this mod's screens |
 | `screens` | your screens, by name: lowercase letters and digits, up to 16 |
 | `add` | rows after the last one of a menu of the game |
 | `change` | changes to what a screen of the game shows |
@@ -132,11 +133,26 @@ memory card, and come back when that save is loaded:
 ## A match from a menu
 
 ```json
-{"match": {"home": "Brazil", "away": "England", "stadium": "westway", "end": "goals", "target": 3, "difficulty": "hard", "then": "result"}}
+{"menus": {
+  "values": {"wins": 0},
+  "rulesets": {
+    "street": {"end": "time", "seconds": 180, "difficulty": {"value": "min(wins, 3)"}}
+  },
+  "screens": {
+    "cup": {"title": "Cup", "items": [
+      {"text": "Play", "do": [{"match": {"home": "Brazil", "away": "England",
+        "stadium": "westway", "ruleset": "street", "then": "result"}}]}
+    ]},
+    "result": {"title": "Result", "open": [
+      {"if": "match_state == \"finished\" && match_winner == \"home\"", "then": [{"set": {"wins": "wins + 1"}}]}
+    ], "items": [{"text": "Continue", "do": [{"open": "cup"}]}]}
+  }
+}}
 ```
 
 | Field | Holds |
 |---|---|
+| `ruleset` | optional name from `menus.rulesets` |
 | `home`, `away` | a team by name, by its key in your `teams`, or by number |
 | `then` | the screen of yours that opens after the match |
 | `stadium` | a stadium (`sdk list stadiums`) or your own by its key; without it, any |
@@ -147,6 +163,16 @@ memory card, and come back when that save is loaded:
 | `head_start` | goals to begin with, `[home, away]` |
 | `ball` | 1 to 13 |
 | `pads` | the side of each controller, `home`, `away` or `none`. `["home"]` unless you say so. A side without one is the computer's |
+
+Use a ruleset to share `end`, `seconds`, `target`, `difficulty`, `ball` and `head_start` across matches.
+Settings on a match override its preset for that match alone. Switching to a different `end`
+uses the new ending's default target unless the match provides one. Keep the teams, squads, stadium, controllers
+and result screen on the match. A preset belongs to one mod and cannot refer to another preset.
+Names begin with a lowercase letter and contain up to 32 lowercase letters, digits or underscores.
+
+The example plays three-minute matches. Each home win raises the next match's difficulty one level,
+up to super hard. The clock ends the match. Expressions run when the match starts, so keep difficulty
+between 0 and 3. Rulesets use the game's existing match rules.
 
 Where a number can stand, `{"value": "an expression"}` can too: `"home": {"value": "team"}`.
 

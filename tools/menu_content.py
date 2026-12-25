@@ -91,7 +91,7 @@ class Pack:
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
         self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
-        d = fields("menus", data, {"version", "values", "saved", "texts", "screens", "add", "change", "on"})
+        d = fields("menus", data, {"version", "values", "saved", "texts", "rulesets", "screens", "add", "change", "on"})
         version = d.get("version", MENUS_VERSION)
         if type(version) is not int or not 1 <= version <= MENUS_VERSION:
             raise MenuError(f"menus: version {version!r} is not one this ReStreet knows (1 to {MENUS_VERSION}); update ReStreet or the mod")
@@ -114,6 +114,12 @@ class Pack:
             fields(where, langs, LANGUAGES, ("en",))
             for l, t in langs.items(): self.plain(f"{where}.{l}", t)
             self.texts[name] = langs
+        self.rulesets = fields("menus.rulesets", d.get("rulesets", {}), d.get("rulesets", {}))
+        for name, rules in self.rulesets.items():
+            where = f"menus.rulesets.{name}"
+            if not VALUE.match(name): raise MenuError(f"{where}: use a lowercase letter followed by lowercase letters, digits or _ (up to 32 characters)")
+            fields(where, rules, RULE_FIELDS)
+            self.match_rules(where, rules)  # validate even unused presets
         self.screens = fields("menus.screens", d.get("screens", {}), d.get("screens", {}))
         for key, s in self.screens.items():
             where = f"menus.screens.{key}"
@@ -273,18 +279,10 @@ class Pack:
         try: return str(self.find(kind, where, v))
         except ValueError as e: raise MenuError(str(e)) from None
 
-    def match(self, where, m) -> str:
-        self.matches = True
-        fields(where, m, {"home", "away", "stadium", "home_players", "away_players", "difficulty", "end", "target", "seconds", "head_start", "ball", "pads", "then"}, ("home", "away", "then"))
-        out = {"home": self.thing(f"{where}.home", "team", m["home"]), "away": self.thing(f"{where}.away", "team", m["away"])}
-        if "stadium" in m: out["stadium"] = self.thing(f"{where}.stadium", "stadium", m["stadium"])
-        for side in ("home", "away"):
-            if f"{side}_players" in m:
-                four = m[f"{side}_players"]
-                if not isinstance(four, list) or len(four) != 4: raise MenuError(f"{where}.{side}_players must be four players, the goalkeeper first")
-                out[f"{side}players"] = "[" + ", ".join(self.thing(f"{where}.{side}_players[{k}]", "player", p) for k, p in enumerate(four)) + "]"
+    def match_rules(self, where, m):
+        out = {}
         end = m.get("end", "goals")
-        if end not in ENDS: raise MenuError(f"{where}.end must be one of {', '.join(ENDS)}")
+        if not isinstance(end, str) or end not in ENDS: raise MenuError(f"{where}.end must be one of {', '.join(ENDS)}")
         out["end"] = str(list(ENDS).index(end))
         level = m.get("difficulty", "medium")
         if isinstance(level, dict): out["difficulty"] = self.thing(f"{where}.difficulty", "", level)
@@ -299,6 +297,28 @@ class Pack:
         start = m.get("head_start", [0, 0])
         if not isinstance(start, list) or len(start) != 2 or any(type(v) is not int or not 0 <= v <= 20 for v in start): raise MenuError(f"{where}.head_start must be two whole numbers from 0 to 20, home first")
         out["starthome"], out["startaway"] = map(str, start)
+        return out
+
+    def match(self, where, m) -> str:
+        self.matches = True
+        fields(where, m, {"home", "away", "stadium", "home_players", "away_players", "ruleset", *RULE_FIELDS, "pads", "then"}, ("home", "away", "then"))
+        out = {"home": self.thing(f"{where}.home", "team", m["home"]), "away": self.thing(f"{where}.away", "team", m["away"])}
+        if "stadium" in m: out["stadium"] = self.thing(f"{where}.stadium", "stadium", m["stadium"])
+        for side in ("home", "away"):
+            if f"{side}_players" in m:
+                four = m[f"{side}_players"]
+                if not isinstance(four, list) or len(four) != 4: raise MenuError(f"{where}.{side}_players must be four players, the goalkeeper first")
+                out[f"{side}players"] = "[" + ", ".join(self.thing(f"{where}.{side}_players[{k}]", "player", p) for k, p in enumerate(four)) + "]"
+        if "ruleset" in m:
+            name = m["ruleset"]
+            if not isinstance(name, str) or name not in self.rulesets:
+                raise MenuError(f"{where}.ruleset: name a preset in menus.rulesets, got {name!r}")
+            defaults = self.rulesets[name].copy()
+            # A target in trick points cannot double as a number of goals.
+            if "end" in m and m["end"] != defaults.get("end", "goals"):
+                defaults.pop("target", None)
+            m = {**defaults, **m}
+        out.update(self.match_rules(where, m))
         pads = m.get("pads", ["home"])
         if not isinstance(pads, list) or not len(pads) <= 4 or any(p not in PAD_SIDES for p in pads): raise MenuError(f"{where}.pads must be up to four of home, away and none, controller 1 first")
         out["pads"] = "[" + ", ".join(f"({PAD_SIDES[p]})" for p in (pads + ["none"] * 4)[:4]) + "]"
@@ -412,6 +432,7 @@ class Pack:
         return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
 
+RULE_FIELDS = {"difficulty", "end", "target", "seconds", "head_start", "ball"}
 ENDS = {"time": 5, "goals": 5, "gamebreaker points": 4, "trick points": 10000, "goal difference": 2, "back to basics": 5, "panna": 4}  # and the usual target
 DIFFICULTY = ("easy", "medium", "hard", "super hard")
 PAD_SIDES = {"home": "0 - 1", "none": "0", "away": "1"}
@@ -441,13 +462,15 @@ def schema() -> dict:
     ink = {"type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"}
     four = {"type": "array", "items": thing, "minItems": 4, "maxItems": 4, "description": "the goalkeeper first"}
     do = {"type": "array", "items": ref("action")}
+    rule_name = {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}
+    rules = dict(difficulty={"oneOf": [{"enum": list(DIFFICULTY)}, obj(("value",), value=expr)]}, end={"enum": list(ENDS)}, target=amount(1, 1000000), seconds=amount(10, 3600),
+                   ball=amount(1, 13), head_start={"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 20}, "minItems": 2, "maxItems": 2})
     actions = [obj(("open",), open={"type": "string"}, background={"type": "string"}, context={"type": "string"}), obj(("back",), back={"const": True}),
                obj(("set",), set=names(expr)), obj(("random", "of"), random={"type": "string"}, of=expr), obj(("sound",), sound={"type": "string", "pattern": "^k[A-Z][A-Z0-9_]+$"}),
                obj(("if", "then"), **{"if": expr, "then": do, "else": do}),
                obj(("ask", "answers"), ask=text, answers={"type": "array", "items": obj(("text",), text=text, do=do), "minItems": 1, "maxItems": 3}),
                obj(("match",), match=obj(("home", "away", "then"), home=thing, away=thing, stadium=thing, home_players=four, away_players=four,
-                   difficulty={"oneOf": [{"enum": list(DIFFICULTY)}, obj(("value",), value=expr)]}, end={"enum": list(ENDS)}, target=amount(1, 1000000), seconds=amount(10, 3600),
-                   ball=amount(1, 13), head_start={"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 20}, "minItems": 2, "maxItems": 2},
+                   ruleset=rule_name, **rules,
                    pads={"type": "array", "items": {"enum": list(PAD_SIDES)}, "maxItems": 4}, then={"type": "string"}))]
     row = obj(("text",), text=text, value=text, do=do, toggle={"type": "string"},
               choice=obj(("value", "options"), value={"type": "string"}, options={"type": "array", "items": text, "minItems": 2, "maxItems": 64}),
@@ -462,6 +485,7 @@ def schema() -> dict:
     clip = obj(x=num(-2000, 2000), y=num(-2000, 2000), scale=num(0.01, 20), colour=ink, visible={"type": "boolean"}, text=text)
     return {**obj(version={"type": "integer", "minimum": 1, "maximum": MENUS_VERSION}, values=names({"type": ["number", "boolean", "string"]}),
                   saved={"type": "array", "items": {"type": "string"}, "description": "the values that go with the player's save"},
+                  rulesets={**names(obj(**rules)), "propertyNames": rule_name},
                   texts=names(obj(("en",), **{l: text for l in LANGUAGES})), screens={**names(ref("screen")), "propertyNames": {"pattern": "^[a-z][a-z0-9]{0,15}$"}},
                   on=obj(**{n: do for n in EVENT_NAMES}), add=names(rows), change=names(obj(clips=names(clip), texts=names(text)))),
             "$defs": {"action": {"oneOf": actions}, "row": row, "screen": screen}}
