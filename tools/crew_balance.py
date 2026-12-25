@@ -92,6 +92,13 @@ def buy(v, habit, rng, counts):
     """Compare visible gains per bill. A saver reserves the last two purses before a star.
     A gambler takes mystery cards first. A careless buyer chooses both card and place at random.
     """
+    def offers(rerolled=False):
+        for d in C.CARDS:
+            kind = v[d+'kind']
+            if kind and v[d+'cost'] <= v['bills'] and not (rerolled and kind == C.STAR):
+                counts['affordable ' + C.KINDS[kind]] += 1
+
+    offers()
     while True:
         reserve = habit == 'saving' and v['wins'] % C.BOSS >= C.BOSS - 2 and v['wins'] < C.WINS - 2
         budget = v['bills'] - (500 * (v['wins'] % C.BOSS - 2) if reserve else 0)
@@ -116,6 +123,7 @@ def buy(v, habit, rng, counts):
             if habit in ('careful', 'gambling') and v['roll'] == C.REROLL and budget >= v['roll'] + 500:
                 act(v, 3)
                 counts['roll'] += 1
+                offers(rerolled=True)
                 continue
             return
         _, i, slot, kind = max(options)
@@ -123,7 +131,11 @@ def buy(v, habit, rng, counts):
         act(v, i)
         if kind in (C.TRADE, C.UNKNOWN, C.STAR):
             v['drop'] = slot
+            before = rating(v, C.CREW[slot], slot)
             act(v, 'swap')
+            if kind == C.UNKNOWN:
+                change = rating(v, C.CREW[slot], slot) - before
+                counts['better' if change > 0 else 'worse' if change < 0 else 'same'] += 1
 
 
 def runs(n, habit):

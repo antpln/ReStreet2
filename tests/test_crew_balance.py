@@ -61,6 +61,9 @@ class Balance(unittest.TestCase):
         self.assertGreater(reserved["Star"], n)
         self.assertGreater(risks["Unknown"], bought["Unknown"])
         self.assertLess(abs(gambling[-1]), 4)
+        self.assertGreater(risks["better"], n)
+        self.assertGreater(risks["worse"], n)
         for kind in C.KINDS[1:5]:
             self.assertGreater(bought[kind], n)
+            self.assertLess(bought[kind], .95 * bought["affordable " + kind])
             self.assertLess(bought[kind], sum(bought[k] for k in C.KINDS[1:]) / 2)
