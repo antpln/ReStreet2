@@ -38,6 +38,34 @@ The generated `test.menu` takes the main menu route with just this mod active, t
 To make your own tour, edit the opponents, venues and rules in `content.json`. Keep the picker’s filter in sync with the opponent numbers from `sdk list teams`.
 The `pending` value identifies the match until the result screen counts it once. Continue replaces that screen so Back takes you out of the tour.
 
+## Screens during a match
+
+Press Start during a tour match, then Up and Select. Tour guide shows the current objective and your progress.
+Back returns to the highlighted pause row. Press Start there to resume play. The generated `pause.menu` tests this route with a fresh card.
+
+```sh
+./restreet sdk menu test ~/.local/share/restreet/mods/street-tour/pause.menu street-tour --out /tmp/tour-pause
+```
+
+Add a row to `f_INGAME_i_0200` and mark its destination with `"pause": true`. This example shows a counter that updates each time you pause.
+
+```json
+{"menus": {
+  "values": {"pauses": 0},
+  "on": {
+    "match_started": [{"set": {"pauses": 0}}],
+    "match_paused": [{"set": {"pauses": "pauses + 1"}}]},
+  "add": {"f_INGAME_i_0200": [{"text": "Match info", "do": [{"open": "info"}]}]},
+  "screens": {"info": {
+    "pause": true, "title": "MATCH INFO",
+    "items": [{"text": "Back", "do": [{"back": true}]}],
+    "parts": [{"text": "Pauses: {pauses}", "x": 125, "y": 220}]}}}}
+```
+
+The pause menu and its submenus share your mod’s values with the front end. To limit a row to your own mode, set a value before starting the match,
+test it in the row’s `if` and clear it when the result opens. A pause screen can open another pause screen. Back with no history returns to Pause.
+The game loads a separate set of menus during a match, so links between pause screens and front-end screens are unavailable.
+
 ## The menus section
 
 ```json
@@ -70,6 +98,7 @@ The `pending` value identifies the match until the result screen counts it once.
 | `title` | the title at the top |
 | `items` | the rows, up to 200; the list scrolls |
 | `parts` | texts and pictures anywhere on the screen, see below |
+| `pause` | set to `true` for a screen that uses the pause menu’s panel, title font and rows during a match |
 | `like` | the screen of the game whose picture yours takes; `f_MAIN_i_0350` unless you say so |
 | `background` | a background of the game, such as `f_bg_default` |
 | `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values |
@@ -268,7 +297,8 @@ Your screens are named `f_X`, the letters and digits of the mod's id in capitals
 
 - 200 rows in a list, 1000 actions in a mod, ifs up to 6 deep, 16 screens to go back through, about 128 KB of values for all mods together.
 - No pictures of your own in a menu yet. `like` gives you those of any screen, and `textures/` repaints them.
-- Menus inside a match cannot be added yet; `change` works on front-end screens only.
+- During a match, `change` can edit `f_INGAME_i_...` screens. Only the pause menu accepts added rows.
+- Pause screens support text parts, grids, choices, sliders and toggles. They use a fixed layout for the background and prompts. They cannot use `like`, pictures, `each`, `ask` or `match`.
 
 ## When something is wrong
 

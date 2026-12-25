@@ -310,7 +310,7 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
-        self.assertEqual(found, 13)
+        self.assertEqual(found, 14)
 
     def test_the_templates_are_good_packs(self):
         import menu_templates
@@ -375,6 +375,44 @@ class Findings(unittest.TestCase):
         for bad in ("wins", [1], ["nothing"]):
             data["saved"] = bad
             with self.assertRaisesRegex(M.MenuError, "menus.saved"): M.Pack("a.mod", data)
+
+
+class PauseMenus(unittest.TestCase):
+    def test_nested_screens_keep_the_match_context(self):
+        pack = M.Pack("a", {"screens": {
+            "a": {"title": "A", "pause": True, "items": [{"text": "B", "do": [{"open": "b"}]}]},
+            "b": {"title": "B", "pause": True}}})
+        self.assertEqual(Game(pack, "a").press("next").clicks, ["go:XA:b:f_INGAME_b_default:INGAME"])
+
+    def test_reject_unavailable_actions_and_destinations(self):
+        for bad in ({"match": {"home": 20, "away": 10, "then": "home"}}, {"open": "home"},
+                    {"ask": "Yes?", "answers": [{"text": "Yes"}]}, {"open": "brief", "context": "MAIN"}):
+            row = {"text": "Next", "do": [{"if": True, "then": [bad]}]}
+            for data in ({"add": {M.PAUSE: [row]}}, {"screens": {"brief": {"pause": True, "title": "B", "items": [row]}}}):
+                data.setdefault("screens", {})["home"] = {"title": "Home"}
+                with self.subTest(bad=bad), self.assertRaisesRegex(M.MenuError, "paused"):
+                    M.Pack("a", data)
+        for destination in ({"open": "brief"}, {"match": {"home": 20, "away": 10, "then": "brief"}}):
+            with self.assertRaisesRegex(M.MenuError, "only open while paused"):
+                M.Pack("a", {"screens": {"brief": {"title": "B", "pause": True}, "home": {"title": "H", "open": [destination]}}})
+
+    def test_pause_layout_uses_its_own_row_and_font(self):
+        from unittest.mock import Mock
+        m = A.Movie(640, 480, 16, [[], [], []], [None, A.Sprite([[]]), A.Font("Title", [])], [], [], [])
+        m.frames[0].append(M.place(1, 1, 110, 150, "r_0"))
+        M.text_field(m, 2, 2, "", 100, 70, 410, 40, "left", 0xffffffff)
+        m.frames[0].append(A.Action(actionscript.compile_script(m, "mCurSlot = 0; kNUM_SLOTS = 1;")))
+        original = archive.Screen(M.PAUSE, m, b"paper")
+        ig = Mock()
+        ig.read.return_value = original
+        pack = M.Pack("a", {"screens": {"brief": {"title": "Guide", "pause": True, "items": [{"text": "OK"}]}}})
+        out = M.new_screen(ig, pack, "brief", pack.screens["brief"])
+        ig.read.assert_called_once_with(M.PAUSE)
+        copy = archive.Screen.unpack(out.name, out.pack())
+        self.assertEqual((copy.shapes, len(copy.movie.frames), len(m.frames)), (b"paper", 2, 3))
+        self.assertEqual(copy.movie.characters[3].variable, "modPauseTitle")
+        self.assertEqual(copy.movie.imports, [])
+        self.assertEqual([i.character for i in copy.movie.frames[0] if isinstance(i, A.Place) and i.name], [1] * 4)
 
 
 class Together(unittest.TestCase):

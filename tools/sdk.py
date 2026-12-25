@@ -148,6 +148,7 @@ def fill(kind, name, at):
         import menu_templates
         content["menus"], steps = menu_templates.KINDS[kind](name.lower() if name.lower() == name else name, title[:20])
         (at / "test.menu").write_text(steps)
+        if kind == "menu-tour": (at / "pause.menu").write_text(menu_templates.tour_pause_test(name))
         print(f"Play its test: ./restreet sdk menu test {at / 'test.menu'} {at} --out DIR")
     import versions, mod_releases
     components = versions.components()

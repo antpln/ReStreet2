@@ -21,6 +21,8 @@ import aptfile as A  # noqa: E402
 from archive import Archive  # noqa: E402
 
 MENUS_VERSION = 1
+PAUSE = "f_INGAME_i_0200"
+PAUSE_HOME = "INGAME:0200:f_INGAME_b_default:INGAME"
 LOOK = "f_MAIN_i_0350"  # the screen a new one takes its picture from unless it says "like"
 PARTS = "".join((TOOLS / "apt" / f"menu_{n}.as").read_text(encoding="utf-8") for n in ("values", "parts"))
 EVENTS = "".join((TOOLS / "apt" / f"menu_{n}.as").read_text(encoding="utf-8") for n in ("values", "events"))
@@ -89,6 +91,7 @@ class Pack:
         self.owner, self.find, self.teams = owner, None, None  # find(kind, where, name) -> number, teams() -> [(number, name)]: from Menus.finish
         self.asking = False  # inside the answers of a question
         self.event = ""  # inside what is done at an event: its words can be read
+        self.paused = False
         self.in_parts = False
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
@@ -120,14 +123,19 @@ class Pack:
         for key, s in self.screens.items():
             where = f"menus.screens.{key}"
             if not KEY.match(key): raise MenuError(f"{where}: a screen's name is lowercase letters and digits (up to 16)")
-            fields(where, s, {"title", "like", "background", "rows", "items", "parts", "open", "prompts"}, ("title",))
+            fields(where, s, {"title", "pause", "like", "background", "rows", "items", "parts", "open", "prompts"}, ("title",))
+            if type(s.get("pause", False)) is not bool: raise MenuError(f"{where}.pause must be true or false")
+            if s.get("pause") and {"background", "like", "prompts"}.intersection(s):
+                raise MenuError(f"{where}: a pause screen uses the game's pause layout and has no background, like or prompts")
             if "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default")
         for key, s in self.screens.items(): self.screen(f"menus.screens.{key}", s)  # they can lead to each other
         self.add = fields("menus.add", d.get("add", {}), d.get("add", {}))
         for name, rows in self.add.items():
             where = f"menus.add.{name}"
             if not SCREEN.match(name): raise MenuError(f"{where}: name one of the game's screens, such as f_MAIN_i_0350 (sdk menu list)")
+            self.paused = name == PAUSE
             self.rows_script(where, rows, native=True)
+        self.paused = False
         self.on = fields("menus.on", d.get("on", {}), EVENT_NAMES)
         self.events_script()
         self.change = fields("menus.change", d.get("change", {}), d.get("change", {}))
@@ -221,6 +229,7 @@ class Pack:
             if self.event and any(k in a for k in ("open", "back", "match", "ask")): raise MenuError(f"{w}: an event can only set values, play sounds, and use random and if")
             if a is not actions[-1] and asks(a): raise MenuError(f"{w}: what comes after a question would not wait for the answer; put it in the answers")
             kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match", "ask") if k in a), None)
+            if self.paused and kind in ("match", "ask"): raise MenuError(f"{w}: cannot use {kind} while paused")
             if kind == "open":
                 fields(w, a, {"open", "background", "context", "replace"})
                 replace = a.get("replace", False)
@@ -317,6 +326,12 @@ class Pack:
         background, context = a.get("background", ""), a.get("context", "MAIN")
         for k, v in (("background", background), ("context", context)):
             if not isinstance(v, str) or not re.match(r"\w*\Z", v, re.A) or k == "context" and "_" in v: raise MenuError(f"{where}.{k} must be a name")
+        if self.paused:
+            if "context" in a or "background" in a or not isinstance(to, str) or not self.screens.get(to, {}).get("pause"):
+                raise MenuError(f"{where}: while paused, open another pause screen without context or background")
+            return f"{section(self.owner)}:{to}:f_INGAME_b_default:INGAME"
+        if isinstance(to, str) and self.screens.get(to, {}).get("pause"):
+            raise MenuError(f"{where}: a pause screen can only open while paused")
         if isinstance(to, str) and to in self.screens: return f"{section(self.owner)}:{to}:{background or self.screens[to].get('background', '')}:{context}"
         if isinstance(to, str) and SCREEN.match(to):
             _, s, _, sub = to.split("_")
@@ -330,6 +345,7 @@ class Pack:
         for n, r in enumerate(rows):
             w = f"{where}[{n}]"
             fields(w, r, {"text", "if", "value", "do", "toggle", "choice", "slider", "each"}, ("text",))
+            if self.paused and "each" in r: raise MenuError(f"{w}: each is unavailable while paused")
             each = self.source(f"{w}.each", r["each"]) if "each" in r else None
             self.each = each is not None
             f = {"text": f"return {self.text(f'{w}.text', r['text'])};"}
@@ -382,6 +398,7 @@ class Pack:
     def screen(self, where, s) -> str:
         """Everything of a screen but its picture, as script."""
         self.results = set()
+        self.paused = s.get("pause", False)
         if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
         r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x", "columns", "column_step"})
         for k in ("x", "y", "value_x"):
@@ -401,6 +418,7 @@ class Pack:
         for n, p in enumerate(s.get("parts", []) if isinstance(s.get("parts", []), list) else [None]):
             w = f"{where}.parts[{n}]"
             if isinstance(p, dict) and "picture" in p:
+                if self.paused: raise MenuError(f"{w}: pictures are unavailable while paused")
                 fields(w, p, {"picture", "x", "y", "width", "height", "if"}, ("x", "y"))
                 for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 8, 640), ("height", 8, 480)):
                     if k in p: number(f"{w}.{k}", p[k], low, high)
@@ -424,6 +442,7 @@ class Pack:
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
         rest = [f"modColumns = {cols};", f"modRows = {rows};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
                 f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"]
+        self.paused = False
         return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
 
@@ -471,7 +490,7 @@ def schema() -> dict:
     rows = {"type": "array", "items": ref("row"), "maxItems": MAX_ROWS}
     shown = {"oneOf": [obj((k,), **{k: thing}) for k in PICTURES]}
     part = {"oneOf": [obj(("picture", "x", "y"), picture=shown, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}), obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), lines={"type": "integer", "minimum": 1, "maximum": 20}, colour=ink, align={"enum": list(ALIGN)}, **{"if": expr})]}
-    screen = obj(("title",), title=text, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
+    screen = obj(("title",), title=text, pause={"type": "boolean"}, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
                  rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), columns={"type": "integer", "minimum": 1, "maximum": 14}, column_step=num(8, 640), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
     clip = obj(x=num(-2000, 2000), y=num(-2000, 2000), scale=num(0.01, 20), colour=ink, visible={"type": "boolean"}, text=text)
@@ -508,6 +527,10 @@ def place(depth, character, x, y, name=None, code=None, matrix=(1.0, 0.0, 0.0, 1
              actions=[A.ClipAction(0x40000, 0, code)] if code else None)
 
 
+def uses_match_archive(pack):
+    return any(s.get("pause") for s in pack.screens.values()) or any(n.startswith("f_INGAME_") for n in (*pack.change, *pack.add))
+
+
 class Menus:
     """Collects the mods' menus, then writes them into the layer."""
 
@@ -517,12 +540,17 @@ class Menus:
     def apply(self, owner: str, data) -> None:
         pack = Pack(owner, data)
         fe = Archive(self.layer)
+        ig = Archive(self.layer, "IG") if uses_match_archive(pack) else None
         for key, s in pack.screens.items():
+            if s.get("pause"): continue
             if s.get("like", LOOK) not in fe: raise MenuError(f"menus.screens.{key}.like: the game has no screen {s['like']}")
         for kind in ("add", "change"):
             for name in getattr(pack, kind):
-                if name not in fe: raise MenuError(f"menus.{kind}.{name}: the game has no such screen (sdk menu list)")
-                if kind == "add": spots(name, fe.read(name).movie)
+                target = ig if name.startswith("f_INGAME_") else fe
+                if kind == "add" and target is ig and name != PAUSE:
+                    raise MenuError(f"menus.add.{name}: during a match add rows to {PAUSE}")
+                if name not in target: raise MenuError(f"menus.{kind}.{name}: the game has no such screen (sdk menu list)")
+                if kind == "add": spots(name, target.read(name).movie)
         self.packs.append(pack)
 
     def saved(self) -> dict:
@@ -534,15 +562,21 @@ class Menus:
         if not self.packs: return
         for p in self.packs: p.find, p.teams, p.actions = find, teams, 0
         fe, added = Archive(self.layer), {}
+        ig = Archive(self.layer, "IG") if any(map(uses_match_archive, self.packs)) else None
         for p in self.packs:
             for name, c in p.change.items():
-                s = fe.read(name); change(name, s.movie, c, p); fe.put(s)
+                target = ig if name.startswith("f_INGAME_") else fe
+                s = target.read(name); change(name, s.movie, c, p); target.put(s)
             if SHARED not in fe and any("picture" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
-            for key, d in p.screens.items(): fe.put(new_screen(fe, p, key, d))
+            for key, d in p.screens.items():
+                target = ig if d.get("pause") else fe
+                target.put(new_screen(target, p, key, d))
             for name, rows in p.add.items(): added.setdefault(name, []).append((p, rows))
         for name, more in added.items():
-            s = fe.read(name); extend(name, s.movie, more); fe.put(s)
+            target = ig if name == PAUSE else fe
+            s = target.read(name); extend(name, s.movie, more); target.put(s)
         self.sizes = fe.save()
+        if ig: self.sizes.update(ig.save())
         waiting = [p for p in self.packs if p.on]
         if waiting:
             handlers = []
@@ -597,16 +631,26 @@ def picture(movie, depth, name, kind, x, y, width, height):
     return place(depth, len(movie.characters) - 1, x, y, name)
 
 
-def new_screen(fe, pack: Pack, key: str, d: dict):
-    s = copy.deepcopy(fe.read(d.get("like", LOOK)))
+def new_screen(archive, pack: Pack, key: str, d: dict):
+    paused = d.get("pause", False)
+    s = copy.deepcopy(archive.read(PAUSE if paused else d.get("like", LOOK)))
     m, r = s.movie, {"x": 153, "y": 177, "step": 31, "count": 4, "value_x": 420, **d.get("rows", {})}
     s.name = screen_name(pack.owner, key)
-    helps = {character(m, "Help Button")}
-    for items in m.frames:  # its picture stays: shapes and the clips that move them, without its rows, prompts and script
-        items[:] = [i for i in items if not isinstance(i, (A.Action, A.InitAction)) and not (isinstance(i, A.Place) and (i.name or i.character in helps))]
+    if paused:
+        # Keep the pause menu's paper and its own row symbol. The later frames are for a disconnected pad.
+        row = spots(PAUSE, m)[0].character
+        m.frames = [[i for i in m.frames[0] if isinstance(i, A.Place) and not i.name], []]
+        for place_item in m.frames[0]:
+            title = m.characters[place_item.character]
+            if isinstance(title, A.EditText):
+                title.text, title.variable = "", "modPauseTitle"
+    else:
+        row = character(m, "Menu Item")
+        helps = {character(m, "Help Button")}
+        for items in m.frames:  # its picture stays: shapes and the clips that move them, without its rows, prompts and script
+            items[:] = [i for i in items if not isinstance(i, (A.Action, A.InitAction)) and not (isinstance(i, A.Place) and (i.name or i.character in helps))]
     m.exports = []
     top = max([i.depth for items in m.frames for i in items if isinstance(i, (A.Place, A.Remove))], default=0) + 1
-    row = character(m, "Menu Item")
     m.characters.append(A.Font("EAS SansCondensed", [])); font = len(m.characters) - 1
     first = m.frames[0]
 
@@ -625,21 +669,23 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
             continue
         field(f"modField{n}", p["x"], p["y"], p.get("width", 640 - p["x"]), p.get("size", 22), p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020, p.get("lines", 1))
     prompts = {"back": "~kBUTTON_BACK", **({"select": "~kBUTTON_SELECT"} if d.get("items") else {}), **d.get("prompts", {})}
+    if paused:
+        prompts = {}
     for k, (which, button, x) in enumerate((("back", "B", 71), ("select", "A", 440))):
         if which in prompts:
             first.append(place(top, character(m, "Help Button"), x, 419, None, variables(m, m_button=quoted(button), m_label=quoted(prompts[which]), m_position='"As Is"'))); top += 1
     # DefaultButtons presses "down" for each controller on what is there, so it comes before the list
     # and the events of opening it come before its values are read: a handler may change them
+    setup = ('_parent.NowAtSection(1, 0, 0); _parent.mcLoadingText._visible = false; modPauseTitle = "&*" + modTitle;'
+             if paused else '_parent.NowAtSection(0, 0, 0); _parent.feSetScreenTitle(modTitle); _parent.mcGameMode.gotoAndStop("BLANK");')
     script = f"""_parent.DefaultButtons();
 _parent.SetScreenInfo("f_{section(pack.owner)}_{key}", "{key}");
 {PARTS}{HELPERS}
-modSpots = {r["count"]}; modHome = "{BACK["MAIN"]}";
+modSpots = {r["count"]}; modHome = "{PAUSE_HOME if paused else BACK["MAIN"]}";
 {pack.screen(f"menus.screens.{key}", d)}
 function TriggerButton(currentButton, buttonId) {{ modTrigger(buttonId); }}
 function OnPressButton(currentButton, buttonId) {{ modPress(buttonId); }}
-_parent.NowAtSection(0, 0, 0);
-_parent.feSetScreenTitle(modTitle);
-_parent.mcGameMode.gotoAndStop("BLANK");
+{setup}
 modReturn();
 modStart();
 """
@@ -686,9 +732,10 @@ def extend(name, movie, more) -> None:
               "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }"]
     for n, (p, rows) in enumerate(more):
         p.results, p.scope = set(), f"m{n}_"
+        p.paused = name == PAUSE
         more_rows = p.rows_script(f"menus.add.{name}", rows, native=True)
         script += [p.values_script(), f"modMore = {more_rows};", "for (var k = 0; k < modMore.length; k++) { modRows[modRows.length] = modMore[k]; }"]
-        p.scope = ""
+        p.scope, p.paused = "", False
     script.append("""
 TriggerButton = function (currentButton, buttonId) {
   if (modShown[modCursor].native || buttonId != "next") { mCurSlot = modShown[modCursor].native ? modShown[modCursor].native - 1 : 0; this.modNativeTrigger(currentButton, buttonId); }

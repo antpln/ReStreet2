@@ -120,7 +120,7 @@ TOUR_STAGES = (  # opponent, pitch, difficulty, end, what end needs, preview
 
 def tour(name, title):
     """A three-stage career. Only winning a new stage advances the tour."""
-    stages, preview = [], []
+    stages, preview, objectives = [], [], []
     for k, (opponent, pitch, difficulty, end, need, info) in enumerate(TOUR_STAGES):
         play = [{"set": {"pending": k + 1}},
                 {"match": {"home": {"value": "team"}, "away": opponent, "stadium": pitch, "end": end, **need,
@@ -128,6 +128,7 @@ def tour(name, title):
         state = '{stage > %d ? "Won" : (stage >= %d ? "Open" : "Locked")}' % (k, k)
         stages.append({"text": opponent, "value": state,
                        "do": play if k == 0 else [{"if": f"stage >= {k}", "then": play, "else": [{"sound": "kCMN_ERROR"}]}]})
+        objectives.append({"text": info, "if": f"pending == {k + 1}", "x": 125, "y": 222, "size": 25})
         preview.extend([
             {"text": info, "if": f"cursor == {k}", "x": 95, "y": 282},
             {"picture": {"team": opponent}, "if": f"cursor == {k}", "x": 455, "y": 65, "width": 85},
@@ -152,6 +153,11 @@ def tour(name, title):
                                     "do": [{"set": {"team": "item", "team_name": "item_name"}}, {"back": True}]}],
                          "parts": [{"picture": {"team": {"value": "focus_item"}}, "if": "focus_item >= 0", "x": 445, "y": 45, "width": 80},
                                    {"text": "{focus_name}", "x": 150, "y": 325, "colour": "#ffffff"}]},
+                "brief": {"pause": True, "title": "TOUR GUIDE",
+                          "items": [{"text": "Back to pause", "do": [{"back": True}]}],
+                          "parts": objectives + [
+                              {"text": "Stage {pending} of 3", "x": 125, "y": 260, "colour": "#892222"},
+                              {"text": "Cleared {stage}/3    Wins {wins}", "x": 125, "y": 294}]},
                 # A result counts once: pending says which stage was played and is cleared as soon as it is read,
                 # so coming back to this screen, or a match the player left, changes nothing.
                 "result": {"title": "RESULT", "open": [
@@ -164,7 +170,8 @@ def tour(name, title):
                     "parts": [{"text": "Stage won", "if": "last == 1", "x": 150, "y": 325, "colour": "#ffcc00"},
                               {"text": "Try again", "if": "last == 2", "x": 150, "y": 325, "colour": "#ffffff"},
                               {"text": "Match left", "if": "last == 3", "x": 150, "y": 325, "colour": "#ffffff"}]}},
-            "add": {"f_MAIN_i_0100": [{"text": title, "do": [{"open": "tour"}]}]}}, f"""main menu
+            "add": {"f_MAIN_i_0100": [{"text": title, "do": [{"open": "tour"}]}],
+                    "f_INGAME_i_0200": [{"text": "Tour guide", "if": "pending > 0", "do": [{"open": "brief"}]}]}}, f"""main menu
 wait 60
 press up
 wait 20
@@ -206,6 +213,41 @@ press triangle
 wait 30
 screen f_{section(name)}_tour
 expect interactive.modV.stage 0
+"""
+
+
+def tour_pause_test(name):
+    """Play the first tour match to the pause menu and back."""
+    return f"""main menu
+wait 60
+press up
+press cross
+screen f_{section(name)}_tour
+wait 60
+press cross
+screen f_INGAME_1400 1500
+screen f_INGAME_0100 2000
+wait 400
+press start
+screen f_INGAME_0200
+wait 60
+press up
+wait 30
+shot pause
+press cross
+screen f_{section(name)}_brief
+wait 60
+expect interactive.modV.pending 1
+expect interactive.modField0 London / First to 2
+shot objective
+press triangle
+screen f_INGAME_0200
+wait 50
+expect interactive.modCursor 7
+press start
+screen f_INGAME_0100
+wait 60
+shot resumed
 """
 
 
