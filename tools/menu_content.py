@@ -741,7 +741,7 @@ def keep_loaded(archive) -> None:
     if not names: return
     s = archive.read("CommonComponents"); m = s.movie
     m.characters.append(A.Sprite([[]])); empty = len(m.characters) - 1
-    top = max((i.depth for items in m.frames for i in items if isinstance(i, (A.Place, A.Remove))), default=0) + 1
+    top = above(m)
     for n, name in enumerate(names): m.frames[0].append(place(top + n, empty, 0, 0, f"modKept_{name}"))
     m.frames[0].append(A.Action(actionscript.compile_script(m, "".join(f'command("{name}.swf", modKept_{name});' for name in names))))
     archive.put(s)
@@ -844,6 +844,11 @@ def card(p: dict) -> list:
     return out
 
 
+def above(movie) -> int:
+    """The first depth over everything of a screen, also over what its masks cover: a row in there would not be seen."""
+    return max((max(i.depth, getattr(i, "clip_depth", 0)) for items in movie.frames for i in items if isinstance(i, (A.Place, A.Remove))), default=0) + 1
+
+
 def without_leftovers(frames) -> None:
     """Drops the later steps of clips that were taken out: the game stops when it is to move something that is not there."""
     there = set()
@@ -875,7 +880,7 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
         items[:] = [i for i in items if not isinstance(i, (A.Action, A.InitAction)) and not (isinstance(i, A.Place) and (i.name or i.character in helps))]
     without_leftovers(m.frames)
     m.exports = []
-    top = max([i.depth for items in m.frames for i in items if isinstance(i, (A.Place, A.Remove))], default=0) + 1
+    top = above(m)
     row = character(m, "Menu Item")
     m.characters.append(A.Font("EAS SansCondensed", [])); font = len(m.characters) - 1
     first = m.frames[0]
@@ -985,7 +990,7 @@ def spots(name, movie):
 def extend(name, movie, more) -> None:
     """More rows after a native menu's own, which keep their script: the parts' list takes over the cursor and hands them their buttons."""
     places = spots(name, movie)
-    top = max(i.depth for items in movie.frames for i in items if isinstance(i, (A.Place, A.Remove))) + 1
+    top = above(movie)
     for n, (hint, i, down) in enumerate((("modAbove", places[0], -1), ("modBelow", places[0], 1))):
         movie.frames[0].append(arrow(movie, top + n, hint, i.x + 320, i.y + (10 if down > 0 else 4), down))
     movie.frames[0].append(watcher(movie, top + 2))

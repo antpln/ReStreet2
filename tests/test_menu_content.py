@@ -647,6 +647,11 @@ class Findings(unittest.TestCase):
         with self.assertRaisesRegex(M.MenuError, M.PAUSE):
             M.Pack("example", {"add": {"f_INGAME_i_0100": [{"text": "A"}]}})
 
+    def test_new_clips_are_over_the_masks(self):
+        m = A.Movie(1, 1, 16, [[A.Place(2, 5, 1), A.Place(2 | A.Place.CLIP_DEPTH, 3, 1, clip_depth=9)], [A.Remove(5)]], [None], [], [], [])
+        self.assertEqual(M.above(m), 10); m.frames[1].append(A.Remove(12)); self.assertEqual(M.above(m), 13)
+        self.assertEqual(M.above(A.Movie(1, 1, 16, [[]], [None], [], [], [])), 1)
+
     def test_the_look_of_a_screen_comes_without_what_needs_its_script(self):
         gone, stays, film = A.Place(2, 5, 1), A.Place(2, 6, 1), A.Place(2 | A.Place.ACTIONS, 7, 1)
         frames = [[gone, stays], [A.Place(1, 5), A.Place(1, 6), A.Remove(6)], [A.Place(1, 6), A.Remove(5), A.Place(2, 5, 1)], [A.Place(1, 5)]]
