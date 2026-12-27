@@ -71,17 +71,19 @@ std::size_t compare(const std::vector<std::uint32_t> &prims, const Built &tile, 
     }
     if (strip.lists.table != tile.lists.tiles * entry_words + 2 || strip.lists.words != strip.words.size()) fail("wrong table size", 0);
     std::uint32_t expect_at = 0, total = 0;
+    // kept between strips: a new pair for each strip spends most of a sanitizer run allocating memory
+    std::vector<std::uint16_t> want, got;
     for (std::uint32_t i = 0; i < tile.lists.tiles; ++i) {
         const std::uint32_t *const te = tile.words.data() + i * 2;
         const std::uint32_t *const se = strip.words.data() + i * entry_words;
         if (te[0] != se[0]) fail("another tile in this place", i);
         const std::uint32_t ty = te[0] >> 16;
         for (std::uint32_t g = 0; g < strips; ++g) {
-            std::vector<std::uint16_t> want;
+            want.clear();
             for (std::uint32_t h = te[1]; h < te[3]; ++h)
                 if (reaches(prims, entry(tile, h), ty, g)) want.push_back(entry(tile, h));
             if (se[1 + g] != expect_at) fail("a strip's list does not start where the one before ends", i);
-            std::vector<std::uint16_t> got;
+            got.clear();
             for (std::uint32_t h = se[1 + g]; h < se[2 + g]; ++h) got.push_back(entry(strip, h));
             if (got != want) {
                 if (bad < 2) std::printf("  strip %u of tile %08x: %zu wanted (first %d), %zu got (first %d)\n", g, te[0], want.size(), want.empty() ? -1 : want[0], got.size(), got.empty() ? -1 : got[0]);
