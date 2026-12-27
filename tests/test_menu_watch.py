@@ -46,6 +46,13 @@ class Watch(unittest.TestCase):
         (self.mod / "shirt.png").write_bytes(b"1")
         self.assertFalse(s.fits(self.resident({"menus": {"screens": {"a": 1}}})))
 
+    def test_a_picture_of_a_screen_may_change_but_not_a_flag(self):
+        s, menus = menu_test.Session(self.mod.parent), {"screens": {"a": {"parts": [{"image": "logo.png"}]}}}
+        s.state.write_bytes(b"x"); (self.mod / "logo.png").write_bytes(b"1")
+        for more, fits in (({}, True), ({"teams": {"x": {"flag": "logo.png"}}}, False)):
+            s.was = self.resident({"menus": menus, **more}); (self.mod / "logo.png").write_bytes(b"1" * (2 + fits))
+            self.assertEqual(s.fits(self.resident({"menus": menus, **more})), fits)
+
     def test_a_mistake_is_said_and_the_next_change_tried(self):
         self.content.write_text("1"); said, runs, kept = [], [], []
 

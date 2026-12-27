@@ -25,6 +25,7 @@ TOOLS = Path(__file__).resolve().parent
 sys.path[:0] = [str(TOOLS), str(TOOLS / "apt")]
 import aptfile as A  # noqa: E402
 import disc_layer  # noqa: E402
+import menu_content  # noqa: E402
 import paths  # noqa: E402
 from actionscript import compile_script  # noqa: E402
 from archive import Archive  # noqa: E402
@@ -99,8 +100,12 @@ def resident(view, folders) -> tuple[str, bytes]:
     h.update(fe.read("CommonComponents").pack())
     h.update(json.dumps(sorted(fe.names)).encode())
     for folder in folders:
+        try: content = json.loads((Path(folder) / "content.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError): content = {}
+        rest = json.dumps({k: v for k, v in content.items() if k != "menus"}, ensure_ascii=False) if isinstance(content, dict) else ""
+        own = {Path(folder) / n for n in menu_content.files(content.get("menus") if isinstance(content, dict) else None) if n not in rest}
         for p in sorted(Path(folder).rglob("*")):
-            if not p.is_file(): continue
+            if not p.is_file() or p in own: continue  # a picture of a screen is read when the screen opens
             h.update(str(p).encode())
             if p == Path(folder) / "content.json":
                 content = json.loads(p.read_text(encoding="utf-8"))
