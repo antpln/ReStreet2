@@ -37,6 +37,15 @@ PROBE = """
 function modProbeFrame() {
   ask = "0";
   command("mod?sub=probe", this);
+  if (ask == "get" && step0 == "modSend") {
+    var sent = step1;
+    for (var i = 2; i < Number(steps); i += 2) {
+      sent = sent + (i == 2 ? "?" : "&") + this["step" + i] + "=" + this["step" + (i + 1)];
+    }
+    command(sent, interactive);
+    ask = "sent";
+    command("mod?sub=probe&value=sent", this);
+  }
   if (ask == "get") {
     var probed = this;
     for (var i = 0; i < Number(steps); i++) {
@@ -51,6 +60,16 @@ function modProbeFrame() {
 }
 onEnterFrame = modProbeFrame;
 """
+
+
+def sending(step: str) -> str:
+    """`send rts?sub=setActiveWorld&worldIndex=0` as the question the probe takes: the screen manager sends it, and the log has its answer."""
+    text = step.split(None, 1)[1].strip() if step.split()[1:] else ""
+    head, _, rest = text.partition("?")
+    parts = [p.partition("=") for p in rest.split("&")] if rest else []
+    if not re.fullmatch(r"\w+", head) or any(not re.fullmatch(r"\w+", name) or not re.fullmatch(r"[\w-]+", value) for name, _, value in parts):
+        raise ValueError(f"{step}: send a command as name?sub=what&other=1, its values of letters, digits, _ and -")
+    return "value " + ".".join(["modSend", head, *(x for name, _, value in parts for x in (name, value))])
 
 
 def add_probe(archive: Archive) -> None:
@@ -148,6 +167,7 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
         card.parent.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     # a screen of a mod that opened must still answer: one whose script stopped the menus leaves the picture before it, and nothing else shows it
+    steps = [sending(s) if s.split()[:1] == ["send"] else s for s in steps]
     steps = [x for s in steps for x in ([s, f"value {ANSWERS}"] if re.match(r"screen f_X", s.strip()) else [s])]
     with tempfile.TemporaryDirectory(dir=paths.HOME) as tmp:
         tmp = Path(tmp)
@@ -200,7 +220,7 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
             for k, p in enumerate(pictures): im.paste(p, (k % 4 * 480, k // 4 * 360))
             im.save(out / "sheet.png")
     why = failure_reason(text, code, steps, captured, out / "game.log")
-    result = {"ok": not why, "why": why, "values": {k: v for k, v in re.findall(r"\[menu-test\] value (\S+) = (.*)", text) if k != ANSWERS}, "shots": shots,
+    result = {"ok": not why, "why": why, "values": {k: v for k, v in re.findall(r"\[menu-test\] value (\S+) = (.*)", text) if k != ANSWERS and not k.startswith("modSend.")}, "shots": shots,
               "screens": re.findall(r"\[menu\] frame \d+ screen (\S+)", text), "log": str(out / "game.log")}
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     return result

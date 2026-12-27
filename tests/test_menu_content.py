@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tools" / "apt"), str(ROOT / "tests")]
@@ -17,6 +18,7 @@ import disc_layer  # noqa: E402
 import menu_content as M  # noqa: E402
 import restreet_mods  # noqa: E402
 from apt_machine import Clip, run  # noqa: E402
+import test_sdk_menu  # noqa: E402
 from test_sdk_menu import disc  # noqa: E402
 
 GOOD = {
@@ -202,6 +204,9 @@ class Behaviour(unittest.TestCase):
         Packs.bad(self, at, {"picture": {"team": 1, "player": 2}, "x": 1, "y": 1}, "must be one of team, player, stadium")
         Packs.bad(self, at, {"picture": {"flag": 1}, "x": 1, "y": 1}, "unknown field 'flag'")
         Packs.bad(self, at, {"picture": {"team": 1}, "x": 1, "y": 1, "size": 3}, "unknown field 'size'")
+        one, card = {"picture": {"team": 1}, "x": 1, "y": 1}, {"card": {"player": 0}, "x": 1, "y": 1}
+        data["screens"]["club"]["parts"] = [one] * 15 + [card] * 5 + [{"text": "a", "x": 1, "y": 1}]; M.Pack("a.mod", data)
+        Packs.bad(self, at[:-1], [one] * 15 + [card] * 6, r"menus\.screens\.club\.parts: this screen of a\.mod has 21 pictures, .* the limit is 20")
 
     def test_kept_values_come_back(self):
         g = Game(self.pack, "club", {"a.mod:wins": "7", "a.mod:name": "Zoë"})
@@ -701,7 +706,7 @@ class Findings(unittest.TestCase):
     def test_a_mod_for_the_match_leaves_the_menus_alone(self):
         with tempfile.TemporaryDirectory() as t:
             layer = disc_layer.Layer(disc(Path(t), (M.PAUSE,), match=True)); put = []
-            with mock.patch.multiple(M, bar_parts=lambda fe: put.append("bars"), arrow_parts=lambda fe: put.append("arrows"), new_screen=lambda *a: None), \
+            with mock.patch.multiple(M, bar_parts=lambda fe: put.append("bars"), arrow_parts=lambda fe: put.append("arrows"), new_screen=lambda *a: mock.Mock()), \
                  mock.patch.object(archive.Archive, "put", lambda self, s: put.append(self.big[-6:-4])), mock.patch.object(M, "keep_loaded"):
                 menus = M.Menus(layer); menus.packs = [M.Pack("a", {"screens": {"s": {"title": "t", "in_match": True}}})]; menus.finish()
             self.assertEqual(put, ["bars", "IG", "arrows", "IG", "IG"])
@@ -739,6 +744,13 @@ class Findings(unittest.TestCase):
             for name in ("../x", "/tmp/x", "a/b", "", "a b", ".x"):
                 p.write_text(f"wait 1\nshot {name}\n")
                 with self.assertRaisesRegex(ValueError, "line 2: a picture's name"): menu_test.read_steps(p)
+
+    def test_a_test_can_send_a_command(self):
+        import menu_test
+        self.assertEqual(menu_test.sending("send rts?sub=setActiveWorld&worldIndex=-1"), "value modSend.rts.sub.setActiveWorld.worldIndex.-1")
+        self.assertEqual(menu_test.sending("send Playgame"), "value modSend.Playgame")
+        for bad in ("send", "send rts?sub", "send rts?sub=a b", "send rts?sub=a.b", "send ?sub=a"):
+            with self.assertRaisesRegex(ValueError, "send a command as"): menu_test.sending(bad)
 
     def test_damaged_menus_reach_the_checks(self):
         for c in ([1], 5, "x", {"clips": [1]}, {"clips": 3, "texts": [2]}, {"clips": {"a": 1}}): M.resources("a", {"change": {"f_A_i_1": c}, "screens": []})
@@ -802,6 +814,42 @@ class Together(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:  # a says so, but b comes later
             m = menus((), "Resume"); m.packs[0].declared = {"b"}
             with self.assertRaisesRegex(M.MenuError, "both change"): m.finish()
+
+    def finished(self, *mods, teams=()):
+        def listing(name, plain=test_sdk_menu.movie):
+            movie = plain(name); movie.frames[0].append(A.Action(actionscript.compile_script(movie, "kNUM_SLOTS = 1; mCurSlot = 0;")))
+            return movie
+        def parts(fe):  # the disc of the tests has no scroll bar to take the arrow from
+            made = copy.deepcopy(fe.read("f_MAIN_i_0350")); made.name = M.ARROWS
+            made.movie.exports = [["Arrow", next(n for n, c in enumerate(made.movie.characters) if c)]]
+            return made
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(test_sdk_menu, "movie", listing), mock.patch.object(M, "arrow_parts", parts), mock.patch.object(M, "keep_loaded"):
+            menus = M.Menus(disc_layer.Layer(disc(Path(t), ("f_MAIN_i_0350", "f_INGAME_i_0200"), match=True)))
+            for owner, data in mods: menus.apply(owner, data)
+            menus.finish(None, lambda: list(teams))
+            return menus.sizes
+
+    def test_a_screen_the_memory_does_not_hold(self):
+        def edit(name, text): return {"change": {name: {"texts": {"hi": text}}}}
+        front, pause = "f_MAIN_i_0350", "f_INGAME_i_0200"
+        size = self.finished(("a.mod", edit(front, "x" * 200)))[front]
+        with mock.patch.object(M, "SCREEN_BYTES", size): self.finished(("a.mod", edit(front, "x" * 200)))
+        with mock.patch.object(M, "SCREEN_BYTES", size - 1):
+            with self.assertRaisesRegex(M.MenuError, rf"the screen {front} of a\.mod takes {size:,} bytes .* the limit is {size - 1:,}\."): self.finished(("a.mod", edit(front, "x" * 200)))
+        size = self.finished(("a.mod", edit(pause, "x" * 200)))[pause]
+        with mock.patch.object(M, "SCREEN_BYTES", size - 1):
+            with self.assertRaisesRegex(M.MenuError, rf"the screen {pause} of a\.mod and b takes .* {size - 1:,}"):
+                self.finished(("a.mod", edit(pause, "x" * 200)), ("b", {"change": {pause: {"clips": {"r_0": {"x": 75}}}}}))
+
+    def test_a_list_with_more_functions_than_the_game_can_count(self):
+        teams = [(n, f"T{n}") for n in range(30)]
+        def rows(n, **more): return {"values": {"v": 0}, "add": {"f_MAIN_i_0350": [{"each": "teams", "text": "{item_name}", **more}] * n}}
+        do = {"do": [{"set": {"v": "item"}}]}
+        self.finished(("a.mod", rows(60)), teams=teams)  # 60 x 30 rows of one function
+        self.finished(("a.mod", rows(30, **do)), teams=teams)
+        with self.assertRaisesRegex(M.MenuError, r"the rows of the screen f_MAIN_i_0350 of a\.mod need 1,860 functions; the limit is 1,800"): self.finished(("a.mod", rows(31, **do)), teams=teams)
+        with self.assertRaisesRegex(M.MenuError, r"of a\.mod and b need 1,830"): self.finished(("a.mod", rows(30, **do)), ("b", rows(1)), teams=teams)
+        with self.assertRaisesRegex(M.MenuError, "the limit is 1,800"): self.finished(("a.mod", {"values": {"t": 0}, "add": {"f_MAIN_i_0350": [{"each": "stadiums", "text": "x", "toggle": "t"}] * 12}}))
 
     def test_replace_inline_labels_preserves_variable_lookups(self):
         from test_aptfile import I

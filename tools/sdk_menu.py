@@ -293,7 +293,7 @@ command("teaminfo?sub=getteam&side=0", this);
 `./restreet sdk menu commands WORD` names the screens that send a command, and `./restreet sdk menu show SCREEN` shows how they use it.
 
 **How sure is this?** Most of it was read from the program's code that answers the command. "Known from the screens only" marks what comes from the menus that
-send it and from its name. Nothing here was watched in the running game yet, except where it says "seen in the game".
+send it and from its name. "Confirmed in the running game" marks those that were sent there, with an answer or an effect that agrees with what is written here.
 
 ## Setting up a match from a menu
 
