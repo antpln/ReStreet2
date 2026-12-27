@@ -44,7 +44,7 @@ def listing(name, title):
     return {"values": {"team": 20, "team_name": "Brazil", "music": True, "level": 1},
             "saved": ["team", "team_name", "level"],
             "texts": {"choice": {"en": "Your team: {team_name}", "fr": "Votre \u00e9quipe : {team_name}", "de": "Dein Team: {team_name}",
-                                 "es": "Tu equipo: {team_name}", "it": "La tua squadra: {team_name}"}},
+                                 "es": "Tu equipo: {team_name}", "it": "La tua squadra: {team_name}", "nl": "Jouw team: {team_name}"}},
             "screens": {
                 "main": {"title": title, "items": [
                     {"text": "Choose a team", "do": [{"open": "teams"}]},
