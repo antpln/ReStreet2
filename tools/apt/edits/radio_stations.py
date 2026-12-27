@@ -59,7 +59,7 @@ def entries(m, at: int, array_byte: int, added: list[dict]) -> bytes:
     for i, s in enumerate(added):
         for row, text in ((PUSH_ZERO, s["name"]), (PUSH_ONE, s.get("description", ""))):
             out += bytes([GET_CONSTANT_VARIABLE, array_byte, row, GET_MEMBER, PUSH_BYTE, 4 + i, PUSH_STRING])
-            out += bytes(-(at + len(out)) % 4) + struct.pack("<I", m.append_string(text))
+            out += bytes(-(at + len(out)) % 4) + struct.pack("<I", m.append_string(text.encode("utf-8").decode("latin-1")))  # the game reads UTF-8; append_string writes a byte for a character
             out.append(SET_MEMBER)
     return bytes(out) + FILL[-len(out) % 4]
 

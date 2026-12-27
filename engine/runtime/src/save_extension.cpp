@@ -1,5 +1,6 @@
 // The save extension (include/ps2/save_extension.hpp; tools/save_extension.py says the format).
 #include "ps2/save_extension.hpp"
+#include "ps2/menu_link.hpp"
 
 #include "ps2/os.hpp"
 
@@ -145,6 +146,29 @@ bool players(const std::vector<Chunk> &subs, std::vector<Record> &records, std::
     return true;
 }
 
+// VALS v1, a sub-chunk of a mod's block: u32 count, then a key and a value each. false: damaged.
+Chunk values_chunk(const Values &values) {
+    Chunk c{"VALS", 1, {}};
+    put32(c.payload, static_cast<std::uint32_t>(values.size()));
+    for (const auto &[key, value] : values) {
+        put_string(c.payload, key);
+        put_string(c.payload, value);
+    }
+    return c;
+}
+bool is_values(const Chunk &c) { return c.tag == "VALS" && c.version == 1; }
+bool read_values(const Chunk &c, Values &values) {
+    Reader r{c.payload.data(), c.payload.size()};
+    const std::uint32_t n = r.u32();
+    Values got;
+    for (std::uint32_t i = 0; i < n && !r.bad; ++i) {
+        const std::string key = r.string(), value = r.string();
+        if (!r.bad) got[key] = value;
+    }
+    if (!r.bad) values.insert(got.begin(), got.end());
+    return !r.bad;
+}
+
 struct Game {
     std::uint32_t count = 0, crc = 0;
     std::vector<Record> records;
@@ -233,6 +257,10 @@ Keys parse_keys(const std::string &text, std::string &warnings) {
             continue;
         }
         std::string entity;
+        if (kind == "value" && (words >> a) && std::getline(words >> std::ws, entity) && !entity.empty()) {
+            keys.values[a].push_back(entity);
+            continue;
+        }
         if (kind == "player" && (words >> a >> b) && std::getline(words >> std::ws, entity) && !entity.empty() &&
             a.find_first_not_of("0123456789") == std::string::npos && a.size() < 10) {
             const std::uint32_t id = static_cast<std::uint32_t>(std::stoul(a));
@@ -254,7 +282,7 @@ std::uint32_t rows_crc(const Row *rows, std::size_t n) {
 }
 
 std::vector<Chunk> build(const std::vector<Row> &table, std::uint32_t saved_count, const Keys &keys, const std::vector<Chunk> &previous,
-                         bool carry) {
+                         bool carry, const Values &values) {
     Game game;
     game.count = saved_count;
     game.crc = rows_crc(table.data(), std::min<std::size_t>({table.size(), saved_count, kSaved}));
@@ -272,6 +300,12 @@ std::vector<Chunk> build(const std::vector<Row> &table, std::uint32_t saved_coun
         m.version = v == keys.version.end() ? "" : v->second;
         m.records.push_back({owner->second.second, r});
     }
+    for (const auto &[name, unused] : keys.values) {  // a mod with values has a block, players or not
+        Mod &m = mods[name];
+        m.mod = name;
+        const auto v = keys.version.find(name);
+        m.version = v == keys.version.end() ? "" : v->second;
+    }
     std::vector<Chunk> carried, unknown;
     for (const Chunk &c : previous) {
         Game g;
@@ -284,6 +318,17 @@ std::vector<Chunk> build(const std::vector<Row> &table, std::uint32_t saved_coun
         } else if (!is(c, "GAME") && !is(c, "MOD ")) {
             unknown.push_back(c);
         }
+    }
+    const Values before = carry ? saved_values(previous, keys) : Values{};
+    for (const auto &[name, wanted] : keys.values) {
+        Values mine;
+        for (const std::string &key : wanted) {
+            if (const auto now = values.find(key); now != values.end()) mine[key] = now->second;
+            else if (const auto old = before.find(key); old != before.end()) mine[key] = old->second;
+        }
+        std::vector<Chunk> &kept = mods[name].kept;
+        std::erase_if(kept, is_values);
+        if (!mine.empty()) kept.push_back(values_chunk(mine));
     }
     std::vector<Chunk> out;
     Chunk g{"GAME", 1, {}};
@@ -304,6 +349,22 @@ std::vector<Chunk> build(const std::vector<Row> &table, std::uint32_t saved_coun
     }
     out.insert(out.end(), carried.begin(), carried.end());
     out.insert(out.end(), unknown.begin(), unknown.end());
+    return out;
+}
+
+Values saved_values(const std::vector<Chunk> &chunks, const Keys &keys) {
+    Values out;
+    for (const Chunk &c : chunks) {
+        Mod m;
+        if (!is(c, "MOD ") || !read_mod(c, m)) continue;
+        const auto wanted = keys.values.find(m.mod);
+        if (wanted == keys.values.end()) continue;
+        Values all;
+        for (const Chunk &s : m.kept)
+            if (is_values(s)) read_values(s, all);
+        for (const std::string &key : wanted->second)
+            if (const auto v = all.find(key); v != all.end()) out.insert(*v);
+    }
     return out;
 }
 
@@ -560,7 +621,11 @@ extern "C" void ps2_saveext_players_saved(const std::uint32_t *rows, std::uint32
         g_known = true;
         g_ours = carry;
     }
-    std::vector<Chunk> chunks = build(table, count, keys(), previous, carry);
+    Values values;
+    for (const auto &[mod, wanted] : keys().values)
+        for (const std::string &key : wanted)
+            if (std::string value; ps2::menu::get_value(key, value)) values[key] = value;
+    std::vector<Chunk> chunks = build(table, count, keys(), previous, carry, values);
     {
         std::lock_guard<std::mutex> hold(g_lock);
         g_previous = chunks;
@@ -596,6 +661,15 @@ extern "C" std::uint32_t ps2_saveext_players_loaded(const std::uint32_t *loaded,
         g_has_staged = false;
     }
     if (aside) *aside = apart;
+    // the menus' values are those of this save: one it does not have starts again as the mod says
+    const Values values = paired == Paired::yes ? saved_values(chunks, keys()) : Values{};
+    for (const auto &[mod, wanted] : keys().values)
+        for (const std::string &key : wanted) {
+            const auto v = values.find(key);
+            if (v == values.end()) ps2::menu::erase_value(key);
+            else if (const std::string why = ps2::menu::set_value(key, v->second); !why.empty())
+                std::fprintf(stderr, "[save-ext] %s: %s\n", key.c_str(), why.c_str());
+        }
     if (paired != Paired::yes) {
         if (paired == Paired::other_save) std::fprintf(stderr, "[save-ext] the extension beside the card belongs to another save; it is not used\n");
         return 0;

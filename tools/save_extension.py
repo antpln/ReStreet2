@@ -9,6 +9,7 @@ Little-endian. Header: "RSX1", u16 format version (1), u16 chunk count, u32 CRC-
 Chunk: char[4] tag, u16 version, u16 0, u32 payload length, the payload padded to 4. Strings: u16 length, UTF-8, padded to 4.
   GAME v1  u32 the count the game saved, u32 CRC-32 of the first min(count, 362) records it saved, sub-chunks
   MOD  v1  string mod (its id, else its folder), string its version, sub-chunks
+  VALS v1  (a sub-chunk of a MOD) u32 count, then per value of its menus: string key, string value
   PLYR v1  (a sub-chunk) u32 count, then per record: string entity, u32 its id when saved, 6 u32 (position, 5 stats)
 Entities: "game:<id>" and "id:<n>" in GAME, "player:<KEY>" and "squad:<TEAM>:<SOURCE>" in a MOD. A chunk, sub-chunk or version
 this reader does not know is kept as it is and written back.
@@ -106,20 +107,33 @@ def split_players(subs: list[Chunk]) -> tuple[list[Record], list[Chunk]]:
     return records, kept
 
 
-def game_chunk(saved_count: int, saved_crc: int, records: list[Record], extra: list[Chunk] = ()) -> Chunk:
-    return Chunk("GAME", 1, struct.pack("<II", saved_count, saved_crc) + pack_chunks([pack_players(records), *extra]))
-
-
-def mod_chunk(mod: str, version: str, records: list[Record], extra: list[Chunk] = ()) -> Chunk:
-    return Chunk("MOD ", 1, pack_string(mod) + pack_string(version) + pack_chunks([pack_players(records), *extra]))
-
-
 def damaged_as_value_error(parse):
     """A block cut short or with bad text raises ValueError, as a damaged file does."""
     def checked(c: Chunk):
         try: return parse(c)
         except (struct.error, UnicodeDecodeError) as e: raise ValueError(f"chunk {c.tag} is damaged: {e}") from None
     return checked
+
+
+def pack_values(values: dict[str, str]) -> Chunk:
+    return Chunk("VALS", 1, struct.pack("<I", len(values)) + b"".join(pack_string(k) + pack_string(v) for k, v in sorted(values.items())))
+
+
+@damaged_as_value_error
+def unpack_values(c: Chunk) -> dict[str, str]:
+    (n,), at, out = struct.unpack_from("<I", c.payload, 0), 4, {}
+    for _ in range(n):
+        key, at = unpack_string(c.payload, at)
+        out[key], at = unpack_string(c.payload, at)
+    return out
+
+
+def game_chunk(saved_count: int, saved_crc: int, records: list[Record], extra: list[Chunk] = ()) -> Chunk:
+    return Chunk("GAME", 1, struct.pack("<II", saved_count, saved_crc) + pack_chunks([pack_players(records), *extra]))
+
+
+def mod_chunk(mod: str, version: str, records: list[Record], extra: list[Chunk] = ()) -> Chunk:
+    return Chunk("MOD ", 1, pack_string(mod) + pack_string(version) + pack_chunks([pack_players(records), *extra]))
 
 
 @damaged_as_value_error
@@ -194,7 +208,10 @@ def show(path: Path) -> list[str]:
             lines.append(f"GAME count={count} crc={crc:08x} players={len(records)}" + (f" (+{len(kept)} kept)" if kept else ""))
         elif c.tag == "MOD " and c.version == 1:
             mod, version, records, kept = parse_mod(c)
-            lines.append(f"MOD {mod} {version} players={len(records)}" + (f" (+{len(kept)} kept)" if kept else ""))
+            values = {k: v for s in kept if s.tag == "VALS" and s.version == 1 for k, v in unpack_values(s).items()}
+            kept = [s for s in kept if s.tag != "VALS" or s.version != 1]
+            lines.append(f"MOD {mod} {version} players={len(records)}" + (f" values={len(values)}" if values else "") + (f" (+{len(kept)} kept)" if kept else ""))
+            lines += [f"  {k} = {v}" for k, v in values.items()]
         else:
             lines.append(f"{c.tag} v{c.version} {len(c.payload)} bytes (kept)")
     return lines

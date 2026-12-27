@@ -147,7 +147,8 @@ they change the temporary look-at vectors at 0x251620, roll at 0x251740 and 0x25
 
 ## Menus
 
-Read from the program and the screens' scripts, not yet watched in the running game. [Menu commands](menu-commands.md) lists every command.
+Read from the program and the screens' scripts. [Menu commands](menu-commands.md) lists every command, and says which were confirmed in the running game: sent by a screen,
+and answered with what is written there.
 
 - **Commands.** A screen's `command("name?sub=x&a=b", clip)` reaches `cAptManager::InterpretCommand` (0x2d5bc0). 0x2d3208 finds the handler by the name before `?`;
   the handlers lie between 0x2dcc00 and 0x2f9600. Each hashes `sub` and compares it with the ones it knows, and reads arguments with 0x470c78.

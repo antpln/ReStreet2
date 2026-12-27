@@ -25,7 +25,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import disc_layer, mod_content  # noqa: E402
+import disc_layer, menu_content, mod_content  # noqa: E402
 
 
 INDEX = "textures_index.tsv"
@@ -224,6 +224,7 @@ def resources(p: dict) -> dict[str, dict]:
         out["camera"][("view", view)] = f"the {view} camera"
     for venue in (c.get("venue_cameras") or {}):
         out["camera"][("stadium", venue)] = f"the camera of the stadium {venue}"
+    out["menu"] = menu_content.resources(p["key"], c.get("menus"))
     for table, rows in (c.get("tables") or {}).items():
         for key, edits in (rows or {}).items():
             for column in (edits if isinstance(edits, dict) else {}):
@@ -446,10 +447,11 @@ def load_packs(mods: Path, rows: dict | None, base: Path | None, skip=frozenset(
 
 
 def apply_content(base: Path, packs: list[dict], *, only_stadium=None, warnings=None, metrics=None, ids=None, record=None,
-                  radios=None) -> tuple[disc_layer.Layer | None, list[str], list[str]]:
+                  radios=None, saved=None) -> tuple[disc_layer.Layer | None, list[str], list[str]]:
     """The layer with every pack's teams, players and table edits; its executable edits; what is wrong. ids gets the ids given to
     each mod's players, teams and stadiums (mod_content.Content.ids, by mod id or else folder); record is DATA/mod-ids.json's
-    "mods", the ids they keep. radios gets the radio stations added, for the Radio Stations screen (radio_content.Radios.names)."""
+    "mods", the ids they keep. radios gets the radio stations added, for the Radio Stations screen (radio_content.Radios.names); saved, the values of
+    their menus that go with the save (menu_content.Menus.saved)."""
     if not any(p["content"] for p in packs):
         return None, [], []
     layer, errors = disc_layer.Layer(base), []
@@ -470,6 +472,7 @@ def apply_content(base: Path, packs: list[dict], *, only_stadium=None, warnings=
             warnings.extend(content.warnings)
         if ids is not None:
             ids.update(content.ids)
+            if saved is not None: saved.update(content.saved)
         if radios is not None:
             radios.extend(content.radios.names())
     except ValueError as e:
@@ -524,9 +527,9 @@ def build(base: Path, mods: Path, output: Path, skip=frozenset(), *, only_stadiu
         raise ValueError("output must not be the base layer")
     lines, rows = base_rows(base)
     packs, errors, warnings = load_packs(mods, rows, base, skip, selected=selected)
-    ids, radios = {}, []
+    ids, radios, saved = {}, [], {}
     if not errors:
-        layer, patches, errors = apply_content(base, packs, only_stadium=only_stadium if selected is not None else only_stadium or os.environ.get("RESTREET_ONLY_STADIUM"), warnings=warnings, metrics=metrics, ids=ids, record=record, radios=radios)
+        layer, patches, errors = apply_content(base, packs, only_stadium=only_stadium if selected is not None else only_stadium or os.environ.get("RESTREET_ONLY_STADIUM"), warnings=warnings, metrics=metrics, ids=ids, record=record, radios=radios, saved=saved)
     if errors:
         raise PackErrors(errors)
     if packs_out is not None:
@@ -574,7 +577,7 @@ def build(base: Path, mods: Path, output: Path, skip=frozenset(), *, only_stadiu
             (stage / "textures" / INDEX).write_text("\n".join(index) + "\n", encoding="utf-8")
         (stage / "disc_manifest.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
         report = {"packs": [{"name": p["name"], "version": p["version"], "priority": p["priority"]} for p in packs],
-                  "game_overrides": len(winners), "texture_overrides": len(texture_winners), "warnings": warnings, "ids": ids, "radios": radios,
+                  "game_overrides": len(winners), "texture_overrides": len(texture_winners), "warnings": warnings, "ids": ids, "radios": radios, "saved": saved,
                   "id_folders": {p["key"]: p["folder"] for p in packs if p["key"] in ids}}
         (stage / "mod-layer.json").write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         if output.exists():

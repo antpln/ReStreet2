@@ -31,7 +31,9 @@ std::vector<std::uint8_t> serialize(const std::vector<Chunk> &chunks);
 struct Keys {
     std::map<std::uint32_t, std::pair<std::string, std::string>> owner;  // id -> {mod, entity}
     std::map<std::string, std::string> version;                          // mod -> its version
+    std::map<std::string, std::vector<std::string>> values;              // mod -> the values of its menus that are saved ("value MOD KEY")
 };
+using Values = std::map<std::string, std::string>;  // key -> value, as the menus keep them (menu_link.hpp)
 Keys parse_keys(const std::string &text, std::string &warnings);
 
 std::uint32_t rows_crc(const Row *rows, std::size_t n);
@@ -39,7 +41,9 @@ std::uint32_t rows_crc(const Row *rows, std::size_t n);
 // The chunks for a table the game just saved (saved_count: its count). Unknown chunks of `previous` are kept; with `carry`, so are
 // the blocks of mods that are not in this build (turned off), whose players come back when the mod does.
 std::vector<Chunk> build(const std::vector<Row> &table, std::uint32_t saved_count, const Keys &keys, const std::vector<Chunk> &previous,
-                         bool carry);
+                         bool carry, const Values &values = {});
+// The saved values of the mods in this build. build() keeps the ones it was not given from `previous`, with `carry`.
+Values saved_values(const std::vector<Chunk> &chunks, const Keys &keys);
 
 enum class Paired { no_file, other_save, yes };
 // The table after the game loaded its save (`loaded`: the records it read, loaded_count: the count it read), from the extension

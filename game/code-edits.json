@@ -330,5 +330,65 @@
     "set32(c.r[6], radio_station(ld32((c.r[7].w[0] + 308u))));"
    ]
   ]
+ },
+ {
+  "unit": "unit_0075.cpp",
+  "why": "The menus' commands (InterpretCommand, 0x2d5bc0): the runtime sees each, and answers what mods' menus ask (engine/runtime/src/menu_link.cpp). An answer of ours takes the game's own way to memory (its allocator, r19) and skips the game's handler.",
+  "after": "L_002D5BF8:",
+  "before": "L_002D5C0C:",
+  "edits": [
+   [
+    "    c.r[17].d[0] = c.r[2].d[0] + 0ull;",
+    "    c.r[17].d[0] = c.r[2].d[0] + 0ull;\n    if (const int length = ps2_menu_command(c.r[18].w[0], kMenuAnswer, kMenuAnswerRoom); length >= 0) {\n        c.r[17].d[0] = 0ull; set32(c.r[16], static_cast<std::uint32_t>(length)); set32(c.r[2], c.r[16].w[0] + 4u);\n        c.r[4].sd[0] = static_cast<std::int32_t>(0xFFFFFFFCu); set32(c.r[5], 0u + 1u);\n        { const std::uint32_t t = c.r[19].w[0]; c.r[31].sd[0] = static_cast<std::int32_t>(0x002D5C50u); c.r[4].d[0] = c.r[2].d[0] & c.r[4].d[0];  c.pc = t; call(c, t, depth + 1u); if (c.pc != 0x002D5C50u) [[unlikely]] return; }\n        goto L_002D5C50;\n    }"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0075.cpp",
+  "why": "The menus' commands: the memory for an answer of ours is there; it is the function's result (the text object the handler's answer is made in was not built, so its end is skipped).",
+  "after": "L_002D5C50:",
+  "before": "L_002D5C64:",
+  "edits": [
+   [
+    "    c.r[18].d[0] = c.r[2].d[0] + 0ull;",
+    "    c.r[18].d[0] = c.r[2].d[0] + 0ull;\n    if (c.r[17].d[0] == 0ull) { menu_answer_to(c.r[18].w[0]); goto L_002D5CCC; }"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0075.cpp",
+  "why": "The menus' commands: room behind the game's answer when it may be replaced by a longer one (the first screen after a mod's match).",
+  "after": "L_002D5C30:",
+  "before": "L_002D5C50:",
+  "edits": [
+   [
+    "set32(c.r[2], c.r[16].w[0] + 3u);",
+    "set32(c.r[2], c.r[16].w[0] + 3u + ps2_menu_answer_room());"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0075.cpp",
+  "why": "The menus' commands: the game's own answer, for the menu log (PS2_MENU_LOG), and where the menus begin after a mod's match.",
+  "after": "L_002D5CB8:",
+  "before": "L_002D5CC0:",
+  "edits": [
+   [
+    "{ const bool t = 0ull == 0ull;",
+    "ps2_menu_answered(c.r[18].w[0], c.r[16].w[0]); { const bool t = 0ull == 0ull;"
+   ]
+  ]
+ },
+ {
+  "unit": "unit_0076.cpp",
+  "why": "The menu log (PS2_MENU_LOG): each menu movie the game loads (cAptFileLoader::LoadAnimation, 0x2db378).",
+  "after": "L_002DB378:",
+  "before": "L_002DB3BC:",
+  "edits": [
+   [
+    "    c.r[19].d[0] = c.r[4].d[0] + 0ull;",
+    "    c.r[19].d[0] = c.r[4].d[0] + 0ull; ps2_menu_load(c.r[4].w[0]);"
+   ]
+  ]
  }
 ]

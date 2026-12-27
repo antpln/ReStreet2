@@ -4,6 +4,7 @@
 // 0x8f300 to 0x8ffcf the stadium cameras (stadium_camera_row);
 // 0x90000 to 0x9ffff the disc's file table when mods add files (tools/disc_layer.py);
 // 0xa0000 how many tracks mods add, 0xa0004 how many radio stations, then {track id, its first node in the music map} (radio_head).
+// 0xb0000 to 0xcffff what mods' menus keep, 0xd0000 to 0xd1fff the answer to their last command (engine/runtime/src/menu_link.cpp).
 static inline std::uint32_t code_imm(std::uint32_t at) { return static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(ld16(at)))); }
 // PS2_VENUE_LOG and the others write to stderr with dprintf (no <cstdio> here: the game has functions of those names). Windows' C library
 // has no dprintf, and the game would not link: there it is this one.
@@ -268,4 +269,20 @@ static inline void stadium_pose(std::uint32_t camera, std::uint32_t stack) {
 static inline std::uint32_t stadium_lens(std::uint32_t camera, unsigned offset, std::uint32_t original) {
     const auto row = stadium_view(camera);
     return row ? ld32(row + offset) : original;
+}
+
+// The menus' commands (cAptManager::InterpretCommand, 0x2d5bc0): the runtime sees each one, and answers those the game does not know
+// (engine/runtime/include/ps2/menu_link.hpp). Its answer waits at 0xd0000 while the game's own allocator, the function's last
+// argument, makes room for it. A zero handler (r17) with a length in r16 is how the rest of the function knows the answer is ours.
+extern "C" int ps2_menu_command(std::uint32_t at, std::uint32_t answer_at, std::uint32_t room);
+extern "C" std::uint32_t ps2_menu_answer_room();
+extern "C" void ps2_menu_answered(std::uint32_t at, std::uint32_t length);
+extern "C" void ps2_menu_load(std::uint32_t at);
+constexpr std::uint32_t kMenuAnswer = 0xD0000u, kMenuAnswerRoom = 0x2000u;
+static inline void menu_answer_to(std::uint32_t to) {
+    for (std::uint32_t k = 0; k < kMenuAnswerRoom; ++k) {
+        const std::uint32_t ch = ld8(kMenuAnswer + k);
+        st8(to + k, static_cast<std::uint8_t>(ch));
+        if (!ch) break;
+    }
 }

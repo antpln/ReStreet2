@@ -55,6 +55,7 @@ namespace gen {
 unsigned words[0x90000/4];
 unsigned ld32(unsigned a) { return words[a/4]; }
 void st32(unsigned a, unsigned v) { words[a/4] = v; }
+void st8(unsigned, unsigned char) {}
 unsigned ld16(unsigned) { return 0; }
 unsigned ld8(unsigned) { return 0; }
 #include "hooks.inc"

@@ -59,7 +59,7 @@ After the match the screens of the match archive ask for it:
 
 ### `audiooptions?sub=getoptions`
 
-Reads one sound setting.
+Reads one sound setting. Confirmed in the running game.
 
 - Arguments:
   - `option`: 0 music, 1 sound effects, 2 ambient, 3 match display (HUD), 4 audio mode
@@ -68,7 +68,7 @@ Reads one sound setting.
 
 ### `audiooptions?sub=musicstate`
 
-Turns the menu music on, or off for a video.
+Turns the menu music on, or off for a video. Confirmed in the running game.
 
 - Arguments:
   - `value`: 1 on, 0 off
@@ -92,7 +92,7 @@ Changes one sound setting. It is heard at once.
 
 ### `audiosfx?sub=playsfx`
 
-Plays a menu sound.
+Plays a menu sound. Confirmed in the running game.
 
 - Arguments:
   - `name`: name of the sound. The menus use kCMN_ACCEPT, kCMN_BACK, kCMN_BACK_LEAVE_SCREEN, kCMN_DOWN, kCMN_END_OF_LIST, kCMN_ERROR, kCMN_LEFT, kCMN_MENU_ACCEPT, kCMN_MENU_FOCUS, kCMN_MENU_SELECT, kCMN_NEXT, kCMN_RIGHT, kCMN_SELECT, kCMN_SELECT_LOCKED, kCMN_UP, kINGAME_KILL_PAUSE, kINGAME_PAUSE, kKEYBOARD_DEL, kKEYBOARD_DONE, kKEYBOARD_MOVEMENT, kKEYBOARD_SPACE, kKEYBOARD_TYPE_LETTER, kKEYPAD_ERROR, kKEYPAD_TOGGLE, kMUSIC_PAUSE, kMUSIC_UNPAUSE, kOPTIONS_TOGGLE_LEFTRIGHT, kPICKSIDES_CONTROLLER_MOVE, kPROFILE_DELETE, kRADIO_CHANGE, kSTART_ENTER_GAME, kVENUE_GLOBE_SPIN
@@ -101,7 +101,7 @@ Plays a menu sound.
 
 ### `controller?sub=getcontrol`
 
-Which side a pad is on.
+Which side a pad is on. Confirmed in the running game.
 
 - Arguments:
   - `controllerid`: the pad, 1 to 4
@@ -110,7 +110,7 @@ Which side a pad is on.
 
 ### `controller?sub=getvibration`
 
-Whether a pad vibrates.
+Whether a pad vibrates. Confirmed in the running game.
 
 - Arguments:
   - `controllerid`: the pad
@@ -119,7 +119,7 @@ Whether a pad vibrates.
 
 ### `controller?sub=ispluggedin`
 
-Whether a pad is connected.
+Whether a pad is connected. Confirmed in the running game.
 
 - Arguments:
   - `controllerid`: the pad, 0 to 3 (one less than for setcontrol)
@@ -128,14 +128,14 @@ Whether a pad is connected.
 
 ### `controller?sub=resetunplugged`
 
-Forgets that a pad was pulled out.
+Forgets that a pad was pulled out. Confirmed in the running game.
 
 - Arguments:
   - `controllerid`: the pad, 0 to 3
 
 ### `controller?sub=setcontrol`
 
-Puts a pad on a side. This is what makes a side human: a side without a pad is played by the computer.
+Puts a pad on a side. This is what makes a side human: a side without a pad is played by the computer. Confirmed in the running game.
 
 - Arguments:
   - `controllerid`: the pad, 1 to 4
@@ -143,7 +143,7 @@ Puts a pad on a side. This is what makes a side human: a side without a pad is p
 
 ### `controller?sub=setfilter`
 
-Ignores a pad, or listens to it again.
+Ignores a pad, or listens to it again. Confirmed in the running game.
 
 - Arguments:
   - `controllerid`: the pad, 0 to 3
@@ -177,7 +177,7 @@ Ends the editor and drops the changes.
 
 ### `createpitch?sub=clearActivePitch`
 
-Forgets the chosen pitch.
+Forgets the chosen pitch. Confirmed in the running game.
 
 ### `createpitch?sub=clearchanges`
 
@@ -255,7 +255,7 @@ The countries a pitch can be in.
 
 ### `createpitch?sub=getPitchList`
 
-The created pitches, in 10 places.
+The created pitches, in 10 places. Confirmed in the running game.
 
 - Answer:
   - `pitchN`: name
@@ -326,7 +326,7 @@ Chooses the pitch to work on.
 
 ### `createplayer?sub=clearActivePlayer`
 
-Forgets the chosen place.
+Forgets the chosen place. Confirmed in the running game.
 
 ### `createplayer?sub=createPlayer`
 
@@ -394,7 +394,7 @@ Sets the position of the chosen player.
 
 ### `CreateTeam?sub=ClearActiveTeam`
 
-Forgets the chosen place.
+Forgets the chosen place. Confirmed in the running game.
 
 ### `CreateTeam?sub=CreateTeam`
 
@@ -474,14 +474,14 @@ Badge of the chosen team.
 
 ### `CreateTeam?sub=GetTeamName`
 
-Name of the chosen team.
+Name of the chosen team. Confirmed in the running game.
 
 - Answer:
   - `teamName`: name
 
 ### `CreateTeam?sub=GetTeamPlayer`
 
-A player of the chosen team.
+A player of the chosen team. Confirmed in the running game.
 
 - Arguments:
   - `teamSlot`: place in the team, 0 to 3
@@ -514,7 +514,7 @@ Gives the chosen team the clothes of one of its players.
 
 ### `eatrax?sub=GetDJ`
 
-Which presenter is set.
+Which presenter is set. Confirmed in the running game.
 
 - Answer:
   - `value`: number of the presenter
@@ -532,14 +532,14 @@ Sets the presenter.
 
 ### `eatrax?sub=chyronpos`
 
-Meant to move the box that names the song. The program reads the number and does nothing with it.
+Meant to move the box that names the song. The program reads the number and does nothing with it. Confirmed in the running game.
 
 - Arguments:
   - `chyron`: 0 or 1
 
 ### `eatrax?sub=chyronstate`
 
-Meant to turn the box that names the song on or off. The program reads the number and does nothing with it.
+Meant to turn the box that names the song on or off. The program reads the number and does nothing with it. Confirmed in the running game.
 
 - Arguments:
   - `chyron`: 0 or 1
@@ -550,7 +550,7 @@ Empties the custom playlist.
 
 ### `eatrax?sub=currentsong`
 
-What is playing now.
+What is playing now. Confirmed in the running game.
 
 - Answer:
   - `found`: 1 if a song is playing
@@ -566,7 +566,7 @@ Tells the music player that the playlist screen is being left. Known from the sc
 
 ### `eatrax?sub=getcustomtrax`
 
-The custom playlist.
+The custom playlist. Confirmed in the running game.
 
 - Answer:
   - `count`: songs listed
@@ -580,7 +580,7 @@ The custom playlist.
 
 ### `eatrax?sub=getoneradiotrax`
 
-Title and artist of one song.
+Title and artist of one song. Confirmed in the running game.
 
 - Arguments:
   - `value`: row of the song table, from 0
@@ -594,7 +594,7 @@ Title and artist of one song.
 
 ### `eatrax?sub=getoneradiotraxid`
 
-Number and station of one song, without its texts.
+Number and station of one song, without its texts. Confirmed in the running game.
 
 - Arguments:
   - `value`: row of the song table, from 0
@@ -614,21 +614,21 @@ The artists of one station.
 
 ### `eatrax?sub=getradioid`
 
-The radio station that is set.
+The radio station that is set. Confirmed in the running game.
 
 - Answer:
   - `radioid`: number of the station; the radio screen writes its row, 0 to 3
 
 ### `eatrax?sub=getroaming`
 
-Whether international roaming is on.
+Whether international roaming is on. Confirmed in the running game.
 
 - Answer:
   - `value`: 1 on, 0 off
 
 ### `eatrax?sub=getstation`
 
-The radio station that is playing.
+The radio station that is playing. Confirmed in the running game.
 
 - Answer:
   - `radioid`: number of the station
@@ -642,7 +642,7 @@ The station to go back to when the player gives up the custom playlist.
 
 ### `eatrax?sub=gettraxcount`
 
-How many songs there are.
+How many songs there are. Confirmed in the running game.
 
 - Answer:
   - `traxCount`: number of songs
@@ -663,7 +663,7 @@ Sets the radio station and tunes to it.
 
 ### `eatrax?sub=setroaming`
 
-Turns international roaming on or off.
+Turns international roaming on or off. Confirmed in the running game.
 
 - Arguments:
   - `value`: 1 on, 0 off
@@ -678,7 +678,7 @@ Puts a song in the custom playlist.
 
 ### `eatrax?sub=setstationbeforecustom`
 
-Remembers the station to go back to.
+Remembers the station to go back to. Confirmed in the running game.
 
 - Arguments:
   - `radioid`: number of the station
@@ -704,14 +704,14 @@ Keeps the changes on trial.
 
 ### `EditAvatar?sub=camera`
 
-Looks at another part of the player.
+Looks at another part of the player. Confirmed in the running game.
 
 - Arguments:
   - `cid`: number of the view, 0 to 59
 
 ### `EditAvatar?sub=clearActivePlayer`
 
-Forgets the player to edit.
+Forgets the player to edit. Confirmed in the running game.
 
 ### `EditAvatar?sub=clearchanges`
 
@@ -775,15 +775,16 @@ The colours of the badge on a shirt or hat.
 
 ### `EditAvatar?sub=getplayerid`
 
-The player being edited.
+The player being edited. Confirmed in the running game.
 
 - Answer:
   - `cpplayerid`: number of the player
   - `playername`: name
+  - `firsttime`: seen as 2 before a player was made; the other numbers were not checked
 
 ### `EditAvatar?sub=grayed`
 
-Which options of a group cannot be used with what is worn.
+Which options of a group cannot be used with what is worn. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR
@@ -792,7 +793,7 @@ Which options of a group cannot be used with what is worn.
 
 ### `EditAvatar?sub=init`
 
-What can be chosen for one part of the player.
+What can be chosen for one part of the player. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR
@@ -837,11 +838,14 @@ Dresses the player at random. Known from the screens only.
 
 ### `EditAvatar?sub=resetPlayer`
 
-Puts the figure back into its start state. What exactly is reset is unknown. Known from the screens only.
+Puts the figure back into its start state. What exactly is reset is unknown. Known from the screens only. Confirmed in the running game.
 
 ### `EditAvatar?sub=rotdis`
 
-Sets a switch for turning the figure with the stick, judging by its name; the effect was not checked. Known from the screens only.
+Sets a switch for turning the figure with the stick, judging by its name; the effect was not checked. Known from the screens only. Confirmed in the running game.
+
+- Answer:
+  - `rotdis`: the switch, 0 or 1
 
 ### `EditAvatar?sub=setActivePlayer`
 
@@ -879,14 +883,14 @@ Takes the picture of the player that the lists show. Known from the screens only
 
 ### `gameplay?sub=getcamera`
 
-The camera.
+The camera. Confirmed in the running game.
 
 - Answer:
   - `value`: 0 end close, 1 end medium, 2 end far, 3 side close, 4 side far
 
 ### `gameplay?sub=getdifficulty`
 
-The difficulty.
+The difficulty. Confirmed in the running game.
 
 - Answer:
   - `value`: 0 easy, 1 medium, 2 hard, 3 super hard
@@ -902,7 +906,7 @@ Whether one part of the match display is shown.
 
 ### `gameplay?sub=getreplays`
 
-Whether replays are shown.
+Whether replays are shown. Confirmed in the running game.
 
 - Answer:
   - `value`: 1 on, 0 off
@@ -950,7 +954,7 @@ The statistics of the match, home and away.
 
 ### `gamestats?sub=getSkillBills`
 
-The skill bills earned in the match.
+The skill bills earned in the match. Confirmed in the running game.
 
 - Answer:
   - `goalsSB`: for goals
@@ -960,14 +964,14 @@ The skill bills earned in the match.
 
 ### `gamestats?sub=matchtime`
 
-How long the match took.
+How long the match took. Confirmed in the running game.
 
 - Answer:
   - `matchtime`: as 00:00:00
 
 ### `gamestats?sub=scoredesc`
 
-How the match was won.
+How the match was won. Confirmed in the running game.
 
 - Answer:
   - `scoredesc`: the sentence as a text key with its number
@@ -975,7 +979,7 @@ How the match was won.
 
 ### `gamestats?sub=venueinfo`
 
-Teams and place of the match.
+Teams and place of the match. Confirmed in the running game.
 
 - Answer:
   - `teamname_0`: home team
@@ -987,7 +991,7 @@ Teams and place of the match.
 
 ### `getConsole`
 
-The console.
+The console. Confirmed in the running game.
 
 - Answer:
   - `console`: ps2
@@ -1007,7 +1011,7 @@ A random number.
 
 ### `getRunLevel`
 
-The kind of build.
+The kind of build. Confirmed in the running game.
 
 - Answer:
   - `runlevel`: release
@@ -1020,14 +1024,14 @@ Meant to give the match up. The program has no such command: it does nothing.
 
 ### `ingame?sub=gametype`
 
-The kind of match, as rules?sub=getgametype.
+The kind of match, as rules?sub=getgametype. Confirmed in the running game.
 
 - Answer:
   - `gametype`: as for rules?sub=getgametype
 
 ### `ingame?sub=isInGame`
 
-Whether a match is loaded.
+Whether a match is loaded. Confirmed in the running game.
 
 - Answer:
   - `inGame`: 1 or 0
@@ -1044,39 +1048,39 @@ Starts the match again with home and away swapped.
 
 ### `mc?cmd=getautosave`
 
-How saving is set.
+How saving is set. Confirmed in the running game.
 
 - Answer:
   - `option`: 0 off, 1 ask, 2 automatic, 3 the card was pulled out
 
 ### `mc?cmd=load`
 
-Loads from the memory card, with the game's own messages.
+Loads from the memory card, with the game's own messages. Confirmed in the running game.
 
 - Arguments:
   - `data`: gamedata or activeprofile; the program does the same for both
 
 ### `mc?cmd=save`
 
-Saves to the memory card, with the game's own messages.
+Saves to the memory card, with the game's own messages. Confirmed in the running game.
 
 - Arguments:
   - `data`: gamedata or activeprofile; the program does the same for both
 
 ### `mc?cmd=savegameexists`
 
-Meant to ask whether there is a save. The program does nothing.
+Meant to ask whether there is a save. The program does nothing. Confirmed in the running game.
 
 ### `mc?cmd=select`
 
-Answers a message of the memory card.
+Answers a message of the memory card. Confirmed in the running game.
 
 - Arguments:
   - `option`: number of the choice, 0 to 3
 
 ### `mc?cmd=setautosave`
 
-Sets how saving works.
+Sets how saving works. Confirmed in the running game.
 
 - Arguments:
   - `data`: 0 off, 1 ask, 2 automatic; without it a memory card task is started that was not worked out
@@ -1084,7 +1088,7 @@ Sets how saving works.
 
 ### `mc?cmd=startgame`
 
-Tells the memory card part that the start of the game is over and play may begin. Known from the screens only.
+Tells the memory card part that the start of the game is over and play may begin. Known from the screens only. Confirmed in the running game.
 
 ## MiniGame
 
@@ -1094,7 +1098,7 @@ Tells the juggling game that the player has read the result. Known from the scre
 
 ### `MiniGame?sub=getLastGameStats`
 
-The result of the last turn.
+The result of the last turn. Confirmed in the running game.
 
 - Answer:
   - `trickPoints`: points
@@ -1106,7 +1110,7 @@ The result of the last turn.
 
 ### `MiniGame?sub=getLeaderboard`
 
-The table of the best games.
+The table of the best games. Confirmed in the running game.
 
 - Arguments:
   - `type`: kind of game, 0 to 2
@@ -1123,7 +1127,7 @@ The table of the best games.
 
 ### `MiniGame?sub=getScoreboard`
 
-The table of the players of this game.
+The table of the players of this game. Confirmed in the running game.
 
 - Answer:
   - `count`: how many
@@ -1134,7 +1138,7 @@ The table of the players of this game.
 
 ### `MiniGame?sub=getType`
 
-The kind of juggling game.
+The kind of juggling game. Confirmed in the running game.
 
 - Answer:
   - `type`: 0 to 2
@@ -1172,7 +1176,7 @@ Prepares the juggling game. Leaving through NavTo with the context MINIGAME star
 
 ### `movieflipper?sub=mode`
 
-Changes the state of one of the layers movies are played in. The main menu uses it for its transition; the meaning of the states is unknown. Known from the screens only.
+Changes the state of one of the layers movies are played in. The main menu uses it for its transition; the meaning of the states is unknown. Known from the screens only. Confirmed in the running game.
 
 - Arguments:
   - `src`: number of the layer
@@ -1180,7 +1184,7 @@ Changes the state of one of the layers movies are played in. The main menu uses 
 
 ### `movieflipper?sub=swap`
 
-Swaps two of the layers movies are played in. Known from the screens only.
+Swaps two of the layers movies are played in. Known from the screens only. Confirmed in the running game.
 
 - Arguments:
   - `src`: number of the layer (1 in the main menu)
@@ -1190,7 +1194,7 @@ Swaps two of the layers movies are played in. Known from the screens only.
 
 ### `NavTo?sub=initFIFAST`
 
-Asks for the first screen after the menus were loaded: the start of the game, the menus after a match, or the pause menu, whichever applies.
+Asks for the first screen after the menus were loaded: the start of the game, the menus after a match, or the pause menu, whichever applies. Confirmed in the running game.
 
 - Answer:
   - `startAtSection`: as for navTo
@@ -1202,7 +1206,7 @@ Asks for the first screen after the menus were loaded: the start of the game, th
 
 ### `NavTo?sub=navTo`
 
-Looks a choice up in the navigation table (xdbnavto) and answers with the screen it leads to; CommonComponents then loads that screen. A row whose section is EXIT leaves the menus: with the context GAMEON, FRIENDLY, MINIGAME, RTS, RTSINTRO or RTSGAME it prepares the match and answers with a loading screen picked at random.
+Looks a choice up in the navigation table (xdbnavto) and answers with the screen it leads to; CommonComponents then loads that screen. A row whose section is EXIT leaves the menus: with the context GAMEON, FRIENDLY, MINIGAME, RTS, RTSINTRO or RTSGAME it prepares the match and answers with a loading screen picked at random. Confirmed in the running game.
 
 - Arguments:
   - `currentId`: `SCREEN_bCLICK_CONTEXT`, for example f_GAME_0400_bdefault_FRIENDLY (the screen's name is without its `_i`)
@@ -1220,7 +1224,7 @@ Looks a choice up in the navigation table (xdbnavto) and answers with the screen
 
 ### `onFocusGain`
 
-Remembers which item of a screen has the focus, for OnInitScreen.
+Remembers which item of a screen has the focus, for OnInitScreen. Confirmed in the running game.
 
 - Arguments:
   - `scr`: name of the screen
@@ -1232,7 +1236,7 @@ Remembers which item of a screen has the focus, for OnInitScreen.
 
 ### `OnInitScreen`
 
-Tells the game that a screen has started and asks which item had the focus the last time.
+Tells the game that a screen has started and asks which item had the focus the last time. Confirmed in the running game.
 
 - Arguments:
   - `scr`: name of the screen
@@ -1249,7 +1253,7 @@ Keeps the options as they are now: later changes are compared with these.
 
 ### `options?sub=getstringbykstring`
 
-Looks a text up in the game's language.
+Looks a text up in the game's language. Confirmed in the running game.
 
 - Arguments:
   - `kstring`: the key, without ~
@@ -1265,7 +1269,7 @@ Whether an option differs from what was kept.
 
 ### `options?sub=menutimer`
 
-How long the main menu waits before the demo.
+How long the main menu waits before the demo. Confirmed in the running game.
 
 - Answer:
   - `menutimer`: 18000, in frames
@@ -1276,7 +1280,7 @@ Puts the options back as they were at the last options?sub=done, volumes include
 
 ### `options?sub=starttimer`
 
-How long the start screen waits before the demo.
+How long the start screen waits before the demo. Confirmed in the running game.
 
 - Answer:
   - `starttimer`: 5400, in frames
@@ -1289,24 +1293,24 @@ Sent by the match screen with the name of the pad button that was pressed (start
 
 ### `pause?gameControl=filterinactivecntr`
 
-Ignores pads that play for no side, or listens to all.
+Ignores pads that play for no side, or listens to all. Confirmed in the running game.
 
 - Arguments:
   - `filter`: 1 ignore them, 0 listen to all
 
 ### `pause?gameControl=paused`
 
-Pauses the match.
+Pauses the match. Confirmed in the running game.
 
 ### `pause?gameControl=resume`
 
-Goes on with the match.
+Goes on with the match. Confirmed in the running game.
 
 ## playerinfo
 
 ### `playerinfo?sub=fulllineup`
 
-All players of the team of a side.
+All players of the team of a side. Confirmed in the running game.
 
 - Arguments:
   - `side`: 0 home, 1 away
@@ -1317,7 +1321,7 @@ All players of the team of a side.
 
 ### `playerinfo?sub=fulllineupCT`
 
-All players of any team.
+All players of any team. Confirmed in the running game.
 
 - Arguments:
   - `side`: here the number of a team (teamid), not a side
@@ -1329,7 +1333,7 @@ All players of any team.
 
 ### `playerinfo?sub=getlineup`
 
-The four who start for a side.
+The four who start for a side. Confirmed in the running game.
 
 - Arguments:
   - `side`: 0 home, 1 away
@@ -1342,7 +1346,7 @@ The four who start for a side.
 
 ### `playerinfo?sub=playername`
 
-A player's name.
+A player's name. Confirmed in the running game.
 
 - Arguments:
   - `player`: number of the player; 999 and above are created players
@@ -1352,7 +1356,7 @@ A player's name.
 
 ### `playerinfo?sub=playerrating`
 
-A player's overall rating.
+A player's overall rating. Confirmed in the running game.
 
 - Arguments:
   - `player`: number of the player
@@ -1361,7 +1365,7 @@ A player's overall rating.
 
 ### `playerinfo?sub=playerskill`
 
-A player's skill rating.
+A player's skill rating. Confirmed in the running game.
 
 - Arguments:
   - `player`: number of the player
@@ -1370,7 +1374,7 @@ A player's skill rating.
 
 ### `playerinfo?sub=position`
 
-A player's position.
+A player's position. Confirmed in the running game.
 
 - Arguments:
   - `player`: number of the player
@@ -1406,7 +1410,7 @@ A player's five abilities.
 
 ### `playerinfo?sub=teamname`
 
-The name of the team of a side.
+The name of the team of a side. Confirmed in the running game.
 
 - Arguments:
   - `side`: 0 home, 1 away
@@ -1417,7 +1421,7 @@ The name of the team of a side.
 
 ### `Playgame`
 
-Sent by every loading screen once it is on screen: lets the game go on and load what was prepared (a match, or the menus). It chooses nothing itself; without a match prepared by NavTo it does not start one.
+Sent by every loading screen once it is on screen: lets the game go on and load what was prepared (a match, or the menus). It chooses nothing itself; without a match prepared by NavTo it does not start one. Confirmed in the running game.
 
 ## profile
 
@@ -1475,7 +1479,7 @@ Copied from the player editor (EditAvatar?sub=edit). The program's Rewards has n
 
 ### `Rewards?sub=getrating`
 
-The rating a player with these abilities would have.
+The rating a player with these abilities would have. Confirmed in the running game.
 
 - Arguments:
   - `playerid`: sent by the script, not used
@@ -1496,7 +1500,7 @@ Whether skill bills were spent since startbackup.
 
 ### `Rewards?sub=init`
 
-What can be bought in one part of the shop.
+What can be bought in one part of the shop. Confirmed in the running game.
 
 - Arguments:
   - `cat`: RWVENUES, RWTOPS, RWBOTTOMS, RWSHOES, RWPLAYERS or RWSKILLS
@@ -1529,7 +1533,7 @@ Sets a player's abilities.
 
 ### `Rewards?sub=singleplayerskills`
 
-A player's abilities as whole numbers.
+A player's abilities as whole numbers. Confirmed in the running game.
 
 - Arguments:
   - `playerid`: number of the player
@@ -1543,7 +1547,7 @@ A player's abilities as whole numbers.
 
 ### `Rewards?sub=skillbills`
 
-The skill bills of the player.
+The skill bills of the player. Confirmed in the running game.
 
 - Answer:
   - `skillbills`: how many
@@ -1557,7 +1561,7 @@ Takes skill bills away.
 
 ### `Rewards?sub=startbackup`
 
-Remembers skill bills, unlocked things and abilities, to go back to.
+Remembers skill bills, unlocked things and abilities, to go back to. Confirmed in the running game.
 
 ### `Rewards?sub=stopbackup`
 
@@ -1582,11 +1586,11 @@ Takes a player into the squad.
 
 ### `rts?sub=clearActiveLevel`
 
-Leaves the part of the street world.
+Leaves the part of the street world. Confirmed in the running game.
 
 ### `rts?sub=clearActiveWorld`
 
-Leaves the career.
+Leaves the career. Confirmed in the running game.
 
 ### `rts?sub=createWorld`
 
@@ -1750,7 +1754,7 @@ The page of career totals.
 
 ### `rts?sub=getRewards`
 
-What the last match brought.
+What the last match brought. Confirmed in the running game.
 
 - Answer:
   - `eventWon`: 1 if the match was won
@@ -1795,7 +1799,7 @@ The matches of a series.
 
 ### `rts?sub=getSkillBills`
 
-The skill bills of the player.
+The skill bills of the player. Confirmed in the running game.
 
 - Answer:
   - `skillBills`: how many
@@ -1859,11 +1863,11 @@ The four saved careers.
 
 ### `rts?sub=onEnterLevelHub`
 
-Tells the career that the list of events is on screen, so that it can prepare its messages; read from its name and place only. Known from the screens only.
+Tells the career that the list of events is on screen, so that it can prepare its messages; read from its name and place only. Known from the screens only. Confirmed in the running game.
 
 ### `rts?sub=onEnterMainHub`
 
-Tells the career that the street world is on screen, so that it can prepare its messages; read from its name and place only. Known from the screens only.
+Tells the career that the street world is on screen, so that it can prepare its messages; read from its name and place only. Known from the screens only. Confirmed in the running game.
 
 ### `rts?sub=replaceTeammate`
 
@@ -1952,14 +1956,14 @@ Prepares the first match of a career.
 
 ### `rules?sub=getgametype`
 
-What kind of match is set or being played.
+What kind of match is set or being played. Confirmed in the running game.
 
 - Answer:
   - `gametype`: 0 Play Now, 1 friendly, 2 the introduction of Rule the Street, 3 a match of Rule the Street, 4 the juggling game
 
 ### `rules?sub=getrules`
 
-The rules and difficulty that are set.
+The rules and difficulty that are set. Confirmed in the running game.
 
 - Answer:
   - `difficulty`: 0 easy, 1 medium, 2 hard, 3 super hard
@@ -1973,7 +1977,7 @@ The rules and difficulty that are set.
 
 ### `rules?sub=setrules`
 
-Sets the rules and the difficulty. Only a friendly keeps the rules: Play Now puts its own in their place when it starts (first to five goals, no head start).
+Sets the rules and the difficulty. Only a friendly keeps the rules: Play Now puts its own in their place when it starts (first to five goals, no head start). Confirmed in the running game.
 
 - Arguments:
   - `difficulty`: 0 easy, 1 medium, 2 hard, 3 super hard
@@ -1988,7 +1992,7 @@ Sets the rules and the difficulty. Only a friendly keeps the rules: Play Now put
 
 ### `SetLang?sub=get`
 
-The language.
+The language. Confirmed in the running game.
 
 - Answer:
   - `language`: 0 English, 1 French, 2 German, 3 Spanish, 4 Italian, 5 Dutch, 6 Mexican Spanish; the program also knows 7, Japanese
@@ -2004,7 +2008,7 @@ Sets the language.
 
 ### `stadium?sub=details`
 
-What a pitch is called.
+What a pitch is called. Confirmed in the running game.
 
 - Arguments:
   - `venueid`: number of the pitch
@@ -2016,14 +2020,14 @@ What a pitch is called.
 
 ### `stadium?sub=getcount`
 
-How many pitches there are.
+How many pitches there are. Confirmed in the running game.
 
 - Answer:
   - `count`: how many
 
 ### `stadium?sub=init`
 
-Gives a clip of the screen the pictures of the pitches.
+Gives a clip of the screen the pictures of the pitches. Confirmed in the running game.
 
 - Arguments:
   - `name`: path of the clip
@@ -2032,18 +2036,18 @@ Gives a clip of the screen the pictures of the pitches.
 
 ### `stadium?sub=randomvenue`
 
-Chooses any pitch that is not locked.
+Chooses any pitch that is not locked. Confirmed in the running game.
 
 ### `stadium?sub=setvenuebyid`
 
-Chooses the pitch.
+Chooses the pitch. Confirmed in the running game.
 
 - Arguments:
   - `venueid`: a number from venuelist
 
 ### `stadium?sub=venuelist`
 
-All pitches.
+All pitches. Confirmed in the running game.
 
 - Answer:
   - `count`: how many
@@ -2062,7 +2066,7 @@ Unlocks a row of the trick book.
 
 ### `tb?sub=getAllRowTrickNames`
 
-The names of the tricks of a row.
+The names of the tricks of a row. Confirmed in the running game.
 
 - Arguments:
   - `trickRow`: row of the trick book, from 0
@@ -2072,7 +2076,7 @@ The names of the tricks of a row.
 
 ### `tb?sub=getBeatMoves`
 
-One row of the trick book.
+One row of the trick book. Confirmed in the running game.
 
 - Arguments:
   - `trickRow`: row of the trick book, from 0
@@ -2085,7 +2089,7 @@ One row of the trick book.
 
 ### `tb?sub=getJuggleMoves`
 
-The juggling tricks.
+The juggling tricks. Confirmed in the running game.
 
 - Answer:
   - `trickCount`: 22
@@ -2094,14 +2098,14 @@ The juggling tricks.
 
 ### `tb?sub=getNumUnlockedRows`
 
-How many rows of the trick book are unlocked.
+How many rows of the trick book are unlocked. Confirmed in the running game.
 
 - Answer:
   - `numUnlockedRows`: how many
 
 ### `tb?sub=getTrickInfo`
 
-One trick.
+One trick. Confirmed in the running game.
 
 - Arguments:
   - `trickContext`: the situation, 0 to 9: running, shielding, wall, shielding at a wall, juggling with foot, knee and head, shielding with foot, knee and head
@@ -2113,7 +2117,7 @@ One trick.
 
 ### `tb?sub=makeBackup`
 
-Remembers the trick book, to go back to.
+Remembers the trick book, to go back to. Confirmed in the running game.
 
 ### `tb?sub=revertToBackup`
 
@@ -2140,7 +2144,7 @@ Gives a trick a name of the player's own.
 
 ### `teaminfo?sub=allnationalteams`
 
-The game's own teams with their names.
+The game's own teams with their names. Confirmed in the running game.
 
 - Arguments:
   - `countriesOnly`: 1 leaves out teams that are not countries
@@ -2163,7 +2167,7 @@ The ratings of the team of a side. It also writes the team's name straight into 
 
 ### `teaminfo?sub=getteam`
 
-The team of a side.
+The team of a side. Confirmed in the running game.
 
 - Arguments:
   - `side`: 0 home, 1 away
@@ -2173,7 +2177,7 @@ The team of a side.
 
 ### `teaminfo?sub=getteamids`
 
-The teams that can be chosen now: the game's own, then complete created teams, then complete teams of Rule the Street.
+The teams that can be chosen now: the game's own, then complete created teams, then complete teams of Rule the Street. Confirmed in the running game.
 
 - Arguments:
   - `side`: 0 home, 1 away
@@ -2193,7 +2197,7 @@ The badge of a team of Rule the Street.
 
 ### `teaminfo?sub=setteam`
 
-Chooses the team of a side, and fills in its default four players. Send it before playerinfo?sub=setlineup.
+Chooses the team of a side, and fills in its default four players. Send it before playerinfo?sub=setlineup. Confirmed in the running game.
 
 - Arguments:
   - `side`: 0 home, 1 away
@@ -2203,7 +2207,7 @@ Chooses the team of a side, and fills in its default four players. Send it befor
 
 ### `thumb?sub=init`
 
-Starts a thumbnail clip.
+Starts a thumbnail clip. Confirmed in the running game.
 
 - Arguments:
   - `name`: path of the clip with slashes, such as /interactive/homeflag/flag
@@ -2211,7 +2215,7 @@ Starts a thumbnail clip.
 
 ### `thumb?sub=reinit`
 
-Gives a thumbnail clip another file of pictures.
+Gives a thumbnail clip another file of pictures. Confirmed in the running game.
 
 - Arguments:
   - `name`: path of the clip with slashes, such as /interactive/homeflag/flag
@@ -2222,7 +2226,7 @@ Gives a thumbnail clip another file of pictures.
 
 ### `thumb?sub=setteamthumb`
 
-Shows the badge of a side in a thumbnail clip.
+Shows the badge of a side in a thumbnail clip. Confirmed in the running game.
 
 - Arguments:
   - `name`: path of the clip with slashes, such as /interactive/homeflag/flag
@@ -2230,7 +2234,7 @@ Shows the badge of a side in a thumbnail clip.
 
 ### `thumb?sub=setthumb`
 
-Shows another picture in a thumbnail clip.
+Shows another picture in a thumbnail clip. Confirmed in the running game.
 
 - Arguments:
   - `name`: path of the clip with slashes, such as /interactive/homeflag/flag
@@ -2241,7 +2245,7 @@ Shows another picture in a thumbnail clip.
 
 ### `visualoptions?sub=getoptions`
 
-Reads the picture settings.
+Reads the picture settings. Confirmed in the running game.
 
 - Arguments:
   - `option`: 0 widescreen, 2 progressive scan, 3 the 60 Hz mode, 4 all; 1 is a setting whose meaning is unknown
@@ -2251,14 +2255,14 @@ Reads the picture settings.
 
 ### `visualoptions?sub=getprompt`
 
-Which question the display screen asks at the start.
+Which question the display screen asks at the start. Confirmed in the running game.
 
 - Answer:
   - `prompttype`: 3 PAL or NTSC, 2 progressive scan
 
 ### `visualoptions?sub=setoptions`
 
-Changes a picture setting. Widescreen also loads the background again; the others change the television mode.
+Changes a picture setting. Widescreen also loads the background again; the others change the television mode. Confirmed in the running game.
 
 - Arguments:
   - `option`: as for getoptions

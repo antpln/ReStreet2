@@ -183,10 +183,31 @@ def ensure_layer(kind: str, disc: Path, data: Path, stations: list | None = None
     return out
 
 
+FE = "DATA/APTANIMS/FE.VIV"
+
+
+def radio_and_menus(play: Path, screens: Path, layer: Path) -> Path:
+    """The screens in which the radio layer differs from the play layer, added to the mods' layer."""
+    sys.path[:0] = [p for p in (str(TOOLS / "apt"),) if p not in sys.path]
+    from archive import Archive
+    mods = disc_layer.Layer(layer)
+    base, radio, theirs = Archive(disc_layer.Layer(play)), Archive(disc_layer.Layer(screens)), Archive(mods)
+    for name in base.names:
+        if radio.stored(name) == base.stored(name): continue
+        if theirs.stored(name) != base.stored(name): raise ValueError(f"a mod changes the menu {name}, which also lists the radio stations another mod adds; turn one of them off")
+        theirs.put(radio.read(name))
+    theirs.save()
+    mods.write(layer)
+    with (layer / "layer.patches").open("a") as f: f.write("\n".join(mods.patches() + mods.boot_patches()) + "\n")  # the last word on a size counts
+    return play / "fe-table.patches"
+
+
 def radio_screen(disc: Path, data: Path, layer: Path, stations: list) -> Path:
     """The mods' layer with the Radio Stations screen that lists their stations (FE.VIV and FE.BH of ensure_layer("radio")); returns
     the patches file the game's FE.VIV size then comes from, in place of the play layer's."""
     screens = ensure_layer("radio", disc, data, stations)
+    if FE in disc_layer.Layer(layer).attached:  # mods' menus are in it too: the radio screens go on top of them
+        return radio_and_menus(data / "layers" / "play", screens, layer)
     lines = (layer / "disc_manifest.tsv").read_text(encoding="utf-8").splitlines()
     theirs = {l.split("\t")[4]: l for l in (screens / "disc_manifest.tsv").read_text(encoding="utf-8").splitlines() if l.startswith("FILE")}
     meta = bytearray((layer / "disc_meta.bin").read_bytes())
@@ -365,9 +386,10 @@ def main(argv=None) -> int:
             env["PS2_MODS_FILE"] = str(data / "mods.list")
             report = restreet_mods.build(play, mods, data / "layers" / "modded", off, packs_out=merged, record=data_layout.recorded_ids(data))
             ids, folders = report.pop("ids", {}), report.pop("id_folders", {})
+            saved = report.pop("saved", {})
             if not a.dry_run:  # who owns each player id, so the save extension keeps a mod's players in its block
                 keys = data / "layers" / "save-keys.txt"
-                data_layout.save_keys(keys, ids, {p["key"]: p["version"] for p in merged})
+                data_layout.save_keys(keys, ids, {p["key"]: p["version"] for p in merged}, saved)
                 env["PS2_SAVE_KEYS"] = str(keys)
             if not a.card and not a.dry_run:  # the card names mods' players, teams and stadiums by id: copied first when one changed
                 changes, backup = data_layout.guard_card(data, ids, card, folders)

@@ -22,6 +22,7 @@ import mod_camera
 
 import disc_layer
 import game_db
+import menu_content
 import radio_content
 import refpack
 
@@ -37,6 +38,7 @@ VENUE_IDS = range(101, 133)  # from 999: pitches the player creates
 VENUE_ROWS = (0x135BB8, 0x2A220000)  # how many venue rows the game looks at
 VENUE_MAP = 0x8F010  # the runtime's list of added venues: how many, then {id, the venue whose place in the engine it takes}
 MAX_TEAMS = 40
+MENU_MEMORY = (0xB0000, 0xD2000)  # engine/runtime/include/ps2/menu_link.hpp and game/hooks.inc
 RUNTIME_MEMORY = (0x8F000, 0x8F204)  # game/hooks.inc: the chosen pack venue, the list of added venues, the front-end screen
 # Entities whose ids a save names: their kind in DATA/mod-ids.json ("squad:TEAM:SOURCE" is a team's own copy of a borrowed player)
 ID_KINDS = {"player": "player", "squad": "player", "team": "team", "stadium": "stadium"}
@@ -73,13 +75,15 @@ def read(path: Path) -> dict:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError) as e:  # also a number too long to read, or nested too deep
         raise ValueError(f"content.json is not valid JSON: {e}") from e
-    if not isinstance(data, dict) or set(data) - {"players", "teams", "stadiums", "tables", "memory", "cameras", "venue_cameras", "radios"}:
-        raise ValueError("content.json may have only players, teams, stadiums, cameras, venue_cameras, tables, memory and radios")
+    if not isinstance(data, dict) or set(data) - {"players", "teams", "stadiums", "tables", "memory", "cameras", "venue_cameras", "radios", "menus"}:
+        raise ValueError("content.json may have only players, teams, stadiums, cameras, venue_cameras, tables, memory, radios and menus")
     for name, part in data.items():
         if name == "memory":
             if not isinstance(part, list) or any(not isinstance(v, dict) for v in part):
                 raise ValueError("content.json: memory holds a list of {address, bytes, value}")
             continue
+        if name == "menus" and isinstance(part, dict):
+            continue  # menu_content.Pack says what is wrong with it
         if not isinstance(part, dict) or any(not isinstance(v, dict) for v in part.values()):
             raise ValueError("content.json: players, teams, stadiums, cameras, venue_cameras, tables and radios each hold {name: {...}}")
     return data
@@ -106,6 +110,8 @@ def memory_lines(entries: list) -> list[str]:
             raise ValueError(f"{where}: {at:#x} is program code; change game/code-edits.json instead (docs/sdk.md, Code)")
         if RUNTIME_MEMORY[0] <= at + size - 1 and at < RUNTIME_MEMORY[1]:
             raise ValueError(f"{where}: {at:#x} is memory ReStreet itself uses ({RUNTIME_MEMORY[0]:#x} to {RUNTIME_MEMORY[1] - 1:#x}, game/hooks.inc)")
+        if MENU_MEMORY[0] <= at + size - 1 and at < MENU_MEMORY[1]:
+            raise ValueError(f"{where}: {at:#x} is where mods' menus keep their values ({MENU_MEMORY[0]:#x} to {MENU_MEMORY[1] - 1:#x})")
         if CAMERA_TABLE <= at + size - 1 and at < CAMERA_TABLE + 16 + CAMERA_LIMIT * CAMERA_ROW.size:
             raise ValueError(f"{where}: {at:#x} is reserved for stadium cameras")
         if disc_layer.SPARE[0] <= at + size - 1 and at < disc_layer.SPARE[1]:
@@ -301,6 +307,7 @@ class Content:
         self.base_players = self.base_teams = None
         self.folder = Path()
         self.radios = radio_content.Radios()
+        self.menus, self.saved = menu_content.Menus(layer), {}  # saved: {mod: the keys of its menus' values that go with the save}
         self.ids: dict[str, dict[str, int]] = {}  # by mod (id, else folder): "player:NAME", "team:NAME", "stadium:NAME", "squad:TEAM:SOURCE" -> its id (saves name it)
 
     def existing_player(self, where: str, like) -> int:
@@ -325,6 +332,15 @@ class Content:
         hits = [r[0] for r in self.db.table("xdbteams").rows if like == r[0] or plain(like) == plain(self.db.get("xdbteams", r, "country_key"))]
         if len(hits) != 1:
             raise ValueError(f"{where}: no team {like!r}")
+        return hits[0]
+
+    def named(self, kind: str, where: str, name) -> int:
+        """The number menus call a team, stadium or player by."""
+        if kind == "team": return self.existing_team(where, name)
+        if kind == "player": return self.existing_player(where, name)
+        if name in self.stadiums: return self.stadiums[name]
+        hits = [r[1] for r in self.db.table("xdbvenues").rows if r[15] and r[1] < 100 and name in (r[1], self.db.get("xdbvenues", r, "file").removeprefix("stadium/").removesuffix(".big"))]
+        if len(hits) != 1: raise ValueError(f"{where}: no stadium {name!r} (sdk list stadiums)")
         return hits[0]
 
     def recorded(self, entity: str):
@@ -834,6 +850,8 @@ class Content:
         self.memory += memory_lines(data.get("memory", []))
         if "radios" in data:
             self.radios.add(pack, data["radios"], folder, self.pack_file)
+        if "menus" in data:
+            self.menus.apply(owner or pack, data["menus"])
         for table, rows in data.get("tables", {}).items():
             for key, edits in rows.items():
                 row = self.db.find(table, int(key)) if key.isdigit() else None
@@ -860,6 +878,10 @@ class Content:
                 self.db.set("xdbteams", r, "team_index", i)
         self.memory += self.radios.finish(self.layer, self.db, self.cache)
         self.db.save()
+        self.menus.finish(self.named, lambda: [(r[0], self.db.get("xdbteams", r, "country_key")) for r in self.db.table("xdbteams").rows if r[0] < 500])
+        if self.menus.sizes:
+            self.metrics["menus"] = self.menus.sizes
+        self.saved = self.menus.saved()
         if self.flags and all(archive in self.layer.rows for archive, _, _ in FLAGS):
             self.add_flags()
         if self.previews and PREVIEWS[0] in self.layer.rows:
@@ -878,7 +900,7 @@ class Content:
             if venue in views:
                 raise ValueError(f"venue {venue} has both a replacement camera and a venue_cameras entry")
             views[venue] = params
-        return teams + self.layer.patches() + camera_patches(views, forced) + self.memory
+        return teams + self.layer.patches() + self.layer.boot_patches() + camera_patches(views, forced) + self.memory
 
 
 def main(argv=None):
