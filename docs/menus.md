@@ -58,7 +58,7 @@ The first line prints the folder it made. The last one plays the game without a 
 | `like` | the screen of the game whose picture yours takes; `f_MAIN_i_0350` unless you say so |
 | `background` | a background of the game, such as `f_bg_default` |
 | `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values, `scroll_x` for the arrows; `columns` makes [a grid](#a-grid) |
-| `open` | actions done each time the screen opens |
+| `open` | actions done each time the screen opens, also when Back returns to it: an `open` in there leads on again, so put it in an `if` |
 | `prompts` | the words next to the buttons: `select`, `back` |
 | `in_match` | `true` for a screen that opens from the pause menu, see [A screen during a match](#a-screen-during-a-match) |
 

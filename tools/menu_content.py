@@ -133,6 +133,11 @@ class Pack:
                 if s.get("in_match") and k in s: raise MenuError(f"{where}.{k}: a screen with in_match looks like the pause menu's own; leave this out")
             if "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default")
         for key, s in self.screens.items(): self.screen(f"menus.screens.{key}", s)  # they can lead to each other
+        leads = {k: next((a["open"] for a in s.get("open", []) if "open" in a), None) for k, s in self.screens.items()}
+        for key in leads:
+            to, seen = leads[key], [key]
+            while to in leads and to not in seen: seen.append(to); to = leads[to]
+            if to == key: raise MenuError(f"menus.screens.{key}.open: {' opens '.join([*seen, key])} as soon as it is there, without end")
         self.add = fields("menus.add", d.get("add", {}), d.get("add", {}))
         for name, rows in self.add.items():
             where = f"menus.add.{name}"
@@ -389,7 +394,8 @@ class Pack:
         background, context = a.get("background", ""), a.get("context", "MAIN")
         for k, v in (("background", background), ("context", context)):
             if not isinstance(v, str) or not re.match(r"\w*\Z", v, re.A) or k == "context" and "_" in v: raise MenuError(f"{where}.{k} must be a name")
-        if isinstance(to, str) and to in self.screens and bool(self.screens[to].get("in_match")) != self.in_match:
+        if not isinstance(to, str): raise MenuError(f"{where}.open must be the name of a screen")
+        if to in self.screens and bool(self.screens[to].get("in_match")) != self.in_match:
             raise MenuError(f"{where}: {to} is " + ("not a screen for a match; give it \"in_match\": true" if self.in_match else "a screen for a match (in_match); open it from a row of the pause menu"))
         if self.in_match:
             if to not in self.screens: raise MenuError(f"{where}: during a match only the mod's own screens with \"in_match\": true can be opened")
@@ -398,6 +404,8 @@ class Pack:
         if isinstance(to, str) and to in self.screens: return f"{section(self.owner)}:{to}:{background or self.screens[to].get('background', '')}:{context}"
         if isinstance(to, str) and SCREEN.match(to):
             _, s, _, sub = to.split("_")
+            if s == "INGAME": raise MenuError(f"{where}: {to} is a screen of the match; it cannot be opened from the menus")
+            if s.startswith("X"): raise MenuError(f"{where}: {to} is a mod's screen; name your own as in menus.screens, those of other mods cannot be opened")
             return f"{s}:{sub}:{background}:{context}"
         raise MenuError(f"{where}: there is no screen {to!r}; menus.screens has {', '.join(sorted(self.screens)) or 'none'}, or name one of the game's (f_MAIN_i_0300)")
 
@@ -729,8 +737,6 @@ class Menus:
                 target = archives[change_archive(name)]
                 s = target.read(name); change(name, s.movie, c, p); target.put(s)
             if SHARED not in fe and any("picture" in x or "card" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
-            if BARS not in fe and p.screens: fe.put(bar_parts(fe))
-            if ARROWS not in fe and p.screens: fe.put(arrow_parts(fe))
             for key, d in p.screens.items():
                 target = archives["IG"] if d.get("in_match") else fe
                 for name, made in ((BARS, bar_parts), (ARROWS, arrow_parts)):
