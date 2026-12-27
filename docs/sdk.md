@@ -131,7 +131,9 @@ compare them, or read the program with a MIPS disassembler.
 
 ## Menus
 
-Mods use [the menus section of content.json](menus.md). The rest of this part is about ReStreet's own built-in edits.
+Mods use [the menus section of content.json](menus.md). The rest of this part is about ReStreet's own built-in edits. They stay scripts:
+they change the instructions of the game's own screens (what Done does in the Options list), which the menus section leaves alone on purpose, and moving
+them would change the menu files of every installation without a mod.
 
 The game's menus are EA's Flash-like APT movies inside `DATA/APTANIMS/FE.VIV`. `tools/apt/make_fe_override_layer.py` gives a screen to an edit script
 and puts it back. Edits are small Python files in `tools/apt/edits/` with one function `edit(movie, screen)`; `menu_prompts.py` (a new button prompt) and
