@@ -7,7 +7,7 @@ It looks like this (the numbers here are those of the first release):
 ```json
 {"schema": 1,
  "components": {"runtime": "0.1.0", "launcher": "0.1.0", "engine": "0.1.0", "game": "0.1.0", "sdk": "0.1.0"},
- "formats": {"mod": 2, "launcher_protocol": 1, "online_protocol": 4, "save_state": 12}}
+ "formats": {"mod": 2, "launcher_protocol": 1, "online_protocol": 5, "save_state": 12}}
 ```
 
 `schema` is the layout of the file itself.

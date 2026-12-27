@@ -58,10 +58,11 @@ delay N frames", and F10 (or Options > Graphics > Frame rate) keeps the measured
 for a frame only once it has that frame, so all computers switch at the same frame and the match stays the same everywhere. When the delay
 grows, the frames in between repeat each player's last presses; when it shrinks, the presses of a frame or two are dropped. Tests:
 `ps2netplaytest` (a 150 ms network starting at delay 2 goes to 11 at the first frames; a LAN starting at 10 comes down to 2; both
-computers get the same frames and every port's presses only go forward). Online protocol 4: an older build cannot join, and this one cannot join an older host.
+computers get the same frames and every port's presses only go forward). Online protocol 5: an older build cannot join, and this one cannot join an older host.
 
 **Same game.** Every computer needs the same disc (the PAL SLES-53797) and the same game mods; the host refuses one that differs and says
-so. Builds of the engine may differ. Every second the computers compare a digest of the game's memory; if they no longer play the same
+so. Builds of the engine may differ as long as they have the same online protocol: it is raised when the same presses would no longer give the
+same game, as when the counters that mods' menus keep of goals (`hooks.goal`) came. Every second the computers compare a digest of the game's memory; if they no longer play the same
 match, the game stops on every computer and says from which frame.
 
 ## How it works
@@ -70,7 +71,9 @@ The game is deterministic: for a given disc, card, clock and pad states at every
 every run (`docs/how-it-works.md`; recordings replay with all checkpoints equal). So the computers agree on those and nothing else.
 
 1. **Lobby** (`tools/restreet_party.py`, TCP, kept by each computer's launcher while its game starts again). Each joining computer sends the protocol version, a hash of the game program and of the layer files
-   the game reads (pictures excluded) and its number of players; the host pings every computer every 2 s. At a start the host
+   the game reads (pictures excluded) and its number of players; the host pings every computer every 2 s. At a start the host first asks every
+   computer how many play there (a change may still be on its way) and counts with the answers; one that does not answer within 6 s is removed
+   and the host is told to try again. Then it
    chooses the delay from the slowest round trip and sends everyone the session number, the ports of each computer, the delay, the
    console clock (`--rtc`) and its card, and starts its own game when the others have the card; each launcher starts its game again with them (`tools/restreet_games.py`). The game shows
    the lobby and sends the page's choices through the launcher's control port (`tools/restreet_control.py`,
