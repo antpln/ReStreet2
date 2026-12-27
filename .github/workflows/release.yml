@@ -49,8 +49,18 @@ jobs:
       runtime_ref: ${{ needs.preflight.outputs.runtime_ref }}
       runtime_commit: ${{ needs.preflight.outputs.runtime_commit }}
 
+  qualify-macos:
+    permissions:
+      contents: read
+      pull-requests: read
+    needs: preflight
+    uses: ./.github/workflows/macos.yml
+    with:
+      runtime_ref: ${{ needs.preflight.outputs.runtime_ref }}
+      runtime_commit: ${{ needs.preflight.outputs.runtime_commit }}
+
   package:
-    needs: [preflight, qualify]
+    needs: [preflight, qualify, qualify-macos]
     runs-on: ubuntu-24.04
     # the signing seed is a secret of the `release` environment, which only release tags may use; rehearsals run without it
     environment: ${{ github.event_name == 'push' && 'release' || '' }}

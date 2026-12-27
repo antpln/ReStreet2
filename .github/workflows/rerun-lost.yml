@@ -3,7 +3,7 @@ name: rerun lost jobs
 # was tested. This starts such jobs again. A run in which anything really failed is left alone. No code of the pull request runs here.
 on:
   workflow_run:
-    workflows: [test]
+    workflows: [macos]
     types: [completed]
 
 permissions:
