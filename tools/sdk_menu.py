@@ -356,7 +356,7 @@ def add_arguments(sub):
     q = s.add_parser("commands"); q.add_argument("word", nargs="?"); q.add_argument("--json", action="store_true")
     q = s.add_parser("reference"); q.add_argument("--out", type=Path, default=REFERENCE)
     q = s.add_parser("sweep"); q.add_argument("mods", nargs="*"); q.add_argument("--out", type=Path, required=True)
-    q.add_argument("--only", metavar="REGEX"); q.add_argument("--renderer", choices=("classic", "gpu"), default="gpu")
+    q.add_argument("--only", metavar="REGEX", help="filter navigation ids, e.g. f_MAIN_0100"); q.add_argument("--renderer", choices=("classic", "gpu"), default="gpu")
     q = s.add_parser("map"); q.add_argument("--out", type=Path, required=True)
     s.add_parser("verify")
     for name in ("test", "preview"):
@@ -371,7 +371,8 @@ def main(a) -> int:
     if a.action == "sweep":
         import menu_sweep, sdk
         r = menu_sweep.sweep(a.out, [sdk.mod_folder(m) for m in a.mods], a.only, renderer=a.renderer)
-        print(f"{r['opened']} of {r['of']} screens open; pictures and sweep.json in {a.out}")
+        print(f"{r['opened']} of {r['of']} tested screens open, {len(r['left out'])} left out of {r['selected']} selected. See {a.out / 'sweep.json'}")
+        if "why" in r: print(r["why"], file=sys.stderr)
         return 0 if r["ok"] else 1
     if a.action in ("test", "preview"):
         import menu_test, sdk
