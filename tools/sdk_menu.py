@@ -367,6 +367,7 @@ def preview_steps(screen, background=None, context=None, press=()):
                 steps.extend([f"go {m[1]} {m[2]} {background or 'f_INGAME_b_default'} {context}", f"screen {name}"])
     else:
         steps.append(f"go {m[1]} {m[2]} {background or 'f_bg_default'} {context or 'MAIN'}")
+        if m[1].startswith("X"): steps.append(f"screen {name}")  # a mod's: it must open, and answer
     steps.extend(["wait 150", "shot screen"])
     used = set()
     for button in press:
@@ -400,6 +401,7 @@ def add_arguments(sub):
         q.add_argument("--renderer", choices=("classic", "gpu"), default="gpu"); q.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
         q.add_argument("--card", type=Path, help="a memory card file to use and keep, for tests of saving; without it a new one each time")
         if name == "preview":
+            q.add_argument("--watch", action="store_true", help="take the pictures again after every change to the mods, until Ctrl-C")
             q.add_argument("--background", help="override the front end or match background")
             q.add_argument("--context", help="override the navigation context")
             q.add_argument("--press", action="append", default=[], help="repeat to take a picture after each button press")
@@ -417,6 +419,10 @@ def main(a) -> int:
         folders = [sdk.mod_folder(m) for m in a.mods]
         if a.action == "test": steps = menu_test.read_steps(a.what)
         else: steps = preview_steps(a.what, a.background, a.context, a.press)
+        if getattr(a, "watch", False):
+            if not folders: raise ValueError("--watch needs the folder of a mod to look at: sdk menu preview SCREEN MOD --watch --out DIR")
+            try: menu_test.watch(steps, a.out, folders, say=lambda s: print(s, flush=True), renderer=a.renderer, env=a.env, card=a.card)
+            except KeyboardInterrupt: return 0
         r = menu_test.run(steps, a.out, folders, renderer=a.renderer, env=a.env, card=a.card)
         print(json.dumps(r))
         return 0 if r["ok"] else 1

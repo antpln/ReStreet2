@@ -55,7 +55,7 @@ function modScreen(id) {
   modHappened.screen = modScreenName(id);
   modEvent("screen_opened");
   if (id == "f_INGAME_0100") {
-    if (!modPlaying) { modPlaying = 1; modKeep("seen", ""); modKeep("scored", ""); modKeep("watch", 1); modEvent("match_started"); }
+    if (!modPlaying) { modPlaying = 1; modKeep("seen", ""); modKeep("scored", ""); modKeep("watch", 1); modKeep("rule_winner", ""); modEvent("match_started"); }
     else { if (modPaused) { modPaused = 0; modEvent("match_resumed"); } }
   }
   if (id == "f_INGAME_0200" && modPlaying && !modPaused) { modPaused = 1; modEvent("match_paused"); }
