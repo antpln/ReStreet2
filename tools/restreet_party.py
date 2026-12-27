@@ -544,7 +544,8 @@ class Party:
                 conn.close()
                 return
             self.line, self.port = ln, port
-        self._send(protocol=ro.PROTOCOL, game=self.game, engine=self.engine, players=self.players)
+            self.announced_players = self.players
+        self._send(protocol=ro.PROTOCOL, game=self.game, engine=self.engine, players=self.announced_players)
         why = "Lost the connection to the host"
         while True:
             try:
@@ -576,6 +577,10 @@ class Party:
                 if self.role != "joining":
                     raise ValueError("welcome")
                 self.me, self.role, self.status = me, "member", "In the lobby: waiting for the host to start"
+                changed = self.players != self.announced_players
+            # Changes after the initial hello could not be sent while joining.
+            if changed:
+                self._send(current_players=True)
             self._changed()
         elif "roster" in msg:
             roster = checked_roster(msg["roster"])
@@ -624,8 +629,10 @@ class Party:
             self.on_end(why)
         self._changed()
 
-    def _send(self, **msg):
+    def _send(self, *, current_players=False, **msg):
         with self.send_lock:
+            if current_players:  # read after taking the lock so an older count cannot overtake a newer one
+                msg["players"] = self.players
             if self.line:
                 try:
                     self.line.send(**msg)
@@ -640,7 +647,7 @@ class Party:
             if self.role == "host":
                 self._send_roster()
         if self.role == "member":
-            self._send(players=self.players)
+            self._send(current_players=True)
         self._changed()
 
     def game_ended(self, why: str):

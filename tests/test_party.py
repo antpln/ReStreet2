@@ -175,6 +175,32 @@ class Lobby(LobbyCase):
         self.assertIn("game files", a.party.state()["status"])
         self.assertEqual(h.members(), ["Host"])
 
+    def test_players_changed_before_welcome(self):
+        h = self.hosted(players=2)
+        a = self.make()
+        pending, resume = threading.Event(), threading.Event()
+        receive = a.party._from_host
+
+        def delay_welcome(msg, host):
+            if "welcome" in msg:
+                pending.set()
+                resume.wait(5)
+            return receive(msg, host)
+
+        a.party._from_host = delay_welcome
+        a.party.join(f"127.0.0.1:{self.port}", 2)
+        try:
+            self.assertTrue(pending.wait(5))
+            self.assertTrue(h.party.state()["can_start"])
+            a.party.set_players(1)
+            a.party.set_players(3)
+        finally:
+            resume.set()
+        self.assertTrue(wait(lambda: a.party.state()["role"] == "member"))
+        self.assertTrue(wait(lambda: h.party.state()["members"][-1]["players"] == 3))
+        self.assertFalse(h.party.state()["can_start"])
+        self.assertIn("4 players", h.party.start())
+
     def test_too_many_players(self):
         h = self.hosted(players=2)
         a = self.joined(players=2)
