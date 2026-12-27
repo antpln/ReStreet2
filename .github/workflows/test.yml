@@ -154,6 +154,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: launcher/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}  # up to 900 MB each of the repository's 10 GB: pull requests read main's
       - uses: actions/cache@v5
         with:
           path: ~/.npm
@@ -175,6 +176,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: launcher/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}  # up to 900 MB each of the repository's 10 GB: pull requests read main's
       - uses: actions/cache@v5
         with:
           path: ~/.npm
@@ -260,6 +262,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: launcher/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}  # up to 900 MB each of the repository's 10 GB: pull requests read main's
       - uses: actions/cache@v5
         with:
           path: ~/AppData/Local/npm-cache
