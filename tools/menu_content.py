@@ -713,7 +713,9 @@ class Menus:
             if ARROWS not in target: target.put(arrow_parts(fe))
             s = target.read(name); extend(name, s.movie, more); target.put(s)
         self.sizes = {}
-        for target in archives.values(): self.sizes.update(target.save())
+        for target in archives.values():
+            keep_loaded(target)
+            self.sizes.update(target.save())
         waiting = [p for p in self.packs if p.on]
         # The screen manager starts and stops score observation even without menu listeners.
         if waiting or any(p.live_goals for p in self.packs):
@@ -730,6 +732,19 @@ class Menus:
             s = ig.read(AFTER_MATCH)
             s.movie.frames[0].append(A.Action(compiled(AFTER_MATCH, s.movie, RESULT.read_text(encoding="utf-8"))))
             ig.put(s); self.sizes.update(ig.save())
+
+
+def keep_loaded(archive) -> None:
+    """The shared parts stay loaded from the start, each in a clip of the screen manager, as the game loads its button icons. When a screen imports a
+    package that is not there yet, the game puts it into no clip at all: it writes to address 0 and stops, at once or some screens later."""
+    names = [n for n in (SHARED, BARS, ARROWS) if n in archive]
+    if not names: return
+    s = archive.read("CommonComponents"); m = s.movie
+    m.characters.append(A.Sprite([[]])); empty = len(m.characters) - 1
+    top = max((i.depth for items in m.frames for i in items if isinstance(i, (A.Place, A.Remove))), default=0) + 1
+    for n, name in enumerate(names): m.frames[0].append(place(top + n, empty, 0, 0, f"modKept_{name}"))
+    m.frames[0].append(A.Action(actionscript.compile_script(m, "".join(f'command("{name}.swf", modKept_{name});' for name in names))))
+    archive.put(s)
 
 
 def character(movie, name, package="CommonComponents"):

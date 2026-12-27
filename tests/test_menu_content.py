@@ -647,6 +647,22 @@ class Findings(unittest.TestCase):
         with self.assertRaisesRegex(M.MenuError, M.PAUSE):
             M.Pack("example", {"add": {"f_INGAME_i_0100": [{"text": "A"}]}})
 
+    def test_shared_parts_stay_loaded(self):
+        """A screen that imports a package which is not there yet makes the game write to address 0."""
+        with tempfile.TemporaryDirectory() as t:
+            layer = disc_layer.Layer(disc(Path(t), ("CommonComponents", "f_MAIN_i_0100"), match=True))
+            a = archive.Archive(layer, "IG"); before = a.read("CommonComponents").pack()
+            M.keep_loaded(a); self.assertEqual(a.read("CommonComponents").pack(), before)  # nothing to keep
+            for name in (M.BARS, M.ARROWS):
+                s = copy.deepcopy(a.read("f_MAIN_i_0100")); s.name = name; a.put(s)
+            M.keep_loaded(a)
+            m = a.read("CommonComponents").movie
+            held = [i.name for i in m.frames[0] if isinstance(i, A.Place) and (i.name or "").startswith("modKept_")]
+            self.assertEqual(held, ["modKept_modbars", "modKept_modarrows"])
+            depths = [i.depth for i in m.frames[0] if isinstance(i, A.Place)]; self.assertEqual(len(depths), len(set(depths)))
+            code = [x.value for i in m.frames[0] if isinstance(i, A.Action) for x in i.code]
+            for name in (M.BARS, M.ARROWS): self.assertIn(name + ".swf", str(code) + str(m.constants if hasattr(m, "constants") else ""))
+
     def test_a_folders_name_cannot_become_script(self):
         for owner in ('a"); command("x', "back\\slash", "Street Team", "é&=:%", "x" * 300):
             pack = M.Pack(owner, copy.deepcopy(GOOD)); key = pack.key("wins")
