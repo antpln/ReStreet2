@@ -12,7 +12,7 @@
 #include "ps2/hitch.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/os.hpp"
-#include "ps2/state.hpp"
+#include "../state_load.hpp"
 #include "ps2/system.hpp"
 
 #include <algorithm>
@@ -2046,7 +2046,7 @@ std::string g_state_error;
 
 void render_state(ps2::state::Stream &s) {
     flush_and_wait();
-    if (s.loading()) {
+    ps2::state::after_load(s, [] {
         // What was read back from the picture memory of the program that has run on is not the picture memory that is loaded now: the
         // copies kept to answer the next read (and the ranges that are read a frame late) start again, as in a program that was
         // started to load the state.
@@ -2058,7 +2058,8 @@ void render_state(ps2::state::Stream &s) {
         g_seen_ranges.clear();
         g_transfer_stale = false;
 #endif
-    }
+        g_finish_queued = 0;  // the file keeps only the FINISH already on its way
+    });
     s.pod(g_state);
     ++g_setup_generation;
     s.pod(g_pmode);
@@ -2079,8 +2080,7 @@ void render_state(ps2::state::Stream &s) {
     s.pod(g_busdir);
     s.pod(g_siglblid);
     if (s.version() >= 9) s.pod(g_finish_pending);
-    else g_finish_pending = 0;
-    if (s.loading()) g_finish_queued = 0;   // a state keeps the event that is on its way, not the ones queued behind it
+    else if (s.loading()) g_finish_pending = 0;
     s.pod(g_primitives);
     s.pod(g_odd_field);
     s.pod(g_transfer);

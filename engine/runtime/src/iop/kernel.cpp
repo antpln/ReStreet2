@@ -6,7 +6,7 @@
 #include "spu2.hpp"
 #include "../load_stats.hpp"
 
-#include "ps2/state.hpp"
+#include "../state_load.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -936,7 +936,8 @@ void state(ps2::state::Stream &s) {
     s.map(g_used);
     s.map(g_interrupts);
     std::vector<Event> events;
-    if (s.saving()) {
+    // A private checkpoint never replaces the live queue, so even a pending lambda can survive a failed swap.
+    if (s.saving() && !ps2::state::undo(s)) {
         auto pending = g_events;
         for (; !pending.empty(); pending.pop()) {
             if (!pending.top().job.kind) throw std::runtime_error("an IOP event cannot be saved");
@@ -948,9 +949,9 @@ void state(ps2::state::Stream &s) {
         s.pod(e.seq);
         s.pod(e.job);
     });
-    if (s.loading()) {
-        while (!g_events.empty()) g_events.pop();
-        for (const Event &e : events) g_events.push(e);
+    if (s.loading() && !ps2::state::undo(s)) {
+        decltype(g_events) pending(std::greater<Event>{}, std::move(events));
+        ps2::state::after_load(s, [pending = std::move(pending)]() mutable { g_events = std::move(pending); });
     }
     s.pod(g_current);
     s.pod(g_next_thread);
@@ -966,7 +967,7 @@ void state(ps2::state::Stream &s) {
     s.pod(g_nested_done);
     s.pod(g_return_stub);
     s.pod(g_exit_stub);
-    if (s.loading()) relink_hle_imports();
+    ps2::state::fixup(s, relink_hle_imports);
 }
 
 }

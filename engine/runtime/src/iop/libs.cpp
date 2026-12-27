@@ -3,7 +3,7 @@
 #include "hw.hpp"
 #include "sif.hpp"
 
-#include "ps2/state.hpp"
+#include "../state_load.hpp"
 #include "ps2/system.hpp"
 
 #include <algorithm>
@@ -1643,7 +1643,10 @@ void libs_state(ps2::state::Stream &s) {
     // The times the hardware timers were started at are not part of a state (the layout stays as it is), and they count from the
     // IOP's clock, which a load sets back. A load into a program that has run on leaves the old ones behind: the counter would
     // read wrong. Cleared, they start again at the first read, as in a program that was started to load the state.
-    if (s.loading()) g_hard_timer_start.clear();
+    ps2::state::after_load(s, [] {
+        g_hard_timer_start.clear();
+        g_irq_timer_reached.clear();  // the flag is not part of a state
+    });
     s.pod(g_next_alarm);
     s.pod(g_next_object);
     s.pod(g_rotate_order);
@@ -1653,7 +1656,6 @@ void libs_state(ps2::state::Stream &s) {
     // The low-level hardware timers (state version 8). The job that raises their interrupt is part of the IOP's event queue and names
     // the timer and its generation, so the generation is kept too. A state older than 8 has no such timers: the game that loads it
     // sets them up again when it asks for them; a timer already armed in the running program is dropped.
-    if (s.loading()) g_irq_timer_reached.clear();  // the flag is not part of a state
     if (s.version() >= 8) {
         s.map(g_irq_timers);
         s.pod(g_irq_timers_16);

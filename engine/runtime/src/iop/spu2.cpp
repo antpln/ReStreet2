@@ -6,7 +6,7 @@
 #include "../load_stats.hpp"
 #include "ps2/os.hpp"
 
-#include "ps2/state.hpp"
+#include "../state_load.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -1191,9 +1191,10 @@ void state(ps2::state::Stream &s) {
     s.bytes(g_ram.data(), g_ram.size() * sizeof g_ram[0]);
     for (Core &k : g_cores) {
         s.pod(k.voices);
-        if (s.loading())
+        ps2::state::after_load(s, [&k] {
             for (const Voice &v : k.voices)
                 for (int i = 0; i < 2; ++i) block_end(v)[i] = (g_ram[v.block[i] & kRamMask] >> 8) & 1u;
+        });
         s.pod(k.attr);
         s.pod(k.admas);
         s.pod(k.irqa);

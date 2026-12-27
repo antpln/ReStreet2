@@ -7,7 +7,7 @@
 #include "ps2/save_extension.hpp"
 #include "ps2/system.hpp"
 
-#include "ps2/state.hpp"
+#include "../state_load.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -1115,13 +1115,13 @@ void state(ps2::state::Stream &s) {
         g_pads[2] = g_pads[3] = Pad{};
         g_tap_slot = 0;
     }
-    if (s.loading()) {
+    ps2::state::after_load(s, [] {
         for (int p = 0; p < kPlayers; ++p) g_pads[p].connected = g_plugged[p];
         for (Feel &f : g_feel) {
             std::copy(std::begin(kLibpadMotors), std::end(kLibpadMotors), f.motors);
             f.rumble.store(0);
         }
-    }
+    });
     s.pod(g_dma);
     std::uint64_t address = g_card.address;
     s.field(&address, sizeof address);
