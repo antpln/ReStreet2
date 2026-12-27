@@ -647,7 +647,10 @@ def main(argv=None):
     p.add_argument("--out", type=Path)
     sub.add_parser("schema")
     p = sub.add_parser("rig"); p.add_argument("out", type=Path)
+    import sdk_menu
+    sdk_menu.add_arguments(sub)
     a = ap.parse_args(argv)
+    if a.cmd == "menu": return sdk_menu.main(a)
     if a.cmd in ("version", "versions", "compatibility") or a.cmd == "check" and a.target:
         import sdk_release, runtimes
         try:

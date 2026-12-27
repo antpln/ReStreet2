@@ -40,6 +40,8 @@ class Layer:
         self.moved: dict[str, int] = {}
         self.added: list[str] = []
         self.extended: dict[str, tuple[int, bytes]] = {}  # name -> (its new sector, the bytes that follow its own)
+        self.attached: dict[str, tuple[int, bytes]] = {}  # name -> (a sector past the end of the disc, bytes its index leads to)
+
     def path(self, name: str) -> Path:
         p = Path(self.rows[name.upper()][1][5])
         return p if p.is_absolute() else self.base / p
@@ -80,6 +82,19 @@ class Layer:
         self.extended[name] = (self.past_end(), data)
         return (size + SECTOR - 1) // SECTOR * SECTOR
 
+    def attach_at(self, name: str) -> int:
+        """Where in the file the bytes of the next attach() start."""
+        return (self.past_end() - int(self.rows[name.upper()][1][2])) * SECTOR
+
+    def attach(self, name: str, data: bytes) -> int:
+        """Bytes past the end of the disc that count as part of a file which must keep its sector and has no room to grow: the file's size
+        is made to reach them, over the files in between. Only for an archive with an index that says where to read. Returns that size."""
+        name = name.upper()
+        if name in self.moved or name in self.extended or name in self.attached: raise ValueError(f"{name} cannot have bytes attached")
+        size = self.attach_at(name) + len(data)
+        self.attached[name] = (self.past_end(), data)
+        return size
+
     def total_sectors(self) -> int:
         return next((int(l.split("\t")[1]) for l in self.lines if l.startswith("TOTAL_SECTORS")), 0)
 
@@ -88,6 +103,9 @@ class Layer:
         table = json.loads(TABLE.read_text())
 
         def place(n):
+            if n in self.attached:
+                at = int(self.rows[n][1][2])
+                return at, (self.attached[n][0] - at) * SECTOR + len(self.attached[n][1])
             if n in self.extended:
                 return self.extended[n][0], (int(self.rows[n][1][3]) + SECTOR - 1) // SECTOR * SECTOR + len(self.extended[n][1])
             return self.moved.get(n, int(self.rows[n][1][2])), len(self.changed[n]) if n in self.changed else int(self.rows[n][1][3])
@@ -100,8 +118,8 @@ class Layer:
             out = [f"1 {table['spare'] + i:x} 4 {struct.unpack_from('<I', blob, i)[0]:x}" for i in range(0, len(blob), 4)]
             return out + [f"1 {table['count_at']:x} 4 {len(names):x}", f"1 {table['pointer_at']:x} 4 {table['spare']:x}"]
         out = []
-        for name in [*self.changed, *self.extended]:
-            if name in table["files"] and (name in self.moved or name in self.extended or len(self.changed[name]) != int(self.rows[name][1][3])):
+        for name in dict.fromkeys([*self.changed, *self.extended, *self.attached]):
+            if name in table["files"] and (name in self.moved or name in self.attached or name in self.extended or len(self.changed[name]) != int(self.rows[name][1][3])):
                 at = table["address"] + table["entry"] * table["files"][name]
                 start, size = place(name)
                 out += [f"1 {at + 4:x} 4 {start:x}", f"1 {at + 8:x} 4 {size:x}"]
@@ -122,6 +140,7 @@ class Layer:
         ends = [self.total_sectors()] + [int(f[2]) + (int(f[3]) + SECTOR - 1) // SECTOR for _, f in self.rows.values()]
         ends += [at + (len(self.changed[n]) + SECTOR - 1) // SECTOR for n, at in self.moved.items()]
         ends += [at + (int(self.rows[n][1][3]) + SECTOR - 1) // SECTOR + (len(d) + SECTOR - 1) // SECTOR for n, (at, d) in self.extended.items()]
+        ends += [at + (len(d) + SECTOR - 1) // SECTOR for at, d in self.attached.values()]
         return (max(ends) + 15) // 16 * 16
 
     def replace(self, name: str, data: bytes, may_move: bool = False) -> None:
@@ -158,6 +177,11 @@ class Layer:
             lines[i] = "\t".join(f[:2] + [str(start)] + f[3:5] + [str(Path(f[5]) if Path(f[5]).is_absolute() else self.base / f[5])])
             lines.append("\t".join(["FILE", "0", str(start + size // SECTOR), str(len(data)), f"{name}+", str(final / "files" / f"{name}+")]))
             set_directory_record(meta, name.rsplit("/", 1)[-1], int(f[2]), int(f[3]), start, size + len(data))
+        for name, (start, data) in self.attached.items():
+            dest = out / "files" / f"{name}+"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            lines.append("\t".join(["FILE", "0", str(start), str(len(data)), f"{name}+", str(final / "files" / f"{name}+")]))
         last = self.past_end()
         lines = [f"TOTAL_SECTORS\t{max(last, int(l.split(chr(9))[1]))}\t" + "\t".join(l.split("\t")[2:]) if l.startswith("TOTAL_SECTORS") else l
                  for l in lines]
