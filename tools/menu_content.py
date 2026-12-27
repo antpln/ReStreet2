@@ -35,6 +35,7 @@ MAX_TABS, MAX_SPOTS = 6, 24  # tabs of a screen, rows on the screen at once
 # What the game's memory holds, as measured in the running game (docs/menus.md, Limits; docs/how-it-works.md, Menus). A screen is one block of its
 # unpacked size. A function a screen's script makes takes two of the 4,095 references the game can count to one of its objects.
 SCREEN_BYTES, SCREEN_FUNCTIONS = 3 << 19, 1800
+SCREEN_PICTURES = 20  # with 21 the menus stop as the screen opens; the cause is not known
 MANY = 40  # stadiums, or players of a team: only the running game knows how many a row with "each" is repeated for
 BACK = {"MAIN": "MAIN:0100:f_bg_default:MAIN", "INGAME": "INGAME:0200:f_INGAME_b_default:INGAME"}
 
@@ -507,6 +508,9 @@ class Pack:
         if columns > 1 and g["x"] + columns * g["column_step"] > 660: raise MenuError(f"{where}.rows: {columns} columns {g['column_step']} apart from x {g['x']} go over the right edge (640); lower column_step or x")
         texts, pictures, bars, parts = [], [], [], s.get("parts", [])
         if not isinstance(parts, list): raise MenuError(f"{where}.parts must be a list")
+        shows = sum(isinstance(p, dict) and ("picture" in p or "card" in p) for p in parts)
+        if shows > SCREEN_PICTURES:
+            raise MenuError(f"{where}.parts: this screen of {self.owner} has {shows} pictures, with those of its cards; the limit is {SCREEN_PICTURES}, because the game's menus stop at more. Use several screens")
         flat = 0  # the parts' numbers are those of the fields; a card is several
         for n, p in enumerate(parts):
             w = f"{where}.parts[{n}]"

@@ -204,6 +204,9 @@ class Behaviour(unittest.TestCase):
         Packs.bad(self, at, {"picture": {"team": 1, "player": 2}, "x": 1, "y": 1}, "must be one of team, player, stadium")
         Packs.bad(self, at, {"picture": {"flag": 1}, "x": 1, "y": 1}, "unknown field 'flag'")
         Packs.bad(self, at, {"picture": {"team": 1}, "x": 1, "y": 1, "size": 3}, "unknown field 'size'")
+        one, card = {"picture": {"team": 1}, "x": 1, "y": 1}, {"card": {"player": 0}, "x": 1, "y": 1}
+        data["screens"]["club"]["parts"] = [one] * 15 + [card] * 5 + [{"text": "a", "x": 1, "y": 1}]; M.Pack("a.mod", data)
+        Packs.bad(self, at[:-1], [one] * 15 + [card] * 6, r"menus\.screens\.club\.parts: this screen of a\.mod has 21 pictures, .* the limit is 20")
 
     def test_kept_values_come_back(self):
         g = Game(self.pack, "club", {"a.mod:wins": "7", "a.mod:name": "Zoë"})

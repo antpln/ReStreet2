@@ -182,7 +182,10 @@ Read from memory dumps of the running game (`PS2_DUMP_EVERY`, see [the heaps](#c
 - **Counting references.** An object of a script counts who uses it in 12 bits of its header (bits 6 to 17; added at 0x397aa8, taken away at 0x397ae8), and the count stays at 4,095.
   Each function a script makes adds two to one shared object. Past 4,095 the count is too low when the screen is left, the object is freed too early, and the game crashes. Dumps of lists of
   different length showed two for each function, over about 100 the game uses itself.
-- **Pictures** are clips with the component `ThumbNail` (0x2fb7a8), and their files go to the main heap until the screen is left.
+- **Pictures** are clips with the component `ThumbNail` (0x2fb7a8), and their files go to the main heap until the screen is left. On a screen with 21 of them the
+  scripts stop, while the game goes on drawing. What was tried: it also happens when no picture is asked for (`thumb?sub=setthumb`), when one is asked for in each frame, when the clips
+  are made over three frames, and when a frame's script sets `_type` instead of the clip's own action. 40 of the same clips without any `_type` work. So making the components does it,
+  not loading the pictures; no heap was damaged with 21, and the words at address 0 stayed 0. Which table or count runs out was not found.
 
 ## Checking custom squads and venues in game
 

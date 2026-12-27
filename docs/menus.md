@@ -430,6 +430,7 @@ Your screens are named `f_X`, the letters and digits of the mod's id in capitals
 ## Limits
 
 - 200 rows in a list, 1000 actions in a mod, ifs up to 6 deep, 16 screens to go back through, about 128 KB of values for all mods together.
+- 20 pictures on a screen of your own, with the one of each card. More are refused, because the game's menus stop when such a screen opens.
 - 1,572,864 bytes (1.5 MB) of the game's memory for one screen, with everything every mod adds to it. Bigger ones are refused, with the names of the mods, the screen and its size.
 - 1,800 functions in the rows of one screen, again of all mods together. A row needs one for its text, one each for `if`, `value` and `do`, and three for `toggle`, `choice` or `slider`.
   `each` needs them for every thing it repeats the row for; teams are counted, stadiums and players are taken as 40.
@@ -447,7 +448,7 @@ Measured in the running game on 2026-12-26 and 27, in memory dumps taken while s
 | A row with every field | about 280 |
 | A row with 64 options of 200 accented letters | about 26,000 |
 | A text part | about 600 |
-| A picture part | about 400, and 40,000 to 90,000 for a portrait while the screen is open. The first picture on a screen brings 342,000 of shared parts |
+| A picture part | about 400, and 40,000 to 90,000 for a portrait while the screen is open. A mod with pictures also keeps 342,000 of shared parts loaded |
 | 990 actions in `match_ended` | about 110,000, which stay for the whole game |
 
 | Tried | What happened |
@@ -459,7 +460,10 @@ Measured in the running game on 2026-12-26 and 27, in memory dumps taken while s
 | 1,795 functions in a list, opened and left twice | worked |
 | 2,070 functions | the list opens; the game crashes when it is left |
 | 20 pictures, and 8, 12, 16, 16, 20, 12, 20 on screens one after another | worked |
-| 21, 22, 24 and 56 pictures | the menus stop when the screen opens. Why is not known yet, and nothing refuses such a screen: stay at 20 or below |
+| 21, 22, 24 and 56 pictures | the menus stop when the screen opens |
+| 20 pictures with 14 rows or 20 texts, 8 pictures and 12 cards, 20 cards | worked |
+| 12 changes between the pause menu, with 1 or 6 rows of a mod, and two of the game's match screens | worked, and no memory or reference was lost |
+| 1,500 values | no heap grew: they have a place of their own |
 | 300 text parts | worked |
 
 The limits lie below what was seen to work, because what is free depends on the screen before and on the match. Where between 2,030,000 and 3,227,056 bytes a screen stops opening was not
