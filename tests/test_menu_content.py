@@ -647,6 +647,20 @@ class Findings(unittest.TestCase):
         with self.assertRaisesRegex(M.MenuError, M.PAUSE):
             M.Pack("example", {"add": {"f_INGAME_i_0100": [{"text": "A"}]}})
 
+    def test_the_look_of_a_screen_comes_without_what_needs_its_script(self):
+        gone, stays, film = A.Place(2, 5, 1), A.Place(2, 6, 1), A.Place(2 | A.Place.ACTIONS, 7, 1)
+        frames = [[gone, stays], [A.Place(1, 5), A.Place(1, 6), A.Remove(6)], [A.Place(1, 6), A.Remove(5), A.Place(2, 5, 1)], [A.Place(1, 5)]]
+        frames[0].remove(gone); M.without_leftovers(frames)
+        self.assertEqual([[(type(i).__name__, i.depth) for i in f] for f in frames], [[("Place", 6)], [("Place", 6), ("Remove", 6)], [("Place", 5)], [("Place", 5)]])
+        with tempfile.TemporaryDirectory() as t:
+            fe = archive.Archive(disc_layer.Layer(disc(Path(t), (M.LOOK,)))); m = fe.read(M.LOOK).movie
+            film.actions = [A.ClipAction(0x40000, 0, M.variables(m, _type='"MoviePlayer"'))]
+            m.frames[0][:0] = [film, A.Place(2, 90, M.character(m, "List", "item_scroller")), A.Place(2, 91, 1)]; m.frames.append([A.Place(1, 7), A.Place(1, 90), A.Place(1, 91)])
+            fe.changed[M.LOOK] = type(fe.read(M.LOOK))(M.LOOK, m, b"")
+            p = M.Pack("a", {"screens": {"s": {"title": "t"}}}); made = M.new_screen(fe, p, "s", p.screens["s"]).movie
+            self.assertNotIn("item_scroller", [i[0] for i in made.imports])
+            old = [i.depth for f in made.frames for i in f if isinstance(i, A.Place) and not i.name and i.depth in (7, 90, 91)]; self.assertEqual(old, [91, 91])
+
     def test_shared_parts_stay_loaded(self):
         """A screen that imports a package which is not there yet makes the game write to address 0."""
         with tempfile.TemporaryDirectory() as t:

@@ -844,14 +844,36 @@ def card(p: dict) -> list:
     return out
 
 
+def without_leftovers(frames) -> None:
+    """Drops the later steps of clips that were taken out: the game stops when it is to move something that is not there."""
+    there = set()
+    for items in frames:
+        kept = []
+        for i in items:
+            if isinstance(i, A.Place) and i.character >= 0: there.add(i.depth)
+            elif isinstance(i, (A.Place, A.Remove)):
+                if i.depth not in there: continue
+                if isinstance(i, A.Remove): there.discard(i.depth)
+            kept.append(i)
+        items[:] = kept
+
+
 def new_screen(fe, pack: Pack, key: str, d: dict):
     s = copy.deepcopy(fe.read(d.get("like", LOOK)))
     m, r = s.movie, layout(d)
     columns, wide, listed = r["columns"], r["column_step"], [i for t in d.get("tabs", [d]) for i in t.get("items", [])]
     s.name = screen_name(pack.owner, key)
+    # Not its lists and boxes from other packages, nor its film: they need the script that is left out, and stop the game or the menus.
+    film = lambda i: any(x.value == "MoviePlayer" for a in i.actions or [] for x in a.code)
+    others = {i[2] for i in m.imports if i[0] != "CommonComponents"}
+    m.imports = [i for i in m.imports if i[2] not in others]
+    for frames in [m.frames, *(c.frames for c in m.characters if isinstance(c, A.Sprite))]:
+        for items in frames: items[:] = [i for i in items if not (isinstance(i, A.Place) and (i.character in others or film(i)))]
+        without_leftovers(frames)
     helps = {character(m, "Help Button")}
     for items in m.frames:  # its picture stays: shapes and the clips that move them, without its rows, prompts and script
         items[:] = [i for i in items if not isinstance(i, (A.Action, A.InitAction)) and not (isinstance(i, A.Place) and (i.name or i.character in helps))]
+    without_leftovers(m.frames)
     m.exports = []
     top = max([i.depth for items in m.frames for i in items if isinstance(i, (A.Place, A.Remove))], default=0) + 1
     row = character(m, "Menu Item")
