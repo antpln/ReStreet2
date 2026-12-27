@@ -47,7 +47,7 @@ class Game:
         self.clip = Clip({"_parent": self.manager})
         for k in range(rows): self.clip[f"r_{k}"] = Clip({"topText": Clip()}, gotoAndPlay=lambda f: None, gotoAndStop=lambda f: None)
         movie = A.Movie(1, 1, 16, [[]], [None], [], [], [])
-        script = M.PARTS + M.HELPERS + f"modSpots = {rows}; modHome = \"HOME\";\n" + pack.screen("s", pack.screens[key]) + "\nmodReturn(); modStart(); modDraw();"
+        script = M.PARTS + M.DATA + M.HELPERS + f"modSpots = {rows}; modHome = \"HOME\";\n" + pack.screen("s", pack.screens[key]) + "\nmodReturn(); modStart(); modDraw();"
         code = actionscript.compile_script(movie, script)
         movie.frames[0].append(A.Action(code))
         movie = A.read(*A.write(movie))
@@ -58,6 +58,15 @@ class Game:
         a = dict(p.partition("=")[::2] for p in rest.split("&"))
         if name == "mod" and a["sub"] == "get": return f"value={self.kept.get(a['key'], '')}&has={int(a['key'] in self.kept)}"
         if name == "mod" and a["sub"] == "set": self.kept[a["key"]] = a["value"]; return "ok=1"
+        if a.get("sub") == "playername": return f"playername=Player {a['player']}"
+        if a.get("sub") == "singleplayerskills": return "playerspeed=0.5&playerpower=0.25"
+        if a.get("sub") == "getteam": return "teamid=20"
+        if a.get("sub") == "getlineup": return "count=4&player0=1&player1=2&player2=3&player3=4"
+        if a.get("sub") == "setteam": self.team = a["teamid"]
+        if a.get("sub") == "teamname": return f"teamName=Team {self.team}"
+        if name == "teaminfo" and a["sub"] == "details": return "offense=80&defense=70&overall=75"
+        if name == "audiooptions": return "value=8"
+        if a.get("sub") == "getrules": return "matchtimesecs=240&difficulty=1"
         if name == "thumb": self.pictures.append((a["name"], int(a["index"])))
         if text == "stadium?sub=venuelist": return "count=3&venueid0=4&venuestate0=0&venueid1=5&venuestate1=1&venueid2=9&venuestate2=0"
         if a.get("sub") == "details": return f"city=City {a['venueid']}&country=x"
@@ -116,10 +125,14 @@ class Packs(unittest.TestCase):
             for k in (list(d) if isinstance(d, dict) else range(len(d))):
                 yield (*at, k)
                 if isinstance(d[k], (dict, list)): yield from spots(d[k], (*at, k))
-        every = list(spots(GOOD))
-        for _ in range(4000):
-            data = copy.deepcopy(GOOD)
-            for path in rng.sample(every, rng.randint(1, 3)):
+        rich = {"values": {"wins": 1}, "screens": {"s": {"title": "t", "rows": {"columns": 2, "column_step": 200, "tabs_y": 100, "tabs_colour": "#ffffff"},
+                "tabs": [{"text": "a", "items": [{"text": "b", "toggle": "wins"}]}, {"text": "c", "items": [{"each": "teams", "text": "{team_name(item)}"}]}],
+                "parts": [{"card": {"team": 1}, "x": 1, "y": 1, "stats": ["attack"]}, {"bar": "wins", "max": 5, "x": 1, "y": 1, "colour": "#ffffff"}]}}}
+        every = {id(d): list(spots(d)) for d in (GOOD, rich)}
+        for turn in range(6000):
+            base = rich if turn % 3 == 2 else GOOD
+            data = copy.deepcopy(base)
+            for path in rng.sample(every[id(base)], rng.randint(1, 3)):
                 at = data
                 try:
                     for k in path[:-1]: at = at[k]
@@ -336,6 +349,162 @@ class Decisions(unittest.TestCase):
                 M.Pack("example", {"rulesets": {"cup": {"decide_by": invalid}}})
 
 
+class Field(Clip):
+    """A text of the game as far as fitting needs it: ten wide for a letter of size 20."""
+    def __init__(self):
+        super().__init__(text=""); self.native = {"setTextFormat": lambda look: self.update(size=look["size"])}
+    def get(self, name, other=None): return len(super().get("text") or "") * self["size"] // 2 if name == "textWidth" else super().get(name, other)
+
+
+class Layout(unittest.TestCase):
+    """Texts that fit, grids, tabs, bars, cards and what the game knows."""
+    def fit(self, words, room, size=20):
+        g = Game(M.Pack("a", {"screens": {"s": {"title": "t"}}}), "s"); field = Field(); field["size"] = size
+        return g.clip["call"]("modFit", field, words, room, size), field["size"]
+
+    def test_long_texts_shrink_then_are_shortened(self):
+        self.assertEqual(self.fit("a" * 20, 200), ("a" * 20, 20))
+        self.assertEqual(self.fit("a" * 25, 200), ("a" * 25, 16))
+        self.assertEqual(self.fit("a" * 60, 210), ("a" * 27 + "...", 14))
+        self.assertEqual(self.fit("\u00e9" * 60, 210), ("\u00e9" * 27 + "...", 14))  # letters, not bytes
+
+    def test_lines_are_counted_by_their_words(self):
+        g = Game(M.Pack("a", {"screens": {"s": {"title": "t"}}}), "s"); g.clip["modRuler"], field = Field(), Field()
+        g.clip["modRuler"]["size"] = 20
+        lines = lambda words, *room: (g.clip["call"]("modFitLines", len(g.clip["modLinesOf"]), field, words, list(room)), field["size"])
+        self.assertEqual(lines("aaaa bbbb cccc", 100, 20, 2), ("aaaa bbbb cccc", 20))
+        self.assertEqual(lines("a " * 511 + "a", 50, 20, 2)[0][-3:], "...")  # the longest value: one pass, not one for each word
+        self.assertEqual(lines("aaaa bbbb cccc", 100, 20, 1), ("aaaa bbbb cccc", 14))
+        self.assertEqual(lines("aaaa bbbb cccc dddd eeee", 100, 20, 1), ("aaaa bbbb...", 14))
+        self.assertEqual(lines("a\nb\nc", 100, 20, 2), ("a\nb...", 14))
+
+    def test_a_value_and_its_row_share_the_line(self):
+        data = {"screens": {"s": {"title": "t", "items": [{"text": "w" * 40, "value": "v" * 40}, {"text": "Short", "value": "9"}]}}}
+        g = Game(M.Pack("a", data), "s")
+        for k in range(2):
+            g.clip[f"r_{k}"]["topText"], g.clip[f"modValueText{k}"] = Field(), Field()
+        g.clip["call"]("modDraw")
+        wide = g.clip["r_0"]["topText"].get("textWidth") + g.clip["modValueText0"].get("textWidth")
+        self.assertLessEqual(wide, 267); self.assertTrue(g.labels()[0].endswith("...")); self.assertTrue(g.clip["modValue0"].endswith("..."))
+        self.assertEqual((g.labels()[1], g.clip["modValue1"], g.clip["r_1"]["topText"]["size"]), ("Short", "9", 25))
+
+    def test_a_grid_moves_every_way(self):
+        data = {"values": {"on": 0}, "screens": {"s": {"title": "t", "rows": {"columns": 3, "count": 2}, "items": [{"text": str(n)} for n in range(10)] + [{"text": "x", "toggle": "on"}]}}}
+        g = Game(M.Pack("a", data), "s", rows=6); g.clip["modColumns"] = 3
+        def at(*buttons): g.press(*buttons); return g.clip["modCursor"]
+        self.assertEqual([at("right"), at("right"), at("right"), at("left"), at("down")], [1, 2, 0, 2, 5])
+        self.assertEqual((at("down"), g.labels()), (8, [str(n) for n in range(3, 9)]))
+        self.assertEqual((at("down"), g.labels()), (10, ["6", "7", "8", "9", "x"]))  # the last line is shorter
+        self.assertEqual([at("right"), at("left"), at("down"), at("up"), at("up")], [9, 10, 1, 10, 7])
+        at("down"); g.press("next"); self.assertEqual(g.kept["a:on"], "1")  # the select button changes it
+        self.assertEqual(at("down"), 1)
+
+    def test_a_grid_says_what_it_cannot_have(self):
+        base = {"values": {"n": 0}, "screens": {"s": {"title": "t", "rows": {"columns": 2}, "items": [{"text": "a"}]}}}; rows = ("screens", "s", "rows"); item = ("screens", "s", "items", 0)
+        Packs.bad(self, item, {"text": "a", "slider": {"value": "n", "min": 0, "max": 5}}, r"items\[0\]\.slider: in a grid left and right move the cursor; use a choice", base)
+        Packs.bad(self, item, {"text": "a", "toggle": "n", "do": []}, "the select button changes a toggle", base)
+        Packs.bad(self, rows, {"columns": 7}, "columns must be a whole number from 1 to 6", base)
+        Packs.bad(self, rows, {"columns": 4, "count": 7}, "more than the 24 rows", base)
+        Packs.bad(self, rows, {"columns": 3, "column_step": 200}, "go over the right edge", base)
+        Packs.bad(self, rows, {"column_step": 200}, "say how many with columns", base)
+        Packs.bad(self, rows, {"columns": 2, "value_x": 300}, "use column_step", base)
+
+    def test_tabs_keep_their_place(self):
+        tabs = [{"text": "One", "items": [{"text": "a"}, {"text": "b", "do": [{"open": "s"}]}]}, {"text": "Two", "items": [{"each": "stadiums", "text": "{item_name}"}]}]
+        data = {"screens": {"s": {"title": "t", "tabs": tabs}}}
+        g = Game(M.Pack("a", data), "s")
+        self.assertFalse([c for c in g.clip["commands"] if "venuelist" in c])  # a tab's rows are made when it is shown
+        g.press("down"); g.clip["call"]("modPress", "r1")
+        self.assertEqual((g.labels(), g.clip["modCursor"], g.clip["modTabOn1"], g.clip["modTabOff0"], g.clip["modTabOn0"]), (["City 4", "City 9"], 0, "Two", "One", ""))
+        g.press("down"); g.clip["call"]("modPress", "r1"); self.assertEqual((g.labels(), g.clip["modCursor"]), (["a", "b"], 1))  # around, and where it was
+        g.clip["call"]("modPress", "l1"); self.assertEqual((g.clip["modTab"], g.clip["modCursor"]), (1, 1))
+        g.clip["call"]("modPress", "l1"); g.press("next")
+        self.assertEqual({k: g.manager["modStack"][0][k] for k in ("tab", "row")}, {"tab": 0, "row": 1})
+        g.press("down"); g.clip["call"]("modPress", "l1"); g.press("next")  # the other tab is at its second row now; this one opens a screen
+        places = [(t["cursor"], t["top"]) for t in g.manager["modStack"][g.manager["modDepth"] - 1]["tabs"]]
+        self.assertEqual(places[1][0], 1)  # comes back too
+        at = ("screens", "s", "tabs")
+        Packs.bad(self, at, tabs[:1], "a list of 2 to 6 tabs", data)
+        Packs.bad(self, at, [tabs[0], {"text": "x"}], r"tabs\[1\]: items is missing", data)
+        Packs.bad(self, ("screens", "s", "items"), [], "has items or tabs", data)
+
+    def test_what_a_mistake_says(self):
+        self.assertIn('"\u00c3\u00a9"', M.Pack("a", {}).expression("w", '"\u00e9"'))  # as every other text: UTF-8
+        with self.assertRaisesRegex(M.MenuError, "w: 2147483648 is too large"): M.Pack("a", {}).expression("w", 2147483648)
+        with self.assertRaisesRegex(M.MenuError, "w: .* is too large"): M.Pack("a", {}).expression("w", "1 + 99999999999")
+        data = {"texts": {"hi": {"en": "OK", "nl": "{oops}"}}, "screens": {"s": {"title": "@hi"}}}
+        with self.assertRaisesRegex(M.MenuError, r"menus.texts.hi.nl: there is no value 'oops'"): Game(M.Pack("a", data), "s")
+
+    def test_a_hidden_bar_asks_nothing(self):
+        data = {"screens": {"s": {"title": "t", "parts": [{"card": {"team": 3}, "x": 1, "y": 1, "stats": ["attack"], "if": False}]}}}
+        self.assertFalse([c for c in Game(M.Pack("a", data), "s").clip["commands"] if "setteam" in c])
+
+    def test_bars(self):
+        data = {"values": {"n": 30}, "screens": {"s": {"title": "t", "items": [{"text": "a", "do": [{"set": {"n": "n + 60"}}]}], "parts": [{"bar": "n", "max": 60, "x": 1, "y": 1, "if": "n < 100"}]}}}
+        g = Game(M.Pack("a", data), "s"); g.clip["modBar0"] = Clip({"fill": Clip()}); shown = lambda: (g.clip["modBar0"]["_visible"], g.clip["modBar0"]["fill"].get("_xscale"))
+        g.clip["call"]("modDraw"); self.assertEqual(shown(), (True, 50))
+        g.press("next"); self.assertEqual(shown(), (True, 100))
+        g.press("next"); self.assertEqual(shown()[0], False)
+        at = ("screens", "s", "parts", 0)
+        Packs.bad(self, at, {"bar": "n", "x": 1, "y": 1}, r"parts\[0\]: max is missing", data)
+        Packs.bad(self, at, {"bar": "n", "max": 0, "x": 1, "y": 1}, "max must be above 0", data)
+        Packs.bad(self, at, {"bar": "m", "max": 5, "x": 1, "y": 1}, r"parts\[0\]\.bar: there is no value 'm'", data)
+
+    def test_cards(self):
+        data = {"screens": {"s": {"title": "t", "parts": [{"card": {"player": {"value": 7}}, "x": 1, "y": 1, "stats": ["speed", "power"]}, {"text": "After", "x": 1, "y": 1}]}}}
+        pack = M.Pack("a", data); g = Game(pack, "s")
+        self.assertEqual([len(M.card(p)) for p in data["screens"]["s"]["parts"][:1]], [6])
+        self.assertEqual([g.clip[f"modField{n}"] for n in range(7)], ["", "Player 7", "~kPLAYER_STAT_SPEED", "", "~kPLAYER_STAT_POWER", "", "After"])
+        self.assertEqual([(b["clip"], b["part"]) for b in g.clip["modBars"]], [("modBar3", .5), ("modBar5", .25)])
+        self.assertEqual([p["clip"] for p in g.clip["modPictures"]], ["modPicture0"])
+        self.assertEqual(sum("singleplayerskills" in c for c in g.clip["commands"]), 1)  # asked for once
+        at = ("screens", "s", "parts", 0)
+        Packs.bad(self, at, {"card": {"stadium": 1}, "x": 1, "y": 1}, "unknown field 'stadium'; it can have player, team", data)
+        Packs.bad(self, at, {"card": {"team": 1}, "x": 1, "y": 1, "stats": ["speed"]}, "stats must be a list of attack, defence, rating", data)
+
+    def test_what_the_game_knows(self):
+        text = "{player_speed(7)} {team_name(3)} {team_attack(3)} {setting_music} {setting_seconds}"
+        data = {"values": {}, "screens": {"s": {"title": "t", "items": [{"text": text}]}}}
+        g = Game(M.Pack("a", data), "s"); self.assertEqual(g.labels(), ["50 Team 3 80 8 240"])
+        sent = [c for c in g.clip["commands"] if "setteam" in c or "setlineup" in c]
+        self.assertEqual(sent, ["teaminfo?sub=setteam&side=0&teamid=3", "teaminfo?sub=setteam&side=0&teamid=20",  # the side is as it was
+                                "playerinfo?sub=setlineup&side=0&count=4&player0=1&player1=2&player2=3&player3=4"])
+        at = ("screens", "s", "items", 0, "text")
+        Packs.bad(self, at, "{player_speed}", r"say which player, such as player_speed\(20\)", data)
+        Packs.bad(self, ("on",), {"goal": [{"sound": "kA_B"}, {"if": "setting_music", "then": []}]}, "not in menus.on", data)
+        mine = {"values": {"team_name": "Mine"}, "screens": {"s": {"title": "t", "items": [{"text": "{team_name}"}]}}}
+        self.assertEqual(Game(M.Pack("a", mine), "s").labels(), ["Mine"])  # a mod's own value of that name comes first
+
+    def test_each_language_and_the_one_left_out(self):
+        data = {"texts": {"hi": {"en": "Hello", "nl": "Hallo", "es": "Hola"}}, "screens": {"s": {"title": "t", "items": [{"text": "@hi"}]}}}
+        g = Game(M.Pack("a", data), "s"); said = []
+        for n in range(6): g.manager["setLanguage"] = n; g.clip["call"]("modDraw"); said += g.labels()
+        self.assertEqual(said, ["Hello", "Hello", "Hello", "Hola", "Hello", "Hallo"])
+        Packs.bad(self, ("texts", "hi"), {"nl": "Hallo"}, r"texts\.hi: en is missing", data)
+
+    def test_a_scrolling_list_says_so(self):
+        g = Game(M.Pack("a", {"screens": {"s": {"title": "t", "items": [{"text": str(n)} for n in range(4)]}}}), "s", rows=2)
+        for n in ("modAbove", "modBelow"): g.clip[n] = Clip()
+        shown = lambda: (g.clip["modAbove"]["_visible"], g.clip["modBelow"]["_visible"])
+        g.clip["call"]("modDraw"); seen = [shown()]
+        for _ in range(3): g.press("down"); seen.append(shown())
+        self.assertEqual(seen, [(False, True), (False, True), (True, True), (True, False)])
+
+    def test_a_screen_is_built(self):
+        from test_aptfile import sample
+        class Front:
+            def read(self, name): return archive.Screen(name, sample(), b"..\x66\x99\x99\xff..\x66\xcc\xcc\xff")
+        data = {"screens": {"s": {"title": "t", "rows": {"columns": 2, "count": 3}, "tabs": [{"text": "A", "items": [{"text": "a", "value": "b"}]}, {"text": "B", "items": []}],
+                                  "parts": [{"card": {"team": 1}, "x": 1, "y": 1}, {"bar": 1, "max": 2, "x": 1, "y": 1}, {"text": "a", "x": 1, "y": 1, "lines": 2}]}}}
+        s = M.new_screen(Front(), M.Pack("a", data), "s", data["screens"]["s"])
+        names = [i.name for i in s.movie.frames[0] if isinstance(i, A.Place) and i.name]
+        for name in ("r_5", "modValueText5", "modPicture0", "modText1", "modBar3", "modBar8", "modText9", "modAbove", "modBelow", "modMeter", "modRuler", "modTabOnText1", "modTabMark1"): self.assertIn(name, names)
+        self.assertNotIn("r_6", names)
+        depths = [i.depth for i in s.movie.frames[0] if isinstance(i, A.Place)]; self.assertEqual(len(depths), len(set(depths)))
+        A.read(*A.write(s.movie))
+        self.assertEqual(M.bar_parts(Front()).shapes, b".." + b"\xff" * 4 + b".." + b"\xff" * 4)
+
+
 class Events(unittest.TestCase):
     def test_what_happens_reaches_every_mod(self):
         one = M.Pack("one", {"values": {"goals": 0, "last": "", "seen": 0, "paused": 0, "ended": 0}, "on": {
@@ -383,7 +552,7 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
-        self.assertEqual(found, 15)
+        self.assertEqual(found, 17)
 
     def test_roundtrip_fixture_uses_the_watch_match_and_saves_only_after_results(self):
         import contextlib
@@ -445,7 +614,7 @@ class Findings(unittest.TestCase):
             OnPressButton = function (c, b) { pressed = b; };
         """))]
         M.extend(M.PAUSE, movie, [(pack, pack.add[M.PAUSE])])
-        self.assertEqual([i.depth for i in movie.frames[2] if isinstance(i, A.Remove)], [2])
+        self.assertEqual([i.depth for i in movie.frames[2] if isinstance(i, A.Remove)], [2, 3, 4, 5])  # the arrows, the watching clip and the value
         for juggling in (True, False):
             clip = Clip({"_parent": Clip(), "isJugglingMinigame": juggling,
                          "r_0": Clip({"topText": Clip(), "cp_label": "Resume"}, gotoAndPlay=lambda f: None, gotoAndStop=lambda f: None)})
@@ -477,6 +646,41 @@ class Findings(unittest.TestCase):
             M.Pack("example", {"add": {M.PAUSE: [{"text": "A", "each": "teams"}]}})
         with self.assertRaisesRegex(M.MenuError, M.PAUSE):
             M.Pack("example", {"add": {"f_INGAME_i_0100": [{"text": "A"}]}})
+
+    def test_new_clips_are_over_the_masks(self):
+        m = A.Movie(1, 1, 16, [[A.Place(2, 5, 1), A.Place(2 | A.Place.CLIP_DEPTH, 3, 1, clip_depth=9)], [A.Remove(5)]], [None], [], [], [])
+        self.assertEqual(M.above(m), 10); m.frames[1].append(A.Remove(12)); self.assertEqual(M.above(m), 13)
+        self.assertEqual(M.above(A.Movie(1, 1, 16, [[]], [None], [], [], [])), 1)
+
+    def test_the_look_of_a_screen_comes_without_what_needs_its_script(self):
+        gone, stays, film = A.Place(2, 5, 1), A.Place(2, 6, 1), A.Place(2 | A.Place.ACTIONS, 7, 1)
+        frames = [[gone, stays], [A.Place(1, 5), A.Place(1, 6), A.Remove(6)], [A.Place(1, 6), A.Remove(5), A.Place(2, 5, 1)], [A.Place(1, 5)]]
+        frames[0].remove(gone); M.without_leftovers(frames)
+        self.assertEqual([[(type(i).__name__, i.depth) for i in f] for f in frames], [[("Place", 6)], [("Place", 6), ("Remove", 6)], [("Place", 5)], [("Place", 5)]])
+        with tempfile.TemporaryDirectory() as t:
+            fe = archive.Archive(disc_layer.Layer(disc(Path(t), (M.LOOK,)))); m = fe.read(M.LOOK).movie
+            film.actions = [A.ClipAction(0x40000, 0, M.variables(m, _type='"MoviePlayer"'))]
+            m.frames[0][:0] = [film, A.Place(2, 90, M.character(m, "List", "item_scroller")), A.Place(2, 91, 1)]; m.frames.append([A.Place(1, 7), A.Place(1, 90), A.Place(1, 91)])
+            fe.changed[M.LOOK] = type(fe.read(M.LOOK))(M.LOOK, m, b"")
+            p = M.Pack("a", {"screens": {"s": {"title": "t"}}}); made = M.new_screen(fe, p, "s", p.screens["s"]).movie
+            self.assertNotIn("item_scroller", [i[0] for i in made.imports])
+            old = [i.depth for f in made.frames for i in f if isinstance(i, A.Place) and not i.name and i.depth in (7, 90, 91)]; self.assertEqual(old, [91, 91])
+
+    def test_shared_parts_stay_loaded(self):
+        """A screen that imports a package which is not there yet makes the game write to address 0."""
+        with tempfile.TemporaryDirectory() as t:
+            layer = disc_layer.Layer(disc(Path(t), ("CommonComponents", "f_MAIN_i_0100"), match=True))
+            a = archive.Archive(layer, "IG"); before = a.read("CommonComponents").pack()
+            M.keep_loaded(a); self.assertEqual(a.read("CommonComponents").pack(), before)  # nothing to keep
+            for name in (M.BARS, M.ARROWS):
+                s = copy.deepcopy(a.read("f_MAIN_i_0100")); s.name = name; a.put(s)
+            M.keep_loaded(a)
+            m = a.read("CommonComponents").movie
+            held = [i.name for i in m.frames[0] if isinstance(i, A.Place) and (i.name or "").startswith("modKept_")]
+            self.assertEqual(held, ["modKept_modbars", "modKept_modarrows"])
+            depths = [i.depth for i in m.frames[0] if isinstance(i, A.Place)]; self.assertEqual(len(depths), len(set(depths)))
+            code = [x.value for i in m.frames[0] if isinstance(i, A.Action) for x in i.code]
+            for name in (M.BARS, M.ARROWS): self.assertIn(name + ".swf", str(code) + str(m.constants if hasattr(m, "constants") else ""))
 
     def test_a_folders_name_cannot_become_script(self):
         for owner in ('a"); command("x', "back\\slash", "Street Team", "é&=:%", "x" * 300):

@@ -22,7 +22,7 @@ from archive import Archive  # noqa: E402
 
 MENUS_VERSION = 1
 LOOK = "f_MAIN_i_0350"  # the screen a new one takes its picture from unless it says "like"
-PARTS = "".join((TOOLS / "apt" / f"menu_{n}.as").read_text(encoding="utf-8") for n in ("values", "parts"))
+PARTS = "".join((TOOLS / "apt" / f"menu_{n}.as").read_text(encoding="utf-8") for n in ("values", "parts", "data"))
 EVENTS = "".join((TOOLS / "apt" / f"menu_{n}.as").read_text(encoding="utf-8") for n in ("values", "events"))
 SOUNDS = re.compile(r"k[A-Z][A-Z0-9_]{1,40}\Z")
 KEY = re.compile(r"[a-z][a-z0-9]{0,15}\Z")
@@ -31,6 +31,7 @@ SCREEN = re.compile(r"f_[A-Za-z0-9]+_i_[A-Za-z0-9]+\Z")
 FUNCTIONS = {"min": 2, "max": 2, "int": 1}
 SIGNS = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "!", "?", ":", "(", ")", ","}
 MAX_ROWS, MAX_TEXT, MAX_DEPTH, MAX_ACTIONS = 200, 200, 6, 1000
+MAX_TABS, MAX_SPOTS = 6, 24  # tabs of a screen, rows on the screen at once
 BACK = {"MAIN": "MAIN:0100:f_bg_default:MAIN"}
 
 
@@ -125,7 +126,7 @@ class Pack:
         for key, s in self.screens.items():
             where = f"menus.screens.{key}"
             if not KEY.match(key): raise MenuError(f"{where}: a screen's name is lowercase letters and digits (up to 16)")
-            fields(where, s, {"title", "like", "background", "rows", "items", "parts", "open", "prompts"}, ("title",))
+            fields(where, s, {"title", "like", "background", "rows", "items", "tabs", "parts", "open", "prompts"}, ("title",))
             if "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default")
         for key, s in self.screens.items(): self.screen(f"menus.screens.{key}", s)  # they can lead to each other
         self.add = fields("menus.add", d.get("add", {}), d.get("add", {}))
@@ -160,10 +161,15 @@ class Pack:
         except UnicodeEncodeError as e: raise MenuError(f"{where}: the game's fonts have no {text[e.start]!r}") from None
         return text
 
+    def held(self, where, number):
+        if not abs(number) <= 0x7FFFFFFF: raise MenuError(f"{where}: {number} is too large; the game's numbers go up to 2147483647")
+
     def expression(self, where, text) -> str:
         """As script; raises for anything but numbers, texts, the mod's values, FUNCTIONS and SIGNS."""
         if isinstance(text, bool): return "1" if text else "0"
-        if isinstance(text, (int, float)): return f"(0 - {-text})" if text < 0 else str(text)
+        if isinstance(text, (int, float)):
+            self.held(where, text)
+            return f"(0 - {-text})" if text < 0 else str(text)
         if not isinstance(text, str) or not text.strip() or len(text) > 500: raise MenuError(f"{where} must be an expression, such as \"wins > 3\"")
         out, k, last = [], 0, ""
         while k < len(text):
@@ -171,19 +177,24 @@ class Pack:
             if not m or text.startswith(("//", "/*"), k): raise MenuError(f"{where}: {text[k]!r} cannot be used in an expression")
             k, kind, word = m.end(), m.lastgroup, m[0]
             if not kind: continue
-            if kind == "text": self.plain(where, actionscript.unquote(word)); out.append(word)
-            elif kind == "number": out.append(word)
+            if kind == "text": out.append(quoted(self.plain(where, actionscript.unquote(word))))
+            elif kind == "number": self.held(where, float(word)); out.append(word)
             elif kind == "sign":
                 if word not in SIGNS: raise MenuError(f"{where}: {word!r} cannot be used in an expression" + ("; compare with ==" if word == "=" else ""))
                 out.append(word)
             elif word in ("true", "false"): out.append("1" if word == "true" else "0")
             elif word in FUNCTIONS: out.append({"int": "int"}.get(word, f"mod_{word}"))
             elif word in self.values: out.append(f'modV["{self.scope}{word}"]')
+            elif word in GAME_WORDS:
+                if self.event: raise MenuError(f"{where}: {word} is known only in screens and rows, not in menus.on")
+                script, of = GAME_WORDS[word]
+                if of and not re.match(r"\s*\(", text[k:]): raise MenuError(f"{where}: say which {of}, such as {word}(20)")
+                out.append(script)
             elif word in ("item", "item_name") and self.each: out.append(f"this.{word}")
             elif word in EVENT_WORDS and self.event: out.append(f"modHappened.{word[6:]}")
             elif word in EVENT_WORDS: raise MenuError(f"{where}: {word} is known only in menus.on")
             elif word in RESULTS: self.results.add(word); out.append(f'modV["{word}"]')
-            else: raise MenuError(f"{where}: there is no value {word!r}; menus.values has {', '.join(sorted(self.values)) or 'none'}")
+            else: raise MenuError(f"{where}: there is no value {word!r}; menus.values has {', '.join(sorted(self.values)) or 'none'}; the game's own begin with player_, team_ and setting_ (docs/menus.md)")
         script = "(" + " ".join(out) + ")"
         depth = 0
         for w in out:
@@ -201,9 +212,10 @@ class Pack:
         if text.startswith("@"):
             if text[1:] not in self.texts: raise MenuError(f"{where}: menus.texts has no {text[1:]!r}")
             langs = self.texts[text[1:]]
-            out = self.filled(where, langs["en"])
+            own = f"menus.texts.{text[1:]}"  # where a mistake is
+            out = self.filled(f"{own}.en", langs["en"])
             for l, t in langs.items():
-                if l != "en" and t != langs["en"]: out = f"(_parent.setLanguage == _parent.{LANGUAGES[l]} ? {self.filled(where, t)} : {out})"
+                if l != "en" and t != langs["en"]: out = f"(_parent.setLanguage == _parent.{LANGUAGES[l]} ? {self.filled(f"{own}.{l}", t)} : {out})"
             return out
         return self.filled(where, text)
 
@@ -378,7 +390,7 @@ class Pack:
         raise MenuError(f"{where}: there is no screen {to!r}; menus.screens has {', '.join(sorted(self.screens)) or 'none'}, or name one of the game's (f_MAIN_i_0300)")
 
     # -- rows
-    def rows_script(self, where, rows, native=None) -> str:
+    def rows_script(self, where, rows, native=None, grid=False) -> str:
         if not isinstance(rows, list) or len(rows) > MAX_ROWS: raise MenuError(f"{where} must be a list of up to {MAX_ROWS} rows")
         out = []
         for n, r in enumerate(rows):
@@ -393,6 +405,9 @@ class Pack:
             if "value" in r: f["value"] = f"return {self.text(f'{w}.value', r['value'])};"
             special = [k for k in ("toggle", "choice", "slider") if k in r]
             if len(special) > 1 or special and "value" in r: raise MenuError(f"{w}: a row has one of value, toggle, choice and slider")
+            if grid and special:  # left and right belong to the cursor
+                if special[0] == "slider": raise MenuError(f"{w}.slider: in a grid left and right move the cursor; use a choice, which the select button changes, or leave out rows.columns")
+                if "do" in r: raise MenuError(f"{w}: in a grid the select button changes a {special[0]}, so it cannot have do too")
             if special:
                 kind, s = special[0], r[special[0]]
                 name = s if kind == "toggle" else fields(f"{w}.{kind}", s, {"value", "options"} if kind == "choice" else {"value", "min", "max", "step"},
@@ -439,40 +454,83 @@ class Pack:
         """Everything of a screen but its picture, as script."""
         self.results = set()
         if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
-        r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x"})
-        for k in ("x", "y", "value_x"):
+        r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x", "columns", "column_step", "scroll_x", "tabs_y", "tabs_colour"})
+        for k in ("x", "y", "value_x", "scroll_x", "tabs_y"):
             if k in r: number(f"{where}.rows.{k}", r[k], 0, 640)
+        if "tabs_colour" in r: colour(f"{where}.rows.tabs_colour", r["tabs_colour"])
         if "step" in r: number(f"{where}.rows.step", r["step"], 8, 200)
         if "count" in r and (type(r["count"]) is not int or not 1 <= r["count"] <= 14): raise MenuError(f"{where}.rows.count must be a whole number from 1 to 14")
-        texts, pictures = [], []
-        for n, p in enumerate(s.get("parts", []) if isinstance(s.get("parts", []), list) else [None]):
+        columns = r.get("columns", 1)
+        if type(columns) is not int or not 1 <= columns <= 6: raise MenuError(f"{where}.rows.columns must be a whole number from 1 to 6")
+        if "column_step" in r:
+            number(f"{where}.rows.column_step", r["column_step"], 40, 640)
+            if columns < 2: raise MenuError(f"{where}.rows.column_step is the distance between the columns of a grid; say how many with columns")
+        if columns > 1 and "value_x" in r: raise MenuError(f"{where}.rows.value_x: in a grid a value ends where its column does; use column_step")
+        if columns * r.get("count", 4) > MAX_SPOTS: raise MenuError(f"{where}.rows: {r.get('count', 4)} lines of {columns} are more than the {MAX_SPOTS} rows there can be on the screen at once; lower count or columns")
+        g = layout(s)
+        if columns > 1 and g["x"] + columns * g["column_step"] > 660: raise MenuError(f"{where}.rows: {columns} columns {g['column_step']} apart from x {g['x']} go over the right edge (640); lower column_step or x")
+        texts, pictures, bars, parts = [], [], [], s.get("parts", [])
+        if not isinstance(parts, list): raise MenuError(f"{where}.parts must be a list")
+        flat = 0  # the parts' numbers are those of the fields; a card is several
+        for n, p in enumerate(parts):
             w = f"{where}.parts[{n}]"
-            if isinstance(p, dict) and "picture" in p:
-                fields(w, p, {"picture", "x", "y", "width", "height", "if"}, ("x", "y"))
-                for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 8, 640), ("height", 8, 480)):
-                    if k in p: number(f"{w}.{k}", p[k], low, high)
+            shown = lambda: self.expression(f"{w}.if", p["if"]) if "if" in p else "1"
+            kind = next((k for k in ("picture", "bar", "card") if isinstance(p, dict) and k in p), "text")
+            fields(w, p, *PART_FIELDS[kind])
+            for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 120 if kind == "card" else 8, 640), ("height", 4 if kind == "bar" else 8, 480), ("size", 8, 80)):
+                if k in p: number(f"{w}.{k}", p[k], low, high)
+            for k in ("colour", "back"):
+                if k in p: colour(f"{w}.{k}", p[k])
+            if kind == "picture":
                 of = fields(f"{w}.picture", p["picture"], PICTURES)
                 if len(of) != 1: raise MenuError(f"{w}.picture must be one of {', '.join(PICTURES)}, such as {{\"team\": \"Brazil\"}}")
                 (kind, what), = of.items()
-                shown = self.expression(f"{w}.if", p["if"]) if "if" in p else "1"
-                texts.append('function () { return ""; }')  # the parts' numbers are those of the fields
-                pictures.append(f'{{clip: "modPicture{n}", last: 0 - 1, shown: function () {{ return {shown}; }}, index: function () {{ return {self.thing(f"{w}.picture.{kind}", kind, what)}; }}}}')
-                continue
-            fields(w, p, {"text", "x", "y", "width", "size", "lines", "colour", "align", "if"}, ("text", "x", "y"))
-            if "lines" in p and (type(p["lines"]) is not int or not 1 <= p["lines"] <= 20): raise MenuError(f"{w}.lines must be a whole number from 1 to 20")
-            for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 8, 640), ("size", 8, 80)):
-                if k in p: number(f"{w}.{k}", p[k], low, high)
-            if "colour" in p: colour(f"{w}.colour", p["colour"])
-            if p.get("align", "left") not in ALIGN: raise MenuError(f"{w}.align must be left, right or centre")
-            t = self.text(f"{w}.text", p["text"])
-            texts.append(f"function () {{ return {self.expression(f'{w}.if', p['if']) + ' ? ' + t + ' : ' + quoted('') if 'if' in p else t}; }}")
+                made = [("picture", shown(), self.thing(f"{w}.picture.{kind}", kind, what))]
+            elif kind == "bar":
+                if isinstance(p["max"], (int, float)) and not p["max"] > 0: raise MenuError(f"{w}.max must be above 0: it is what a full bar stands for")
+                made = [("bar", shown(), self.expression(f"{w}.bar", p["bar"]), self.expression(f"{w}.max", p["max"]))]
+            elif kind == "card":
+                of = fields(f"{w}.card", p["card"], CARDS)
+                if len(of) != 1: raise MenuError(f"{w}.card must be a player or a team, such as {{\"team\": \"Brazil\"}}")
+                (kind, what), = of.items()
+                stats = p.get("stats", list(CARDS[kind]))
+                if not isinstance(stats, list) or not stats or any(not isinstance(x, str) or x not in CARDS[kind] for x in stats) or len(set(stats)) < len(stats):
+                    raise MenuError(f"{w}.stats must be a list of {', '.join(CARDS[kind])}, each at most once")
+                made, index = [], self.thing(f"{w}.card.{kind}", kind, what)
+                for piece in card(p):
+                    if "picture" in piece: made.append(("picture", shown(), index))
+                    elif "bar" in piece: made.append(("bar", shown(), f"mod_{kind}_{piece['bar']}({index})", "100"))
+                    else: made.append(("text", shown(), f"mod_{kind}_name({index})" if piece["text"] == "name" else quoted(CARDS[kind][piece["text"]])))
+            else:
+                if "lines" in p and (type(p["lines"]) is not int or not 1 <= p["lines"] <= 20): raise MenuError(f"{w}.lines must be a whole number from 1 to 20")
+                if not isinstance(p.get("align", "left"), str) or p.get("align", "left") not in ALIGN: raise MenuError(f"{w}.align must be left, right or centre")
+                made = [("text", shown(), self.text(f"{w}.text", p["text"]))]
+            for kind, when, *what in made:
+                texts.append(f"function () {{ return {what[0] if when == '1' else f'{when} ? {what[0]} : ' + quoted('')}; }}" if kind == "text" else 'function () { return ""; }')
+                if kind == "picture": pictures.append(f'{{clip: "modPicture{flat}", last: 0 - 1, shown: function () {{ return {when}; }}, index: function () {{ return {what[0]}; }}}}')
+                if kind == "bar": bars.append(f'{{clip: "modBar{flat}", shown: function () {{ return {when}; }}, value: function () {{ return {what[0]}; }}, max: function () {{ return {what[1]}; }}}}')
+                flat += 1
+        if "tabs" in s:
+            tabs = s["tabs"]
+            if "items" in s: raise MenuError(f"{where}: a screen has items or tabs; put the items into one of the tabs")
+            if not isinstance(tabs, list) or not 2 <= len(tabs) <= MAX_TABS: raise MenuError(f"{where}.tabs must be a list of 2 to {MAX_TABS} tabs, each with text and items")
+            made = []
+            for n, t in enumerate(tabs):
+                w = f"{where}.tabs[{n}]"
+                fields(w, t, {"text", "items"}, ("text", "items"))
+                made.append(f"{{text: function () {{ return {self.text(f'{w}.text', t['text'])}; }}, rows: function () {{ return {self.rows_script(f'{w}.items', t['items'], grid=columns > 1)}; }}}}")
+            rows = f"modTabs = [{', '.join(made)}]; modShowTab(0);"
+        else: rows = f"modRows = {self.rows_script(f'{where}.items', s.get('items', []), grid=columns > 1)};"
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
-        rest = [f"modRows = {self.rows_script(f'{where}.items', s.get('items', []))};", f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];",
+        rest = [rows, f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];", f"modBars = [{', '.join(bars)}];",
                 f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"]
         return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
 
+# What a part can have, and what it must.
+PART_FIELDS = {"picture": ({"picture", "x", "y", "width", "height", "if"}, ("x", "y")), "bar": ({"bar", "max", "x", "y", "width", "height", "colour", "back", "if"}, ("max", "x", "y")),
+               "card": ({"card", "x", "y", "width", "stats", "colour", "if"}, ("x", "y")), "text": ({"text", "x", "y", "width", "size", "lines", "colour", "align", "if"}, ("text", "x", "y"))}
 RULE_FIELDS = {"hooks", "decide_by", "difficulty", "end", "target", "seconds", "head_start", "ball"}
 ENDS = {"time": 5, "goals": 5, "gamebreaker points": 4, "trick points": 10000, "goal difference": 2, "back to basics": 5, "panna": 4}  # and the usual target
 DIFFICULTY = ("easy", "medium", "hard", "super hard")
@@ -487,7 +545,18 @@ AFTER_MATCH, RESULT = "f_INGAME_i_1000", TOOLS / "apt" / "menu_result.as"
 EVENT_NAMES = ("screen_opened", "screen_closed", "match_started", "match_paused", "match_resumed", "goal", "match_ended")
 EVENT_WORDS = ("event_screen", "event_side", "event_home_goals", "event_away_goals")
 ALIGN = {"left": 0, "right": 1, "centre": 2}
-LANGUAGES = {"en": "LANGUAGE_FE_ENGLISH", "fr": "LANGUAGE_FE_FRENCH", "de": "LANGUAGE_FE_GERMAN", "es": "LANGUAGE_FE_SPANISH", "it": "LANGUAGE_FE_ITALIAN"}
+LANGUAGES = {"en": "LANGUAGE_FE_ENGLISH", "fr": "LANGUAGE_FE_FRENCH", "de": "LANGUAGE_FE_GERMAN", "es": "LANGUAGE_FE_SPANISH", "it": "LANGUAGE_FE_ITALIAN", "nl": "LANGUAGE_FE_DUTCH"}
+# What the game knows, as script, and what each has to be told: a player's or a team's number. Stats go from 0 to 100 (tools/apt/menu_data.as).
+PLAYER = ("speed", "shot", "tricks", "defence", "power", "rating")
+TEAM = ("attack", "defence", "rating")
+GAME_WORDS = {**{f"player_{k}": (f"mod_player_{k}", "player") for k in ("name", "position", *PLAYER)}, **{f"team_{k}": (f"mod_team_{k}", "team") for k in ("name", *TEAM)},
+              **{f"setting_{k}": (f'modSetting("audio", {n})', "") for k, n in (("music", 0), ("effects", 1), ("ambience", 2), ("display", 3))},
+              "setting_widescreen": ('modSetting("visual", 0)', ""),
+              **{f"setting_{k}": (f'modRule("{v}")', "") for k, v in (("difficulty", "difficulty"), ("end", "endgame"), ("target", "goalstowin"), ("seconds", "matchtimesecs"), ("ball", "gameball"))}}
+# The stats a card shows unless it says which, and the game's own words for them.
+CARDS = {"player": {"speed": "~kPLAYER_STAT_SPEED", "shot": "~kPLAYER_STAT_SHOT", "tricks": "~kPLAYER_STAT_TRICKS", "defence": "~kPLAYER_STAT_DEFENCE", "power": "~kPLAYER_STAT_POWER"},
+         "team": {"attack": "~kTEAM_OFFENSE", "defence": "~kTEAM_DEFENSE", "rating": "~kCT_SUB_TEAM_RATING"}}
+DATA = "".join(f"function mod_{of}_{k}(n) {{ return mod{of.capitalize()}(n).{k}; }}\n" for of, stats in (("player", ("name", "position", *PLAYER)), ("team", ("name", *TEAM))) for k in stats)
 HELPERS = "function mod_min(a, b) { return a < b ? a : b; }\nfunction mod_max(a, b) { return a > b ? a : b; }\n"
 
 
@@ -525,9 +594,13 @@ def schema() -> dict:
               each={"oneOf": [{"enum": ["teams", "stadiums"]}, obj(("players",), players=thing)]}, **{"if": expr})
     rows = {"type": "array", "items": ref("row"), "maxItems": MAX_ROWS}
     shown = {"oneOf": [obj((k,), **{k: thing}) for k in PICTURES]}
-    part = {"oneOf": [obj(("picture", "x", "y"), picture=shown, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}), obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), lines={"type": "integer", "minimum": 1, "maximum": 20}, colour=ink, align={"enum": list(ALIGN)}, **{"if": expr})]}
+    part = {"oneOf": [obj(("picture", "x", "y"), picture=shown, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}), obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), lines={"type": "integer", "minimum": 1, "maximum": 20}, colour=ink, align={"enum": list(ALIGN)}, **{"if": expr}),
+        obj(("bar", "max", "x", "y"), bar=expr, max=expr, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(4, 480), colour=ink, back=ink, **{"if": expr}),
+        *(obj(("card", "x", "y"), card=obj((k,), **{k: thing}), x=num(0, 640), y=num(0, 480), width=num(120, 640), colour=ink,
+              stats={"type": "array", "items": {"enum": list(of)}, "minItems": 1, "uniqueItems": True}, **{"if": expr}) for k, of in CARDS.items())]}
     screen = obj(("title",), title=text, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
-                 rows=obj(x=num(0, 640), y=num(0, 640), step=num(8, 200), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
+                 tabs={"type": "array", "items": obj(("text", "items"), text=text, items=rows), "minItems": 2, "maxItems": MAX_TABS, "description": "groups of rows in place of items; L1 and R1 change between them"},
+                 rows=obj(columns={"type": "integer", "minimum": 1, "maximum": 6, "description": "above 1, a grid"}, column_step=num(40, 640), scroll_x=num(0, 640), tabs_y=num(0, 640), tabs_colour=ink, x=num(0, 640), y=num(0, 640), step=num(8, 200), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
     clip = obj(x=num(-2000, 2000), y=num(-2000, 2000), scale=num(0.01, 20), colour=ink, visible={"type": "boolean"}, text=text)
     return {**obj(version={"type": "integer", "minimum": 1, "maximum": MENUS_VERSION}, values=names({"type": ["number", "boolean", "string"]}),
@@ -630,14 +703,19 @@ class Menus:
             for name, c in p.change.items():
                 target = archives[change_archive(name)]
                 s = target.read(name); change(name, s.movie, c, p); target.put(s)
-            if SHARED not in fe and any("picture" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
+            if SHARED not in fe and any("picture" in x or "card" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
+            if BARS not in fe and p.screens: fe.put(bar_parts(fe))
+            if ARROWS not in fe and p.screens: fe.put(arrow_parts(fe))
             for key, d in p.screens.items(): fe.put(new_screen(fe, p, key, d))
             for name, rows in p.add.items(): added.setdefault(name, []).append((p, rows))
         for name, more in added.items():
             target = archives[change_archive(name)]
+            if ARROWS not in target: target.put(arrow_parts(fe))
             s = target.read(name); extend(name, s.movie, more); target.put(s)
         self.sizes = {}
-        for target in archives.values(): self.sizes.update(target.save())
+        for target in archives.values():
+            keep_loaded(target)
+            self.sizes.update(target.save())
         waiting = [p for p in self.packs if p.on]
         # The screen manager starts and stops score observation even without menu listeners.
         if waiting or any(p.live_goals for p in self.packs):
@@ -654,6 +732,19 @@ class Menus:
             s = ig.read(AFTER_MATCH)
             s.movie.frames[0].append(A.Action(compiled(AFTER_MATCH, s.movie, RESULT.read_text(encoding="utf-8"))))
             ig.put(s); self.sizes.update(ig.save())
+
+
+def keep_loaded(archive) -> None:
+    """The shared parts stay loaded from the start, each in a clip of the screen manager, as the game loads its button icons. When a screen imports a
+    package that is not there yet, the game puts it into no clip at all: it writes to address 0 and stops, at once or some screens later."""
+    names = [n for n in (SHARED, BARS, ARROWS) if n in archive]
+    if not names: return
+    s = archive.read("CommonComponents"); m = s.movie
+    m.characters.append(A.Sprite([[]])); empty = len(m.characters) - 1
+    top = above(m)
+    for n, name in enumerate(names): m.frames[0].append(place(top + n, empty, 0, 0, f"modKept_{name}"))
+    m.frames[0].append(A.Action(actionscript.compile_script(m, "".join(f'command("{name}.swf", modKept_{name});' for name in names))))
+    archive.put(s)
 
 
 def character(movie, name, package="CommonComponents"):
@@ -693,15 +784,103 @@ def picture(movie, depth, name, kind, x, y, width, height):
     return place(depth, len(movie.characters) - 1, x, y, name)
 
 
+# A flat quad for bars and marks, and the arrow of the game's scroll bar. Each in a small package of its own, as the pictures are.
+BARS, FLAT, FLAT_COLOURS = "modbars", (0.65, -0.3, 20.85, 26.95), ("669999ff", "66ccccff")  # x, y, width and height; an outer and an inner quad
+ARROWS, ARROW = "modarrows", (39.9, 31.5)
+
+
+def shape_parts(fe, donor, name, shape, export):
+    s = copy.deepcopy(fe.read(donor)); s.name = name
+    m = s.movie
+    m.characters.append(A.Sprite([[place(1, shape, 0, 0)]]))
+    m.frames = [[A.Action([actionscript.I("stop"), actionscript.I("end")])]]
+    m.exports, m.imports = [[export, len(m.characters) - 1]], []
+    return s
+
+
+def bar_parts(fe):
+    s = shape_parts(fe, "custom_item", BARS, 1, "Flat")
+    for c in map(bytes.fromhex, FLAT_COLOURS): s.shapes = s.shapes.replace(c, b"\xff" * 4)  # white, for any colour to be put on it
+    return s
+
+
+def arrow_parts(fe): return shape_parts(fe, "scrollbar", ARROWS, 8, "Arrow")
+
+
+def flat(movie, depth, x, y, width, height, ink, name=None):
+    p = place(depth, character(movie, "Flat", BARS), x, y, name)
+    p.matrix = (width / FLAT[2], 0.0, 0.0, height / FLAT[3])
+    p.x, p.y = x - FLAT[0] * p.matrix[0], y - FLAT[1] * p.matrix[3]
+    p.colour, p.flags = ink, p.flags | A.Place.COLOUR
+    return p
+
+
+def bar(movie, depth, name, x, y, width, height, ink, back):
+    """A clip with a back and a clip `fill` that starts at its left edge, so that its _xscale is the part that is full."""
+    movie.characters.append(A.Sprite([[flat(movie, 1, 1, 1, width - 2, height - 2, ink)]])); fill = len(movie.characters) - 1
+    movie.characters.append(A.Sprite([[flat(movie, 1, 0, 0, width, height, back), place(2, fill, 0, 0, "fill")]]))
+    return place(depth, len(movie.characters) - 1, x, y, name)
+
+
+def layout(d: dict) -> dict:
+    """Where a screen's rows are: what it says, and the rest."""
+    r = {"x": 153, "y": 177, "step": 31, "count": 4, "value_x": 420, "columns": 1, **d.get("rows", {})}
+    r.setdefault("column_step", int((600 - r["x"]) / r["columns"]))
+    r.setdefault("scroll_x", min(r["x"] + (r["columns"] * r["column_step"] if r["columns"] > 1 else 320), 610))
+    r.setdefault("tabs_y", max(r["y"] - 50, 0))
+    return r
+
+
+def card(p: dict) -> list:
+    """The parts a card is made of. Its texts and bars name a stat; `name` is the player's or the team's name."""
+    (kind, what), = p["card"].items()
+    x, y, width, ink = p["x"], p["y"], p.get("width", 200), {"colour": p.get("colour", "#202020")}
+    side = min(64, int(width * 0.3))
+    out = [{"picture": {kind: what}, "x": x, "y": y, "width": side}, {"text": "name", "x": x + side + 8, "y": y + side / 2 - 14, "width": width - side - 8, "size": 22, **ink}]
+    words = int(width * 0.45)
+    for n, stat in enumerate(p.get("stats", CARDS[kind])):
+        line = y + side + 8 + n * 20
+        out += [{"text": stat, "x": x, "y": line, "width": words - 6, "size": 16, **ink}, {"bar": stat, "x": x + words, "y": line + 4, "width": width - words, "height": 12}]
+    return out
+
+
+def above(movie) -> int:
+    """The first depth over everything of a screen, also over what its masks cover: a row in there would not be seen."""
+    return max((max(i.depth, getattr(i, "clip_depth", 0)) for items in movie.frames for i in items if isinstance(i, (A.Place, A.Remove))), default=0) + 1
+
+
+def without_leftovers(frames) -> None:
+    """Drops the later steps of clips that were taken out: the game stops when it is to move something that is not there."""
+    there = set()
+    for items in frames:
+        kept = []
+        for i in items:
+            if isinstance(i, A.Place) and i.character >= 0: there.add(i.depth)
+            elif isinstance(i, (A.Place, A.Remove)):
+                if i.depth not in there: continue
+                if isinstance(i, A.Remove): there.discard(i.depth)
+            kept.append(i)
+        items[:] = kept
+
+
 def new_screen(fe, pack: Pack, key: str, d: dict):
     s = copy.deepcopy(fe.read(d.get("like", LOOK)))
-    m, r = s.movie, {"x": 153, "y": 177, "step": 31, "count": 4, "value_x": 420, **d.get("rows", {})}
+    m, r = s.movie, layout(d)
+    columns, wide, listed = r["columns"], r["column_step"], [i for t in d.get("tabs", [d]) for i in t.get("items", [])]
     s.name = screen_name(pack.owner, key)
+    # Not its lists and boxes from other packages, nor its film: they need the script that is left out, and stop the game or the menus.
+    film = lambda i: any(x.value == "MoviePlayer" for a in i.actions or [] for x in a.code)
+    others = {i[2] for i in m.imports if i[0] != "CommonComponents"}
+    m.imports = [i for i in m.imports if i[2] not in others]
+    for frames in [m.frames, *(c.frames for c in m.characters if isinstance(c, A.Sprite))]:
+        for items in frames: items[:] = [i for i in items if not (isinstance(i, A.Place) and (i.character in others or film(i)))]
+        without_leftovers(frames)
     helps = {character(m, "Help Button")}
     for items in m.frames:  # its picture stays: shapes and the clips that move them, without its rows, prompts and script
         items[:] = [i for i in items if not isinstance(i, (A.Action, A.InitAction)) and not (isinstance(i, A.Place) and (i.name or i.character in helps))]
+    without_leftovers(m.frames)
     m.exports = []
-    top = max([i.depth for items in m.frames for i in items if isinstance(i, (A.Place, A.Remove))], default=0) + 1
+    top = above(m)
     row = character(m, "Menu Item")
     m.characters.append(A.Font("EAS SansCondensed", [])); font = len(m.characters) - 1
     first = m.frames[0]
@@ -709,16 +888,41 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
     def field(*what):
         nonlocal top
         text_field(m, top, font, *what); top += 1
-    for k in range(r["count"]):
-        first.append(place(top, row, r["x"], r["y"] + k * r["step"], f"r_{k}", variables(m, cp_label='""', cp_bDynamicLabel="false"))); top += 1
-    if any(k in i for i in d.get("items", []) for k in VALUES):
-        for k in range(r["count"]): field(f"modValue{k}", r["value_x"] - 200, r["y"] + k * r["step"] - 14, 200, 22, "right", 0xFFB22222)
-    for n, p in enumerate(d.get("parts", [])):
+    places = [(r["x"] + c * wide, r["y"] + k * r["step"]) for k in range(r["count"]) for c in range(columns)]
+    for k, (x, y) in enumerate(places):
+        first.append(place(top, row, x, y, f"r_{k}", variables(m, cp_label='""', cp_bDynamicLabel="false"))); top += 1
+    ends = (wide - 45 if columns > 1 else r["value_x"] - r["x"])  # where a value ends, from its row; the next column's button is behind it
+    if any(k in i for i in listed for k in VALUES):
+        for k, (x, y) in enumerate(places): field(f"modValue{k}", x + ends - 200, y - 14, 200, 22, "right", 0xFFB22222, 1, f"modValueText{k}")
+    rooms = []
+    for n, p in enumerate(q for p in d.get("parts", []) for q in (card(p) if "card" in p else [p])):
+        rooms.append("0")
         if "picture" in p:
             first.append(picture(m, top, f"modPicture{n}", next(iter(p["picture"])), p["x"], p["y"], p.get("width", 64), p.get("height", p.get("width", 64)))); top += 1
-            continue
-        field(f"modField{n}", p["x"], p["y"], p.get("width", 640 - p["x"]), p.get("size", 22), p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020, p.get("lines", 1))
-    prompts = {"back": "~kBUTTON_BACK", **({"select": "~kBUTTON_SELECT"} if d.get("items") else {}), **d.get("prompts", {})}
+        elif "bar" in p:
+            first.append(bar(m, top, f"modBar{n}", p["x"], p["y"], p.get("width", 160), p.get("height", 14), colour("", p.get("colour", "#ffcc00")), colour("", p.get("back", "#000000a0")))); top += 1
+        else:
+            width, size, lines = p.get("width", 640 - p["x"]), p.get("size", 22), p.get("lines", 1)
+            rooms[-1] = f"[{width}, {size}, {lines}, {p['y']}]"
+            field(f"modField{n}", p["x"], p["y"], width, size, p.get("align", "left"), colour("", p["colour"]) if "colour" in p else 0xFF202020, lines, f"modText{n}")
+    m.characters.append(A.Font("FifaStreet_Title Leigh", [])); title = len(m.characters) - 1
+    text_field(m, top, title, "modMeterWords", 0, 0, 640, 38, "left", 0x00FFFFFF, 1, "modMeter"); top += 1
+    field("modRulerWords", 0, 0, 640, 22, "left", 0x00FFFFFF, 1, "modRuler")
+    for name, x, y, turned in (("modAbove", r["scroll_x"], r["y"] + 4, -1), ("modBelow", r["scroll_x"], r["y"] + (r["count"] - 1) * r["step"] + 10, 1)):
+        first.append(arrow(m, top, name, x, y, turned)); top += 1
+    first.append(watcher(m, top)); top += 1
+    tabs = d.get("tabs", [])
+    if tabs:
+        on = colour("", r.get("tabs_colour", "#202020"))
+        x, y, end = r["x"] - 20, r["tabs_y"], (r["x"] + columns * wide - 20 if columns > 1 else r["scroll_x"] + 10)
+        each = (end - x - 60) / len(tabs)
+        for button, at in (("L1", x), ("R1", end - 26)):
+            first.append(place(top, character(m, "Button Icon"), at, y, None, variables(m, m_button=quoted(button)))); top += 1
+        for n in range(len(tabs)):
+            at = x + 30 + n * each
+            first.append(flat(m, top, at + 4, y + 25, each - 8, 3, 0xFFFFCC00, f"modTabMark{n}")); top += 1
+            for state, ink in (("Off", on & 0xFFFFFF | 0x80000000), ("On", on)): field(f"modTab{state}{n}", at + 4, y, each - 8, 22, "centre", ink, 1, f"modTab{state}Text{n}")
+    prompts = {"back": "~kBUTTON_BACK", **({"select": "~kBUTTON_SELECT"} if listed else {}), **d.get("prompts", {})}
     for k, (which, button, x) in enumerate((("back", "B", 71), ("select", "A", 440))):
         if which in prompts:
             first.append(place(top, character(m, "Help Button"), x, 419, None, variables(m, m_button=quoted(button), m_label=quoted(prompts[which]), m_position='"As Is"'))); top += 1
@@ -726,14 +930,17 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
     # and the events of opening it come before its values are read: a handler may change them
     script = f"""_parent.DefaultButtons();
 _parent.SetScreenInfo("f_{section(pack.owner)}_{key}", "{key}");
-{PARTS}{HELPERS}
-modSpots = {r["count"]}; modHome = "{BACK["MAIN"]}";
+{PARTS}{DATA}{HELPERS}
+modSpots = {len(places)}; modColumns = {columns}; modGridStep = {wide}; modValueRoom = {ends}; modLabelRoom = {min(294, ends if columns > 1 else 640 - r["x"])};
+modRowsY = [{", ".join(str(y - 14) for _, y in places)}]; modFieldRooms = [{", ".join(rooms)}]; modTabRoom = {int(each - 8) if tabs else 0};
+modHome = "{BACK["MAIN"]}";
 {pack.screen(f"menus.screens.{key}", d)}
 function TriggerButton(currentButton, buttonId) {{ modTrigger(buttonId); }}
 function OnPressButton(currentButton, buttonId) {{ modPress(buttonId); }}
 _parent.NowAtSection(0, 0, 0);
-_parent.feSetScreenTitle(modTitle);
+modShowTitle(modTitle);
 _parent.mcGameMode.gotoAndStop("BLANK");
+modAbove._visible = false; modBelow._visible = false;
 modReturn();
 modStart();
 """
@@ -747,10 +954,22 @@ modStart();
 VALUES = ("value", "toggle", "choice", "slider")
 
 
-def text_field(movie, depth, font, variable, x, y, width, size, align, ink, lines=1) -> None:
+def text_field(movie, depth, font, variable, x, y, width, size, align, ink, lines=1, name=None) -> None:
     """A text that shows a variable of the screen's script; with more than one line it wraps between words."""
     movie.characters.append(A.EditText((-2.0, -2.0, float(width), size * 1.3 * lines), font, ALIGN[align], ink, float(size), 1, int(lines > 1), int(lines > 1), "", variable))
-    movie.frames[0].append(place(depth, len(movie.characters) - 1, x, y))
+    movie.frames[0].append(place(depth, len(movie.characters) - 1, x, y, name))
+
+
+def watcher(movie, depth):
+    """An empty clip that calls modWatch every frame. Not the screen's own onEnterFrame: that stays when the next screen is loaded, which then stands 106 to the left."""
+    movie.characters.append(A.Sprite([[A.Action(actionscript.compile_script(movie, "_parent.modWatch();"))], []]))
+    return place(depth, len(movie.characters) - 1, 0, 0)
+
+
+def arrow(movie, depth, name, x, y, turned):
+    """The scroll bar's arrow, which points down, small, turned up (-1) or down (1), with its middle at x, y."""
+    size = 0.5
+    return place(depth, character(movie, "Arrow", ARROWS), x - size * ARROW[0] / 2, y - turned * size * ARROW[1] / 2, name, None, (size, 0.0, 0.0, turned * size))
 
 
 def compiled(where, movie, script):
@@ -771,15 +990,20 @@ def spots(name, movie):
 def extend(name, movie, more) -> None:
     """More rows after a native menu's own, which keep their script: the parts' list takes over the cursor and hands them their buttons."""
     places = spots(name, movie)
-    extra_depths = ()
+    top = above(movie)
+    for n, (hint, i, down) in enumerate((("modAbove", places[0], -1), ("modBelow", places[0], 1))):
+        movie.frames[0].append(arrow(movie, top + n, hint, i.x + 320, i.y + (10 if down > 0 else 4), down))
+    movie.frames[0].append(watcher(movie, top + 2))
+    extra_depths = range(top, top + 3)
     if any(k in r for _, rows in more for r in rows for k in VALUES):
-        top = max(i.depth for items in movie.frames for i in items if isinstance(i, (A.Place, A.Remove))) + 1
+        top += 3
         movie.characters.append(A.Font("EAS SansCondensed", [])); font = len(movie.characters) - 1
-        for k, i in enumerate(places): text_field(movie, top + k, font, f"modValue{k}", i.x + 67, i.y - 14, 200, 22, "right", 0xFFB22222)
-        extra_depths = range(top, top + len(places))
+        for k, i in enumerate(places): text_field(movie, top + k, font, f"modValue{k}", i.x + 67, i.y - 14, 200, 22, "right", 0xFFB22222, 1, f"modValueText{k}")
+        extra_depths = range(top - 3, top + len(places))
     script = ["modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modPictures = []; modRows = [];",
               "modNativeRow = function (k) { return {text: function () { return this.label; }, label: this[\"r_\" + k].cp_label, act: undefined, native: k + 1}; };",
-              "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }"]
+              "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }",
+              "modBelow._y = modBelow._y + this[\"r_\" + (kNUM_SLOTS - 1)]._y - this.r_0._y;"]  # a menu can have more rows than it uses
     for n, (p, rows) in enumerate(more):
         p.results, p.scope = set(), f"m{n}_"
         more_rows = p.rows_script(f"menus.add.{name}", rows, native=name)
@@ -801,13 +1025,13 @@ modReturn();
     if name == PAUSE:
         # The juggling mini-game has a shorter menu and special quit handling.
         script = ["if (!isJugglingMinigame) {", *script, "}"]
-        draw = "if (!isJugglingMinigame) { modDraw(); }"
+        draw = f"if (!isJugglingMinigame) {{ {draw} }} else {{ modAbove._visible = false; modBelow._visible = false; }}"
         # The disconnect screen replaces TriggerButton and removes the native rows.
         for frame in movie.frames:
             if any(isinstance(i, A.Label) and i.name == "unplug" for i in frame):
                 frame.extend(A.Remove(depth) for depth in extra_depths)
                 frame.append(A.Action(actionscript.compile_script(movie, "if (!isJugglingMinigame) { OnPressButton = modNativePress; }")))
-    script = [PARTS, HELPERS, *script]
+    script = [PARTS, DATA, HELPERS, *script]
     movie.frames[0].append(A.Action(compiled(f"menus.add.{name}", movie, "\n".join(script))))
     if len(movie.frames) < 2: raise MenuError(f"menus.add.{name}: this screen has a single frame")
     movie.frames[1].append(A.Action(actionscript.compile_script(movie, draw)))
