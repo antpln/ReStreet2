@@ -361,6 +361,7 @@ if(NOT EMSCRIPTEN)
     # cases (ps2/vu_ops.hpp), no game needed: ninja ps2vucliptest
     add_executable(ps2vucliptest EXCLUDE_FROM_ALL tests/test_vu_clip.cpp)
     target_include_directories(ps2vucliptest PRIVATE runtime/include)
+    target_link_libraries(ps2vucliptest PRIVATE Threads::Threads)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
         target_compile_options(ps2vucliptest PRIVATE -msse4.1)
     endif()

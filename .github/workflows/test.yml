@@ -218,7 +218,7 @@ jobs:
           python-version: "3.12"
       - run: cd launcher/src-tauri && cargo test --locked
       - run: cd launcher && npm ci && npm run check-ui && npm test
-      - run: cd launcher && VERBOSE=1 BUNDLES=appimage sh scripts/make_linux.sh
+      - run: cd launcher && BUNDLES=appimage sh scripts/make_linux.sh
       - name: Audit the runtime extracted from the AppImage
         run: |
           app=$(realpath launcher/dist/*.AppImage)
@@ -233,7 +233,7 @@ jobs:
       # the real app finds its bundled Python and restreet and runs them (launcher/src-tauri/src/commands.rs self_check)
       - run: |
           app=$(ls launcher/dist/*.AppImage)
-          RESTREET_DATA="$RUNNER_TEMP/data" RESTREET_LAUNCHER_SELF_CHECK="$RUNNER_TEMP/check.json" APPIMAGE_EXTRACT_AND_RUN=1 timeout 300 xvfb-run -a "$app" || true
+          RESTREET_DATA="$RUNNER_TEMP/data" RESTREET_LAUNCHER_SELF_CHECK="$RUNNER_TEMP/check.json" APPIMAGE_EXTRACT_AND_RUN=1 NO_AT_BRIDGE=1 timeout 300 dbus-run-session -- xvfb-run -a "$app" || true
           cat "$RUNNER_TEMP/check.json"
           python3 -c "import json,sys; r=json.load(open(sys.argv[1])); assert r['restreet']['bundled'] and r['version']['ok'] and r['doctor']['result']['items'], r" "$RUNNER_TEMP/check.json"
   # what setup downloads on Linux (tools/toolchain.py: Zig's clang++, SDL2, wgpu-native) builds and runs the engine's tests,
