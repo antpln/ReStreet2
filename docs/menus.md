@@ -105,9 +105,10 @@ A screen has 2 to 6 tabs, each with `text` and `items`, and no `items` of its ow
 
 `columns` in `rows` puts the rows side by side, from left to right and then down. `count` is then the number of lines on the screen, and `column_step` the distance
 between two columns. There can be 24 rows on the screen at once.
+The paper of the usual picture goes from about 120 to 530; take another with `like` for a wider grid, and look at it with `sdk menu test`.
 
 ```json
-{"menus": {"values": {"team": 20, "music": 1}, "screens": {"teams": {"title": "Teams", "rows": {"x": 70, "columns": 3, "column_step": 180, "count": 4},
+{"menus": {"values": {"team": 20, "music": 1}, "screens": {"teams": {"title": "Teams", "rows": {"x": 150, "columns": 2, "column_step": 150, "count": 4},
   "items": [{"text": "Music", "toggle": "music"}, {"each": "teams", "text": "{item_name}", "do": [{"set": {"team": "item"}}]}]}}}}
 ```
 
