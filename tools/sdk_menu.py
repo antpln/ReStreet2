@@ -347,14 +347,17 @@ def reference(known):
     return "\n".join(out) + "\n" + "".join(f"| `{k}` | {v} |\n" for k, v in known["screens"].items())
 
 
-def preview_steps(screen, background=None, context=None, press=()):
-    """Reach the right screen manager before asking it to open a screen."""
-    import menu_sweep, menu_test
+def preview_steps(screen, background=None, context=None, press=(), folders=()):
+    """Reach the right screen manager before asking it to open a screen. folders: the mods, one of which may have it."""
+    import menu_content, menu_sweep, menu_test
     m = re.fullmatch(r"f_([A-Za-z0-9]+)_(?:i_)?(\w+)", screen)
     if not m: raise ValueError(f"{screen} is not a screen's name (f_MAIN_i_0300). Parts and backgrounds show only inside a screen.")
     name = f"f_{m[1]}_{m[2]}"
     steps = list(menu_test.TO_MAIN)
-    if menu_sweep.in_match(name):
+    own = menu_test.mods_screens(folders).get((m[1], m[2]), (None, {}))[1]
+    if own.get("in_match"):
+        steps.extend([*menu_sweep.TO_PAUSE, f"go {m[1]} {m[2]} {background or menu_content.MATCH_BACKGROUND} {context or 'INGAME'}", f"screen {name}"])
+    elif menu_sweep.in_match(name):
         # Pregame and the match itself need live game state. They cannot be entered from pause.
         if name in menu_sweep.IN_MATCH:
             steps.extend(menu_sweep.PLAY_NOW)
@@ -418,7 +421,7 @@ def main(a) -> int:
         import menu_test, sdk
         folders = [sdk.mod_folder(m) for m in a.mods]
         if a.action == "test": steps = menu_test.read_steps(a.what)
-        else: steps = preview_steps(a.what, a.background, a.context, a.press)
+        else: steps = preview_steps(a.what, a.background, a.context, a.press, folders)
         if getattr(a, "watch", False):
             if not folders: raise ValueError("--watch needs the folder of a mod to look at: sdk menu preview SCREEN MOD --watch --out DIR")
             try: menu_test.watch(steps, a.out, folders, say=lambda s: print(s, flush=True), renderer=a.renderer, env=a.env, card=a.card)

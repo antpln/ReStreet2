@@ -578,10 +578,13 @@ class Pack:
             if "items" in s: raise MenuError(f"{where}: a screen has items or tabs; put the items into one of the tabs")
             if not isinstance(tabs, list) or not 2 <= len(tabs) <= MAX_TABS: raise MenuError(f"{where}.tabs must be a list of 2 to {MAX_TABS} tabs, each with text and items")
             made = []
+            before, each = self.functions, []
             for n, t in enumerate(tabs):
-                w = f"{where}.tabs[{n}]"
+                w, self.functions = f"{where}.tabs[{n}]", 0
                 fields(w, t, {"text", "items"}, ("text", "items"))
                 made.append(f"{{text: function () {{ return {self.text(f'{w}.text', t['text'])}; }}, rows: function () {{ return {self.rows_script(f'{w}.items', t['items'], grid=columns > 1)}; }}}}")
+                each.append(self.functions)
+            self.functions = before + sum(sorted(each)[-2:])  # only one tab's rows are there, and those of the one before while it changes
             rows = f"modTabs = [{', '.join(made)}]; modShowTab(0);"
         else: rows = f"modRows = {self.rows_script(f'{where}.items', s.get('items', []), grid=columns > 1)};"
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})

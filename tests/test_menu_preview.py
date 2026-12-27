@@ -1,4 +1,6 @@
 """Preview routes use the screen manager that owns the requested screen."""
+import tempfile
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -16,6 +18,17 @@ class Preview(unittest.TestCase):
             self.assertEqual(sdk_menu.preview_steps(name),
                              [*menu_test.TO_MAIN, "go MAIN 0350 f_bg_default MAIN", "wait 150", "shot screen"])
         self.assertIn("go XCLUB team f_bg_club CLUB", sdk_menu.preview_steps("f_XCLUB_team", "f_bg_club", "CLUB"))
+
+    def test_a_mods_screens_of_a_match_and_of_one_name(self):
+        def mod(at, name, id, priority, screen):
+            (at / name).mkdir(); (at / name / "mod.json").write_text(json.dumps({"id": id, "name": "x", "version": "1", "priority": priority}))
+            (at / name / "content.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"menus": {"screens": {"club": {"title": "t", **screen}}}}).encode()); return at / name
+        with tempfile.TemporaryDirectory() as t:
+            high, low = mod(Path(t), "b", "mymenu", 2, {"background": "f_bg_default"}), mod(Path(t), "a", "my-menu", 1, {"background": "f_bg_options"})
+            for order in ((high, low), (low, high)): self.assertEqual(menu_test.with_backgrounds(["go XMYMENU club own MAIN"], order), ["go XMYMENU club f_bg_default MAIN"])
+            coach = mod(Path(t), "c", "coach", 1, {"in_match": True})
+            self.assertEqual(sdk_menu.preview_steps("f_XCOACH_club", folders=[low, coach]), [*menu_test.TO_MAIN, *menu_sweep.TO_PAUSE, "go XCOACH club f_INGAME_b_default INGAME",
+                                                                                              "screen f_XCOACH_club", "wait 150", "shot screen"])
 
     def test_every_input_keeps_its_own_picture(self):
         buttons = ["down", "down", "p2.down", "l1+r1", "down", "p2.down"]

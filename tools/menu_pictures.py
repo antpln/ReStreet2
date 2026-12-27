@@ -74,6 +74,12 @@ def spread(im):
         under = Image.new("RGBA", im.size); under.paste(soft, mask=solid); under.paste(out, mask=known)
         out = soft = under
     out.putalpha(alpha)
+    seen = im.getcolors(256)
+    if not seen or out.getcolors(256): return out
+    # All its own colours fit, so the ones under the clear pixels take only the places that are left.
+    room = 256 - sum(c[3] > 0 for _, c in seen)
+    few = out.convert("RGB").quantize(room, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).convert("RGBA"); few.putalpha(alpha)
+    out.paste(few, mask=alpha.point(lambda a: 0 if a else 255))
     return out
 
 
@@ -142,12 +148,14 @@ def side(archive) -> tuple:
 
 
 def background(archive, name: str, im):
-    """Over the whole screen. The manager gives a wide screen its own files for the game's backgrounds alone, so this one makes itself wide."""
+    """Over the whole screen. The manager gives a wide screen its own files for the game's backgrounds alone, so this one makes itself wide.
+    It scales a clip of its own: a scale put on the manager's clip stays there, and the game's own backgrounds are black from then on."""
     s = _filled(archive, DONOR_BACK, name, im)
     m = s.movie
     left, top, right, bottom = m.characters[SHAPE].bounds
     wide, high = right - left, bottom - top
-    code = f'if (_parent.wideScreen == "1") {{ _x = 0; _xscale = {100 * 854 / 640}; }} else {{ _x = 106.5; _xscale = 100; }}'
+    code = f'if (_parent.wideScreen == "1") {{ _x = 0; back._xscale = {100 * 854 / 640}; }} else {{ _x = 106.5; }}'
     matrix = (640 / wide, 0.0, 0.0, 480 / high)
-    m.frames = [[A.Action(actionscript.compile_script(m, code)), A.Place(A.Place.CHARACTER | A.Place.MATRIX, 1, SHAPE, matrix, -left * matrix[0], -top * matrix[3])]]
+    m.characters.append(A.Sprite([[A.Place(A.Place.CHARACTER | A.Place.MATRIX, 1, SHAPE, matrix, -left * matrix[0], -top * matrix[3])]]))
+    m.frames = [[A.Place(A.Place.CHARACTER | A.Place.MATRIX | A.Place.NAME, 1, len(m.characters) - 1, name="back"), A.Action(actionscript.compile_script(m, code))]]
     return s

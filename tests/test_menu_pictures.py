@@ -1,9 +1,11 @@
 """A mod's own pictures in its menus (tools/menu_pictures.py and what menu_content.py does with them), on made-up pictures and packages."""
 import os
+import random
 import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from PIL import Image
@@ -180,13 +182,51 @@ class Building(Base):
         name = pack.background("s"); self.assertRegex(name, r"\Af_bg_mod_[0-9a-f]{12}\Z")
         self.assertTrue(pack.target("w", {"open": "s"}).endswith(f":s:{name}:MAIN"))
         self.assertIn("f_bg_default", pack.target("w", {"open": "s", "background": "f_bg_default"}))
-        s = P.background(Front(), name, pack.images["pictures/logo.png", P.BACKGROUND]); place = s.movie.frames[0][1]
+        s = P.background(Front(), name, pack.images["pictures/logo.png", P.BACKGROUND]); held = s.movie.frames[0][0]; place = s.movie.characters[held.character].frames[0][0]
+        self.assertEqual((held.name, held.x, held.y, held.matrix), ("back", 0, 0, (1, 0, 0, 1)))
         self.assertEqual([round(v) for v in (place.x + place.matrix[0] * BOUNDS[0], place.y + place.matrix[3] * BOUNDS[1], place.matrix[0] * 40, place.matrix[3] * 40)], [0, 0, 640, 480])
-        for wide, at in (("0", (106.5, 100)), ("1", (0, 133.4375))):
-            clip = Clip({"_parent": Clip({"wideScreen": wide})}); run(s.movie, s.movie.frames[0][0].code, clip, lambda t: "")
-            self.assertEqual((clip["_x"], clip["_xscale"]), at)
+        for wide, at in (("0", (106.5, None)), ("1", (0, 133.4375))):  # the manager's clip is only moved, as by the game's own: a scale would stay on it
+            clip = Clip({"_parent": Clip({"wideScreen": wide}), "back": Clip()}); run(s.movie, s.movie.frames[0][1].code, clip, lambda t: "")
+            self.assertEqual((clip["_x"], clip["back"].get("_xscale")), at); self.assertNotIn("_xscale", clip)
         for bad in ({"image": "pictures/logo.png", "x": 1}, {}, 3, "back.png"):
             with self.assertRaisesRegex(M.MenuError, "menus.screens.s.background"): self.pack("a", None, {"text": "a", "x": 1, "y": 1}, background=bad)
+
+    def test_colours_that_fit_stay_as_they_are(self):
+        im = Image.new("RGBA", (32, 32))
+        for k in range(255): im.putpixel((k % 32, k // 32 * 2), (k, 255 - k, k * 7 % 256, 255))
+        out = P.spread(im); self.assertLessEqual(len(out.getcolors(1024)), 256)
+        self.assertEqual(*([i.getpixel((x, y)) for y in range(32) for x in range(32) if i.getpixel((x, y))[3]] for i in (out, im)))
+        self.assertEqual(out.getchannel("A").tobytes(), im.getchannel("A").tobytes())
+
+    def test_damaged_and_hostile_files_are_refused_or_read(self):
+        def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        def png(w, h, depth=8, colour=6, *more, data=None, lace=0):
+            raw = zlib.compress(bytes((w * 4 + 1) * h)) if data is None else data
+            return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, depth, colour, 0, 0, lace)) + b"".join(chunk(*c) for c in more) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
+        bomb = zlib.compress(bytes(64 << 20), 9); at = self.mod / "pictures/logo.png"; read = 0
+        def load():
+            nonlocal read
+            try: im = P.load("w", self.find(), "pictures/logo.png", P.PART)
+            except P.PictureError as e: self.assertIn("w", str(e)); return
+            self.assertTrue(im.mode == "RGBA" and im.width <= 256 and im.height <= 256); read += 1
+        for data in (png(16, 16, data=bomb), png(16, 16, 8, 6, (b"zTXt", b"a\0\0" + bomb)), png(16, 16, 8, 6, (b"iCCP", b"a\0\0" + bomb)), png(16, 16, 8, 6, (b"iTXt", b"a\0\1\0\0\0" + bomb)),
+                     png(2 ** 31, 2 ** 31, data=b""), png(16, 2 ** 31, data=b""), png(16, 16, 8, 3), png(16, 16, 8, 3, (b"PLTE", b"\1\2")), png(16, 16, 3), png(16, 16, 8, 5), png(16, 16, lace=9), png(16, 16)[:40]):
+            at.write_bytes(data); load()
+        rng = random.Random(3)
+        whole = [png(16, 16), png(16, 16, lace=1), png(16, 16, 8, 3, (b"PLTE", bytes(range(48))), (b"tRNS", bytes(9)), data=zlib.compress(bytes(17 * 16)))]
+        for _ in range(1500):
+            data = bytearray(rng.choice(whole))
+            for _ in range(rng.randint(1, 4)):
+                k = rng.randrange(8, len(data)); what = rng.random()
+                if what < .7: data[k] = rng.randrange(256)
+                elif what < .85: del data[k:k + rng.randint(1, 20)]
+                else: data[k:k] = rng.randbytes(rng.randint(1, 20))
+                if len(data) < 12: break
+            for k in range(8, len(data) - 11):  # with checksums that are right, so that more than those is tried
+                size = int.from_bytes(data[k:k + 4], "big")
+                if data[k + 4:k + 8].isalpha() and k + 12 + size <= len(data): data[k + 8 + size:k + 12 + size] = struct.pack(">I", zlib.crc32(data[k + 4:k + 8 + size]))
+            at.write_bytes(data); load()
+        self.assertGreater(read, 50)
 
     def test_a_shape_that_is_not_known_is_refused(self):
         with self.assertRaisesRegex(ValueError, "not the one that is known"): P.fitted(object_file(), (1.0, 2.0, 3.0, 4.0), (8, 8))
