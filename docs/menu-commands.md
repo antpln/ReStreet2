@@ -19,7 +19,7 @@ command("teaminfo?sub=getteam&side=0", this);
 `./restreet sdk menu commands WORD` names the screens that send a command, and `./restreet sdk menu show SCREEN` shows how they use it.
 
 **How sure is this?** Most of it was read from the program's code that answers the command. "Known from the screens only" marks what comes from the menus that
-send it and from its name. Nothing here was watched in the running game yet, except where it says "seen in the game".
+send it and from its name. "Confirmed in the running game" marks those that were sent there, with an answer or an effect that agrees with what is written here.
 
 ## Setting up a match from a menu
 
@@ -82,7 +82,7 @@ Tells the music player which row of the sound settings is selected, so that musi
 
 ### `audiooptions?sub=setoptions`
 
-Changes one sound setting. It is heard at once.
+Changes one sound setting. It is heard at once. Confirmed in the running game.
 
 - Arguments:
   - `option`: as for getoptions
@@ -151,7 +151,7 @@ Ignores a pad, or listens to it again. Confirmed in the running game.
 
 ### `controller?sub=setvibration`
 
-Turns vibration on or off. The program sets all four pads, whichever is named.
+Turns vibration on or off. The program sets all four pads, whichever is named. Confirmed in the running game.
 
 - Arguments:
   - `controllerid`: the pad that gives the sample shake
@@ -166,7 +166,7 @@ Keeps the changes on trial.
 
 ### `createpitch?sub=camera`
 
-Looks at another part of the pitch.
+Looks at another part of the pitch. Confirmed in the running game.
 
 - Arguments:
   - `cid`: 0 pitch, 1 fence, 2 goal, 3 to 6 the four sides, 7 random
@@ -181,7 +181,7 @@ Forgets the chosen pitch. Confirmed in the running game.
 
 ### `createpitch?sub=clearchanges`
 
-Drops the changes on trial.
+Meant to drop the changes on trial. In the running game a surface set with edit and a random pitch stayed.
 
 ### `createpitch?sub=config`
 
@@ -199,25 +199,25 @@ Chooses the country of a pitch.
 
 ### `createpitch?sub=createPitch`
 
-Makes a pitch in the chosen place.
+Makes a pitch in the chosen place. Confirmed in the running game.
 
 - Arguments:
   - `pitchName`: name
 
 ### `createpitch?sub=deletePitch`
 
-Deletes a pitch, also from Rule the Street.
+Deletes a pitch, also from Rule the Street. Confirmed in the running game.
 
 - Arguments:
   - `pitchSlot`: place, 0 to 9
 
 ### `createpitch?sub=done`
 
-Ends the editor and keeps the pitch.
+Ends the editor and keeps the pitch. Confirmed in the running game.
 
 ### `createpitch?sub=edit`
 
-Changes one part of the pitch on trial.
+Changes one part of the pitch on trial. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the pitch, such as FENCESHAPE, GOALPOSTCOLOURA or PITCHMORPH
@@ -238,7 +238,7 @@ Changes the state of an asset on trial.
 
 ### `createpitch?sub=getActivePitchID`
 
-The chosen pitch.
+The chosen pitch. Confirmed in the running game.
 
 - Answer:
   - `pitchID`: number of the pitch, 999 plus its place
@@ -246,7 +246,7 @@ The chosen pitch.
 
 ### `createpitch?sub=getCountryList`
 
-The countries a pitch can be in.
+The countries a pitch can be in. Confirmed in the running game.
 
 - Answer:
   - `numCountries`: how many
@@ -263,7 +263,7 @@ The created pitches, in 10 places. Confirmed in the running game.
 
 ### `createpitch?sub=grayed`
 
-Which options of a group cannot be used with what is there.
+Which options of a group cannot be used with what is there. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the pitch, such as FENCESHAPE, GOALPOSTCOLOURA or PITCHMORPH
@@ -272,14 +272,14 @@ Which options of a group cannot be used with what is there.
 
 ### `createpitch?sub=haspitchchanged`
 
-Whether the pitch differs from the one saved.
+Whether an asset was changed with edit since the editor was opened. A random pitch does not count, and it stays 1 after clearchanges and acceptchanges. Confirmed in the running game.
 
 - Answer:
   - `changed`: 1 or 0
 
 ### `createpitch?sub=init`
 
-What can be chosen for one part of the pitch.
+What can be chosen for one part of the pitch. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the pitch, such as FENCESHAPE, GOALPOSTCOLOURA or PITCHMORPH
@@ -296,7 +296,7 @@ What can be chosen for one part of the pitch.
 
 ### `createpitch?sub=isPitchOnRTS`
 
-Whether a pitch is the home of a team of Rule the Street.
+Whether a pitch is the home of a team of Rule the Street. Confirmed in the running game.
 
 - Arguments:
   - `pitchSlot`: place, 0 to 9
@@ -313,11 +313,11 @@ Frees the memory of the player figure before the pitch editor is loaded. Known f
 
 ### `createpitch?sub=randomize`
 
-Builds a pitch at random. Known from the screens only.
+Builds a pitch at random. Known from the screens only. Confirmed in the running game.
 
 ### `createpitch?sub=setActivePitch`
 
-Chooses the pitch to work on.
+Chooses the pitch to work on. Confirmed in the running game.
 
 - Arguments:
   - `pitchSlot`: place, 0 to 9
@@ -330,21 +330,21 @@ Forgets the chosen place. Confirmed in the running game.
 
 ### `createplayer?sub=createPlayer`
 
-Makes a player in the chosen place.
+Makes a player in the chosen place. Confirmed in the running game.
 
 - Arguments:
   - `playerName`: name
 
 ### `createplayer?sub=deletePlayer`
 
-Deletes a player, also from created teams and Rule the Street.
+Deletes a player, also from created teams and Rule the Street. Confirmed in the running game.
 
 - Arguments:
   - `playerSlot`: place, 0 to 7
 
 ### `createplayer?sub=getPlayerList`
 
-The created players, in 8 places.
+The created players, in 8 places. Confirmed in the running game.
 
 - Answer:
   - `playerIDN`: number of the player; missing for an empty place
@@ -353,7 +353,7 @@ The created players, in 8 places.
 
 ### `createplayer?sub=isPlayerOnCT`
 
-Whether a player is in a created team.
+Whether a player is in a created team. Confirmed in the running game.
 
 - Arguments:
   - `playerID`: number of the player
@@ -362,7 +362,7 @@ Whether a player is in a created team.
 
 ### `createplayer?sub=isPlayerOnRTS`
 
-Whether a player is in a squad of Rule the Street.
+Whether a player is in a squad of Rule the Street. Confirmed in the running game.
 
 - Arguments:
   - `playerID`: number of the player
@@ -371,7 +371,7 @@ Whether a player is in a squad of Rule the Street.
 
 ### `createplayer?sub=setActivePlayer`
 
-Chooses the place to work on.
+Chooses the place to work on. Confirmed in the running game.
 
 - Arguments:
   - `playerSlot`: place, 0 to 7
@@ -385,7 +385,7 @@ Sets the shirt number of the chosen player.
 
 ### `createplayer?sub=setPlayerPosition`
 
-Sets the position of the chosen player.
+Sets the position of the chosen player. Confirmed in the running game.
 
 - Arguments:
   - `playerPosition`: 0 goalkeeper, 1 field player
@@ -398,21 +398,21 @@ Forgets the chosen place. Confirmed in the running game.
 
 ### `CreateTeam?sub=CreateTeam`
 
-Makes a team in the chosen place.
+Makes a team in the chosen place. Confirmed in the running game.
 
 - Arguments:
   - `teamName`: name
 
 ### `CreateTeam?sub=DeleteTeam`
 
-Deletes a team.
+Deletes a team. Confirmed in the running game.
 
 - Arguments:
   - `teamSlot`: place, 0 to 9
 
 ### `CreateTeam?sub=Done`
 
-Keeps the chosen team.
+Keeps the chosen team. Confirmed in the running game.
 
 - Arguments:
   - `logoID`: badge
@@ -423,14 +423,14 @@ Keeps the chosen team.
 
 ### `CreateTeam?sub=GetActiveTeamSlot`
 
-The chosen place.
+The chosen place. Confirmed in the running game.
 
 - Answer:
   - `currentSlot`: place, 0 to 9, or -1
 
 ### `CreateTeam?sub=GetNationalTeam`
 
-A team players can be taken from.
+A team players can be taken from. Confirmed in the running game.
 
 - Arguments:
   - `index`: row of the team, from 0
@@ -442,14 +442,14 @@ A team players can be taken from.
 
 ### `CreateTeam?sub=GetNationalTeamCount`
 
-How many teams players can be taken from.
+How many teams players can be taken from. Confirmed in the running game.
 
 - Answer:
   - `nationalTeamCount`: how many
 
 ### `CreateTeam?sub=GetTeamList`
 
-The created teams, in 10 places.
+The created teams, in 10 places. Confirmed in the running game.
 
 - Answer:
   - `teamN`: name; missing for an empty place
@@ -458,7 +458,7 @@ The created teams, in 10 places.
 
 ### `CreateTeam?sub=GetTeamLogoID`
 
-Badge of a created team.
+Badge of a created team. Confirmed in the running game.
 
 - Arguments:
   - `teamID`: number of the team, 500 to 509
@@ -467,7 +467,7 @@ Badge of a created team.
 
 ### `CreateTeam?sub=GetTeamLogoIDByTeamSlot`
 
-Badge of the chosen team.
+Badge of the chosen team. Confirmed in the running game.
 
 - Answer:
   - `logoID`: badge
@@ -491,14 +491,14 @@ A player of the chosen team. Confirmed in the running game.
 
 ### `CreateTeam?sub=GetTeamRating`
 
-Rating of the chosen team.
+Rating of the chosen team. Confirmed in the running game.
 
 - Answer:
   - `logoID`: the rating (the program gives it this name)
 
 ### `CreateTeam?sub=SetActiveTeam`
 
-Chooses the place to work on.
+Chooses the place to work on. Confirmed in the running game.
 
 - Arguments:
   - `teamSlot`: place, 0 to 9
@@ -525,7 +525,7 @@ Tells the music player to take the custom playlist over. Known from the screens 
 
 ### `eatrax?sub=SetDJ`
 
-Sets the presenter.
+Sets the presenter. Confirmed in the running game.
 
 - Arguments:
   - `value`: number of the presenter
@@ -546,7 +546,7 @@ Meant to turn the box that names the song on or off. The program reads the numbe
 
 ### `eatrax?sub=cleartrax`
 
-Empties the custom playlist.
+Empties the custom playlist. Confirmed in the running game.
 
 ### `eatrax?sub=currentsong`
 
@@ -604,7 +604,7 @@ Number and station of one song, without its texts. Confirmed in the running game
 
 ### `eatrax?sub=getradioartists`
 
-The artists of one station.
+The artists of one station. Confirmed in the running game.
 
 - Arguments:
   - `radioid`: number of the station
@@ -635,7 +635,7 @@ The radio station that is playing. Confirmed in the running game.
 
 ### `eatrax?sub=getstationbeforecustom`
 
-The station to go back to when the player gives up the custom playlist.
+The station to go back to when the player gives up the custom playlist. Confirmed in the running game.
 
 - Answer:
   - `radioid`: number of the station
@@ -649,14 +649,14 @@ How many songs there are. Confirmed in the running game.
 
 ### `eatrax?sub=playsong`
 
-Plays one song.
+Plays one song. Confirmed in the running game.
 
 - Arguments:
   - `songindex`: number of the song (trackID)
 
 ### `eatrax?sub=setradioid`
 
-Sets the radio station and tunes to it.
+Sets the radio station and tunes to it. Confirmed in the running game.
 
 - Arguments:
   - `radioid`: number of the station; the radio screens write 0 to 3
@@ -670,7 +670,7 @@ Turns international roaming on or off. Confirmed in the running game.
 
 ### `eatrax?sub=setsongbyslot`
 
-Puts a song in the custom playlist.
+Puts a song in the custom playlist. Confirmed in the running game.
 
 - Arguments:
   - `songindex`: place in the playlist, 0 to 24
@@ -687,7 +687,7 @@ Remembers the station to go back to. Confirmed in the running game.
 
 ### `EditAvatar?sub=HSVtoRGB`
 
-Works out a colour for the colour picker.
+Works out a colour for the colour picker. Confirmed in the running game.
 
 - Arguments:
   - `hue`: hue
@@ -715,7 +715,7 @@ Forgets the player to edit. Confirmed in the running game.
 
 ### `EditAvatar?sub=clearchanges`
 
-Drops the changes on trial of one part.
+Meant to drop the changes on trial of one part. In the running game a shirt set with edit stayed.
 
 - Arguments:
   - `cat`: name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR
@@ -730,15 +730,17 @@ Ends the editor and keeps the player. Known from the screens only.
 
 ### `EditAvatar?sub=edit`
 
-Changes one part of the player on trial.
+Changes one part of the player on trial. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR
   - `aid`: number of the asset, or value of a slider
+- Answer:
+  - `cur`: number of the asset there is now, or value of the slider
 
 ### `EditAvatar?sub=getCurrentColor`
 
-The colour a part has.
+The colour a part has. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR
@@ -751,7 +753,7 @@ The colour a part has.
 
 ### `EditAvatar?sub=getCustomColor`
 
-The player's own colour for a part.
+The player's own colour for a part. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR
@@ -764,7 +766,7 @@ The player's own colour for a part.
 
 ### `EditAvatar?sub=getLogoColour`
 
-The colours of the badge on a shirt or hat.
+The colours of the badge on a shirt or hat. Confirmed in the running game.
 
 - Arguments:
   - `cat`: TOPLOGOFRONT or HEADGEARHATLOGO
@@ -808,7 +810,7 @@ What can be chosen for one part of the player. Confirmed in the running game.
 
 ### `EditAvatar?sub=initheight`
 
-The range of the player's height.
+The range of the player's height. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR
@@ -820,7 +822,7 @@ The range of the player's height.
 
 ### `EditAvatar?sub=inittweak`
 
-The sliders of one part of the body.
+The sliders of one part of the body. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR
@@ -834,7 +836,7 @@ The sliders of one part of the body.
 
 ### `EditAvatar?sub=rand`
 
-Dresses the player at random. Known from the screens only.
+Dresses the player at random. Known from the screens only. Confirmed in the running game.
 
 ### `EditAvatar?sub=resetPlayer`
 
@@ -849,14 +851,14 @@ Sets a switch for turning the figure with the stick, judging by its name; the ef
 
 ### `EditAvatar?sub=setActivePlayer`
 
-Chooses the player to edit, before the editor is opened.
+Chooses the player to edit, before the editor is opened. Confirmed in the running game.
 
 - Arguments:
   - `setplayerid`: number of the player
 
 ### `EditAvatar?sub=setCustomColor`
 
-Sets the player's own colour for a part.
+Sets the player's own colour for a part. Confirmed in the running game.
 
 - Arguments:
   - `cat`: name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR
@@ -868,7 +870,7 @@ Sets the player's own colour for a part.
 
 ### `EditAvatar?sub=setLogoColour`
 
-Chooses the colour of the badge.
+Chooses the colour of the badge. Confirmed in the running game.
 
 - Arguments:
   - `cat`: as for getLogoColour
@@ -897,7 +899,7 @@ The difficulty. Confirmed in the running game.
 
 ### `gameplay?sub=gethudoption`
 
-Whether one part of the match display is shown.
+Whether one part of the match display is shown. Confirmed in the running game.
 
 - Arguments:
   - `option`: which part: 0 callouts, 1 player names, 2 shot display, 3 trick stick
@@ -913,21 +915,21 @@ Whether replays are shown. Confirmed in the running game.
 
 ### `gameplay?sub=setcamera`
 
-Sets the camera, during a match at once.
+Sets the camera, during a match at once. Confirmed in the running game.
 
 - Arguments:
   - `value`: as for getcamera
 
 ### `gameplay?sub=setdifficulty`
 
-Sets the difficulty. It is the same setting as in rules?sub=setrules.
+Sets the difficulty. It is the same setting as in rules?sub=setrules. Confirmed in the running game.
 
 - Arguments:
   - `value`: 0 easy, 1 medium, 2 hard, 3 super hard
 
 ### `gameplay?sub=sethudoption`
 
-Shows or hides one part of the match display.
+Shows or hides one part of the match display. Confirmed in the running game.
 
 - Arguments:
   - `option`: which part: 0 callouts, 1 player names, 2 shot display, 3 trick stick
@@ -935,7 +937,7 @@ Shows or hides one part of the match display.
 
 ### `gameplay?sub=setreplays`
 
-Turns replays on or off.
+Turns replays on or off. Confirmed in the running game.
 
 - Arguments:
   - `value`: 1 on, 0 off
@@ -944,7 +946,7 @@ Turns replays on or off.
 
 ### `gamestats`
 
-The statistics of the match, home and away.
+The statistics of the match, home and away. Confirmed in the running game.
 
 - Answer:
   - `MAX_NUM_STAT`: how many rows: 11, or 6 in a back to basics match
@@ -1002,7 +1004,7 @@ The console. Confirmed in the running game.
 
 ### `getRandom`
 
-A random number.
+A random number. Confirmed in the running game.
 
 - Answer:
   - `rando`: 0 to 999
@@ -1020,7 +1022,7 @@ The kind of build. Confirmed in the running game.
 
 ### `ingame?sub=forfeit`
 
-Meant to give the match up. The program has no such command: it does nothing.
+Meant to give the match up. The program has no such command: it does nothing, and the match goes on. Confirmed in the running game.
 
 ### `ingame?sub=gametype`
 
@@ -1038,11 +1040,11 @@ Whether a match is loaded. Confirmed in the running game.
 
 ### `ingame?sub=rematch`
 
-Starts the match again with the same sides.
+Starts the match again with the same sides. Confirmed in the running game.
 
 ### `ingame?sub=rematchswitch`
 
-Starts the match again with home and away swapped.
+Starts the match again with home and away swapped. Confirmed in the running game.
 
 ## mc
 
@@ -1145,14 +1147,14 @@ The kind of juggling game. Confirmed in the running game.
 
 ### `MiniGame?sub=isGameOver`
 
-Whether everyone has had their turn.
+Whether everyone has had their turn. Confirmed in the running game.
 
 - Answer:
   - `gameOver`: 1 or 0
 
 ### `MiniGame?sub=isMultiplayer`
 
-Whether more than one plays.
+Whether more than one plays. Confirmed in the running game.
 
 - Answer:
   - `multiplayer`: 1 or 0
@@ -1163,7 +1165,7 @@ Starts the juggling game again.
 
 ### `MiniGame?sub=setupGame`
 
-Prepares the juggling game. Leaving through NavTo with the context MINIGAME starts it.
+Prepares the juggling game. Leaving through NavTo with the context MINIGAME starts it. Confirmed in the running game.
 
 - Arguments:
   - `type`: kind of game, 0 to 2 (the texts kMG_GAMETYPE_0 to 2)
@@ -1249,7 +1251,7 @@ Tells the game that a screen has started and asks which item had the focus the l
 
 ### `options?sub=done`
 
-Keeps the options as they are now: later changes are compared with these.
+Keeps the options as they are now: later changes are compared with these. Confirmed in the running game.
 
 ### `options?sub=getstringbykstring`
 
@@ -1262,7 +1264,7 @@ Looks a text up in the game's language. Confirmed in the running game.
 
 ### `options?sub=haveoptionschanged`
 
-Whether an option differs from what was kept.
+Whether an option differs from what was kept. Confirmed in the running game.
 
 - Answer:
   - `optionsDirty`: 1 or 0
@@ -1276,7 +1278,7 @@ How long the main menu waits before the demo. Confirmed in the running game.
 
 ### `options?sub=revert`
 
-Puts the options back as they were at the last options?sub=done, volumes included.
+Puts the options back as they were at the last options?sub=done, volumes included. Confirmed in the running game.
 
 ### `options?sub=starttimer`
 
@@ -1385,7 +1387,7 @@ A player's position. Confirmed in the running game.
 
 ### `playerinfo?sub=setlineup`
 
-Chooses the four who start for a side.
+Chooses the four who start for a side. Confirmed in the running game.
 
 - Arguments:
   - `side`: 0 home, 1 away
@@ -1397,7 +1399,7 @@ Chooses the four who start for a side.
 
 ### `playerinfo?sub=singleplayerskills`
 
-A player's five abilities.
+A player's five abilities. Confirmed in the running game.
 
 - Arguments:
   - `playerid`: number of the player
@@ -1427,15 +1429,15 @@ Sent by every loading screen once it is on screen: lets the game go on and load 
 
 ### `profile?sub=clearactiveprofile`
 
-Meant to forget the profile. The program has no profile commands: it does nothing.
+Meant to forget the profile. The program has no profile commands: it does nothing. Confirmed in the running game.
 
 ### `profile?sub=getprofiles`
 
-Meant to list the profiles. The program has no profile commands: it does nothing.
+Meant to list the profiles. The program has no profile commands: it does nothing. Confirmed in the running game.
 
 ### `profile?sub=selectprofile`
 
-Meant to choose a profile. The program has no profile commands: it does nothing.
+Meant to choose a profile. The program has no profile commands: it does nothing. Confirmed in the running game.
 
 - Arguments:
   - `profileIdx`: number of the profile
@@ -1445,33 +1447,33 @@ Meant to choose a profile. The program has no profile commands: it does nothing.
 
 ### `Rewards?sub=acceptchanges`
 
-Copied from the player editor (EditAvatar?sub=acceptchanges). The program's Rewards has no such command: it does nothing.
+Copied from the player editor (EditAvatar?sub=acceptchanges). The program's Rewards has no such command: it does nothing. Confirmed in the running game.
 
 ### `Rewards?sub=camera`
 
-Copied from the player editor (EditAvatar?sub=camera). The program's Rewards has no such command: it does nothing.
+Copied from the player editor (EditAvatar?sub=camera). The program's Rewards has no such command: it does nothing. Confirmed in the running game.
 
 - Arguments:
   - `cid`: number of the view
 
 ### `Rewards?sub=clearchanges`
 
-Copied from the player editor (EditAvatar?sub=clearchanges). The program's Rewards has no such command: it does nothing.
+Copied from the player editor (EditAvatar?sub=clearchanges). The program's Rewards has no such command: it does nothing. Confirmed in the running game.
 
 - Arguments:
   - `cat`: RWVENUES, RWTOPS, RWBOTTOMS, RWSHOES, RWPLAYERS or RWSKILLS
 
 ### `Rewards?sub=destroy`
 
-Copied from the player editor (EditAvatar?sub=destroy). The program's Rewards has no such command: it does nothing.
+Copied from the player editor (EditAvatar?sub=destroy). The program's Rewards has no such command: it does nothing. Confirmed in the running game.
 
 ### `Rewards?sub=done`
 
-Copied from the player editor (EditAvatar?sub=done). The program's Rewards has no such command: it does nothing.
+Copied from the player editor (EditAvatar?sub=done). The program's Rewards has no such command: it does nothing. Confirmed in the running game.
 
 ### `Rewards?sub=edit`
 
-Copied from the player editor (EditAvatar?sub=edit). The program's Rewards has no such command: it does nothing.
+Copied from the player editor (EditAvatar?sub=edit). The program's Rewards has no such command: it does nothing. Confirmed in the running game.
 
 - Arguments:
   - `cat`: RWVENUES, RWTOPS, RWBOTTOMS, RWSHOES, RWPLAYERS or RWSKILLS
@@ -1493,7 +1495,7 @@ The rating a player with these abilities would have. Confirmed in the running ga
 
 ### `Rewards?sub=haschanged`
 
-Whether skill bills were spent since startbackup.
+Whether skill bills were spent since startbackup. Confirmed in the running game.
 
 - Answer:
   - `haschanged`: 1 or 0
@@ -1517,11 +1519,11 @@ What can be bought in one part of the shop. Confirmed in the running game.
 
 ### `Rewards?sub=reverttobackup`
 
-Goes back to what startbackup remembered.
+Goes back to what startbackup remembered. Confirmed in the running game.
 
 ### `Rewards?sub=setsingleplayerskills`
 
-Sets a player's abilities.
+Sets a player's abilities. Confirmed in the running game.
 
 - Arguments:
   - `playerid`: number of the player
@@ -1554,7 +1556,7 @@ The skill bills of the player. Confirmed in the running game.
 
 ### `Rewards?sub=spendskillbills`
 
-Takes skill bills away.
+Takes skill bills away. Confirmed in the running game.
 
 - Arguments:
   - `amount`: how many
@@ -1565,11 +1567,11 @@ Remembers skill bills, unlocked things and abilities, to go back to. Confirmed i
 
 ### `Rewards?sub=stopbackup`
 
-Drops what startbackup remembered, and keeps the purchases.
+Drops what startbackup remembered, and keeps the purchases. Confirmed in the running game.
 
 ### `Rewards?sub=unlockitem`
 
-Unlocks something. It does not take the price: send spendskillbills as well.
+Unlocks something. It does not take the price: send spendskillbills as well. Confirmed in the running game.
 
 - Arguments:
   - `cat`: RWVENUES, RWTOPS, RWBOTTOMS, RWSHOES, RWPLAYERS or RWSKILLS
@@ -1579,7 +1581,7 @@ Unlocks something. It does not take the price: send spendskillbills as well.
 
 ### `rts?sub=addTeammate`
 
-Takes a player into the squad.
+Takes a player into the squad, up to 6 field players. Does nothing before there is a team (see getUserFullRoster). Confirmed in the running game.
 
 - Arguments:
   - `playerID`: number of the player
@@ -1594,11 +1596,11 @@ Leaves the career. Confirmed in the running game.
 
 ### `rts?sub=createWorld`
 
-Starts a new career with the player being edited.
+Starts a new career with the player being edited. Confirmed in the running game.
 
 ### `rts?sub=deleteWorld`
 
-Deletes a career.
+Deletes a career. Confirmed in the running game.
 
 - Arguments:
   - `worldIndex`: place, 0 to 3
@@ -1609,35 +1611,35 @@ Refuses a rival, and takes the cost away. The name is spelled like this in the g
 
 ### `rts?sub=getActiveController`
 
-Which pad plays the career.
+Which pad plays the career. Confirmed in the running game.
 
 - Answer:
   - `controllerID`: the pad
 
 ### `rts?sub=getActiveLevel`
 
-The part of the street world the player is in.
+The part of the street world the player is in. Confirmed in the running game.
 
 - Answer:
   - `rtsLevel`: 0 Gun for Hire, 1 Team Captain, 2 Underground, 3 International
 
 ### `rts?sub=getCaptainID`
 
-The player's own footballer.
+The player's own footballer. Confirmed in the running game.
 
 - Answer:
   - `playerID`: number of the player
 
 ### `rts?sub=getCaptainRating`
 
-The rating of the player's own footballer.
+The rating of the player's own footballer. Confirmed in the running game.
 
 - Answer:
   - `captainRating`: rating
 
 ### `rts?sub=getCpuRoster`
 
-The four opponents of the chosen match.
+The four opponents of the chosen match. Confirmed in the running game.
 
 - Answer:
   - `playerID0`: a player
@@ -1647,28 +1649,28 @@ The four opponents of the chosen match.
 
 ### `rts?sub=getCurEventCPUTeamLogoID`
 
-Badge of the opponent in the chosen match.
+Badge of the opponent in the chosen match. Confirmed in the running game.
 
 - Answer:
   - `teamLogoID`: badge
 
 ### `rts?sub=getCurEventUserTeamLogoID`
 
-Badge of the player's team in the chosen match.
+Badge of the player's team in the chosen match. Confirmed in the running game.
 
 - Answer:
   - `teamLogoID`: badge
 
 ### `rts?sub=getHomePitchIndex`
 
-The home pitch of the team.
+The home pitch of the team. Confirmed in the running game.
 
 - Answer:
   - `pitchIndex`: place among the created pitches, -1 for none
 
 ### `rts?sub=getInternationalGames`
 
-The matches of International (series 9999).
+The matches of International (series 9999). Answers nothing before setActiveLevel and onEnterLevelHub. Confirmed in the running game.
 
 - Answer:
   - `eventCount`: how many
@@ -1682,7 +1684,7 @@ The matches of International (series 9999).
 
 ### `rts?sub=getLastEventPlayed`
 
-The match played last, to select it again.
+The match selected last, played or not, to select it again. Confirmed in the running game.
 
 - Answer:
   - `eventID`: number of the match
@@ -1690,7 +1692,7 @@ The match played last, to select it again.
 
 ### `rts?sub=getLevelsCompleteStatus`
 
-Which parts of the street world are done.
+Which parts of the street world are done. Confirmed in the running game.
 
 - Answer:
   - `g4hAllSeriesWon`: Gun for Hire won
@@ -1702,21 +1704,21 @@ Which parts of the street world are done.
 
 ### `rts?sub=getLevelsLockedStatus`
 
-Which parts of the street world are locked.
+Which parts of the street world are locked. Confirmed in the running game.
 
 - Answer:
   - `rtsLevelN`: 1 if part N is locked; the parts are numbered as for setActiveLevel
 
 ### `rts?sub=getMatchCost`
 
-What it costs to refuse the match.
+What it costs to refuse the match. Only 0 was seen in the running game.
 
 - Answer:
   - `cost`: skill bills
 
 ### `rts?sub=getMsgDetails`
 
-The message to show.
+The message to show. After the answer (respondMsg) it is kind 0 with empty texts. Confirmed in the running game.
 
 - Answer:
   - `msgType`: kind of message, from 0: Welcome, UnlockedLevel, Gun4HireWon, Gun4HireRuled, TeamCaptainWon, TeamCaptainRuled, UndergroundComplete, InternationalComplete, RTSComplete, Rival and some more
@@ -1729,14 +1731,14 @@ The message to show.
 
 ### `rts?sub=getNationalTeam`
 
-The country the player has chosen for International.
+The country the player has chosen for International. Confirmed in the running game.
 
 - Answer:
   - `teamID`: number of the team, -1 for none
 
 ### `rts?sub=getNationalTeamRoster`
 
-The players of that country, with the player's own footballer.
+The players of that country, with the player's own footballer. Confirmed in the running game.
 
 - Answer:
   - `userFullRosterSize`: how many
@@ -1744,7 +1746,7 @@ The players of that country, with the player's own footballer.
 
 ### `rts?sub=getProgress`
 
-The page of career totals.
+The page of career totals. Confirmed in the running game.
 
 - Answer:
   - `itemCount`: 13
@@ -1767,7 +1769,7 @@ What the last match brought. Confirmed in the running game.
 
 ### `rts?sub=getSeries`
 
-The series of this part.
+The series of this part. Answers nothing before setActiveLevel and onEnterLevelHub. Confirmed in the running game.
 
 - Answer:
   - `seriesCount`: how many
@@ -1783,7 +1785,7 @@ The series of this part.
 
 ### `rts?sub=getSeriesGames`
 
-The matches of a series.
+The matches of a series. Answers nothing before setActiveLevel and onEnterLevelHub. Confirmed in the running game.
 
 - Arguments:
   - `seriesID`: number of the series
@@ -1806,28 +1808,28 @@ The skill bills of the player. Confirmed in the running game.
 
 ### `rts?sub=getSquadRating`
 
-The rating of the squad.
+The rating of the squad. Needs a team (see getUserFullRoster). Confirmed in the running game.
 
 - Answer:
   - `squadRating`: rating
 
 ### `rts?sub=getTeamLogoID`
 
-Badge of the team.
+Badge of the team. Confirmed in the running game.
 
 - Answer:
-  - `teamLogoID`: badge
+  - `teamLogoID`: badge, -1 before there is one
 
 ### `rts?sub=getTeamName`
 
-Name of the team.
+Name of the team. Confirmed in the running game.
 
 - Answer:
   - `teamName`: name
 
 ### `rts?sub=getUndergroundGames`
 
-The matches of Underground (series 36).
+The matches of Underground (series 36). Answers nothing before setActiveLevel and onEnterLevelHub. Confirmed in the running game.
 
 - Answer:
   - `eventCount`: how many
@@ -1841,7 +1843,7 @@ The matches of Underground (series 36).
 
 ### `rts?sub=getUserFullRoster`
 
-The players of the squad.
+The players of the squad. The team counts only once it has a name, a badge, a goalkeeper and two more players; going to Team Captain (setActiveLevel) fills in a team where there is none. Confirmed in the running game.
 
 - Answer:
   - `userFullRosterSize`: how many
@@ -1849,21 +1851,21 @@ The players of the squad.
 
 ### `rts?sub=getUserSide`
 
-The player's side in the chosen match.
+The player's side in the chosen match. Confirmed in the running game.
 
 - Answer:
   - `userSide`: 0 home, 1 away
 
 ### `rts?sub=getWorldList`
 
-The four saved careers.
+The four saved careers. Confirmed in the running game.
 
 - Answer:
   - `worldN`: name of the team; missing for an empty place
 
 ### `rts?sub=onEnterLevelHub`
 
-Tells the career that the list of events is on screen, so that it can prepare its messages; read from its name and place only. Known from the screens only. Confirmed in the running game.
+Tells the career that the list of events is on screen. The lists of series and matches answer only after it. Known from the screens only. Confirmed in the running game.
 
 ### `rts?sub=onEnterMainHub`
 
@@ -1871,7 +1873,7 @@ Tells the career that the street world is on screen, so that it can prepare its 
 
 ### `rts?sub=replaceTeammate`
 
-Takes a player into the squad in the place of another.
+Takes a player into the squad in the place of another. Does nothing before there is a team (see getUserFullRoster). Confirmed in the running game.
 
 - Arguments:
   - `newPID`: the player who comes
@@ -1879,14 +1881,14 @@ Takes a player into the squad in the place of another.
 
 ### `rts?sub=respondMsg`
 
-Answers the message.
+Answers the message. Confirmed in the running game.
 
 - Arguments:
   - `msgResponse`: number of the choice, 0 or 1
 
 ### `rts?sub=runSelectedEvent`
 
-Prepares the chosen match with these teammates. NavTo then starts it.
+Prepares the chosen match with these teammates. NavTo then starts it. Confirmed in the running game.
 
 - Arguments:
   - `teammate1PID`: number of a player
@@ -1894,63 +1896,63 @@ Prepares the chosen match with these teammates. NavTo then starts it.
 
 ### `rts?sub=selectEvent`
 
-Chooses a match.
+Chooses a match. Confirmed in the running game.
 
 - Arguments:
   - `eventID`: number of the match
 
 ### `rts?sub=setActiveController`
 
-Which pad plays the career.
+Which pad plays the career. Confirmed in the running game.
 
 - Arguments:
   - `controllerID`: the pad, as CommonComponents' GetControllerID gives it
 
 ### `rts?sub=setActiveLevel`
 
-Goes to a part of the street world.
+Goes to a part of the street world. Team Captain fills in a team where there is none. Confirmed in the running game.
 
 - Arguments:
   - `rtsLevel`: 0 Gun for Hire, 1 Team Captain, 2 Underground, 3 International
 
 ### `rts?sub=setActiveWorld`
 
-Chooses the career to play.
+Chooses the career to play. Confirmed in the running game.
 
 - Arguments:
   - `worldIndex`: place, 0 to 3
 
 ### `rts?sub=setHomePitchIndex`
 
-Chooses the home pitch of the team.
+Chooses the home pitch of the team. Confirmed in the running game.
 
 - Arguments:
   - `pitchIndex`: place among the created pitches
 
 ### `rts?sub=setNationalTeam`
 
-Chooses the country for International.
+Chooses the country for International. Confirmed in the running game.
 
 - Arguments:
   - `teamID`: number of the team
 
 ### `rts?sub=setTeamLogoID`
 
-Chooses the badge of the team.
+Chooses the badge of the team. Confirmed in the running game.
 
 - Arguments:
   - `teamLogoID`: badge
 
 ### `rts?sub=setTeamName`
 
-Names the team.
+Names the team. Confirmed in the running game.
 
 - Arguments:
   - `teamName`: name
 
 ### `rts?sub=setupIntroGame`
 
-Prepares the first match of a career.
+Prepares the first match of a career. Confirmed in the running game.
 
 ## rules
 
@@ -1999,7 +2001,7 @@ The language. Confirmed in the running game.
 
 ### `SetLang?sub=set`
 
-Sets the language.
+Sets the language. Confirmed in the running game.
 
 - Arguments:
   - `language`: as for get
@@ -2059,7 +2061,7 @@ All pitches. Confirmed in the running game.
 
 ### `tb?sub=buyRow`
 
-Unlocks a row of the trick book.
+Unlocks a row of the trick book. Confirmed in the running game.
 
 - Arguments:
   - `trickRow`: row of the trick book, from 0
@@ -2121,11 +2123,11 @@ Remembers the trick book, to go back to. Confirmed in the running game.
 
 ### `tb?sub=revertToBackup`
 
-Goes back to what makeBackup remembered.
+Goes back to what makeBackup remembered. Confirmed in the running game.
 
 ### `tb?sub=setJuggleTrickName`
 
-Gives a juggling trick a name of the player's own.
+Gives a juggling trick a name of the player's own. Confirmed in the running game.
 
 - Arguments:
   - `trickID`: row of the trick, 0 to 21
@@ -2133,7 +2135,7 @@ Gives a juggling trick a name of the player's own.
 
 ### `tb?sub=setTrickName`
 
-Gives a trick a name of the player's own.
+Gives a trick a name of the player's own. Confirmed in the running game.
 
 - Arguments:
   - `trickContext`: the situation, 0 to 9: running, shielding, wall, shielding at a wall, juggling with foot, knee and head, shielding with foot, knee and head
@@ -2155,7 +2157,7 @@ The game's own teams with their names. Confirmed in the running game.
 
 ### `teaminfo?sub=details`
 
-The ratings of the team of a side. It also writes the team's name straight into the screen, in interactive.r0_teamname and r1_teamname.
+The ratings of the team of a side. It also writes the team's name straight into the screen, in interactive.r0_teamname and r1_teamname. Confirmed in the running game.
 
 - Arguments:
   - `side`: 0 home, 1 away

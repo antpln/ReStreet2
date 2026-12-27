@@ -210,7 +210,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=DeleteTeam": {
    "does": "Deletes a team.",
@@ -219,7 +219,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=Done": {
    "does": "Keeps the chosen team.",
@@ -232,7 +232,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=GetActiveTeamSlot": {
    "does": "The chosen place.",
@@ -241,7 +241,7 @@
     "currentSlot": "place, 0 to 9, or -1"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=GetNationalTeam": {
    "does": "A team players can be taken from.",
@@ -255,7 +255,7 @@
     "playerPositionN": "their positions"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=GetNationalTeamCount": {
    "does": "How many teams players can be taken from.",
@@ -264,7 +264,7 @@
     "nationalTeamCount": "how many"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=GetTeamList": {
    "does": "The created teams, in 10 places.",
@@ -275,7 +275,7 @@
     "logoN": "badge"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=GetTeamLogoID": {
    "does": "Badge of a created team.",
@@ -286,7 +286,7 @@
     "logoID": "badge"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=GetTeamLogoIDByTeamSlot": {
    "does": "Badge of the chosen team.",
@@ -295,7 +295,7 @@
     "logoID": "badge"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=GetTeamName": {
    "does": "Name of the chosen team.",
@@ -325,7 +325,7 @@
     "logoID": "the rating (the program gives it this name)"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=SetActiveTeam": {
    "does": "Chooses the place to work on.",
@@ -334,7 +334,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "CreateTeam?sub=unify": {
    "does": "Gives the chosen team the clothes of one of its players.",
@@ -358,7 +358,7 @@
     "rgb": "the colour in one number"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=acceptchanges": {
    "does": "Keeps the changes on trial.",
@@ -384,7 +384,7 @@
    "confirmed": true
   },
   "EditAvatar?sub=clearchanges": {
-   "does": "Drops the changes on trial of one part.",
+   "does": "Meant to drop the changes on trial of one part. In the running game a shirt set with edit stayed.",
    "arguments": {
     "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR"
    },
@@ -412,9 +412,11 @@
     "cat": "name of the part of the player, such as TOPPATTERN, BOTTOMPATTERN or HAIRCOLOUR",
     "aid": "number of the asset, or value of a slider"
    },
-   "results": {},
+   "results": {
+    "cur": "number of the asset there is now, or value of the slider"
+   },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=getCurrentColor": {
    "does": "The colour a part has.",
@@ -429,7 +431,7 @@
     "contrast": "contrast"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=getCustomColor": {
    "does": "The player's own colour for a part.",
@@ -444,7 +446,7 @@
     "contrast": "contrast"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=getLogoColour": {
    "does": "The colours of the badge on a shirt or hat.",
@@ -457,7 +459,7 @@
     "cur": "the one chosen"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=getplayerid": {
    "does": "The player being edited.",
@@ -510,7 +512,7 @@
     "total": "how many steps"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=inittweak": {
    "does": "The sliders of one part of the body.",
@@ -526,14 +528,14 @@
     "twN_cur": "value now"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=rand": {
    "does": "Dresses the player at random.",
    "arguments": {},
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=resetPlayer": {
    "does": "Puts the figure back into its start state. What exactly is reset is unknown.",
@@ -558,7 +560,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=setCustomColor": {
    "does": "Sets the player's own colour for a part.",
@@ -572,7 +574,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=setLogoColour": {
    "does": "Chooses the colour of the badge.",
@@ -583,7 +585,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=snapshot": {
    "does": "Takes the picture of the player that the lists show.",
@@ -661,7 +663,7 @@
     "gameOver": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "MiniGame?sub=isMultiplayer": {
    "does": "Whether more than one plays.",
@@ -670,7 +672,7 @@
     "multiplayer": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "MiniGame?sub=restart": {
    "does": "Starts the juggling game again.",
@@ -690,7 +692,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "NavTo?sub=initFIFAST": {
    "does": "Asks for the first screen after the menus were loaded: the start of the game, the menus after a match, or the pause menu, whichever applies.",
@@ -749,7 +751,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=camera": {
    "does": "Copied from the player editor (EditAvatar?sub=camera). The program's Rewards has no such command: it does nothing.",
@@ -758,7 +760,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=clearchanges": {
    "does": "Copied from the player editor (EditAvatar?sub=clearchanges). The program's Rewards has no such command: it does nothing.",
@@ -767,21 +769,21 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=destroy": {
    "does": "Copied from the player editor (EditAvatar?sub=destroy). The program's Rewards has no such command: it does nothing.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=done": {
    "does": "Copied from the player editor (EditAvatar?sub=done). The program's Rewards has no such command: it does nothing.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=edit": {
    "does": "Copied from the player editor (EditAvatar?sub=edit). The program's Rewards has no such command: it does nothing.",
@@ -791,7 +793,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=getrating": {
    "does": "The rating a player with these abilities would have.",
@@ -816,7 +818,7 @@
     "haschanged": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=init": {
    "does": "What can be bought in one part of the shop.",
@@ -842,7 +844,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=setsingleplayerskills": {
    "does": "Sets a player's abilities.",
@@ -856,7 +858,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=singleplayerskills": {
    "does": "A player's abilities as whole numbers.",
@@ -890,7 +892,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=startbackup": {
    "does": "Remembers skill bills, unlocked things and abilities, to go back to.",
@@ -904,7 +906,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "Rewards?sub=unlockitem": {
    "does": "Unlocks something. It does not take the price: send spendskillbills as well.",
@@ -914,7 +916,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "SetLang?sub=get": {
    "does": "The language.",
@@ -932,7 +934,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "audiooptions?sub=getoptions": {
    "does": "Reads one sound setting.",
@@ -971,7 +973,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "audiosfx?sub=playsfx": {
    "does": "Plays a menu sound.",
@@ -1053,7 +1055,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=acceptchanges": {
    "does": "Keeps the changes on trial.",
@@ -1069,7 +1071,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=cancel": {
    "does": "Ends the editor and drops the changes.",
@@ -1086,7 +1088,7 @@
    "confirmed": true
   },
   "createpitch?sub=clearchanges": {
-   "does": "Drops the changes on trial.",
+   "does": "Meant to drop the changes on trial. In the running game a surface set with edit and a random pitch stayed.",
    "arguments": {},
    "results": {},
    "source": "program",
@@ -1117,7 +1119,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=deletePitch": {
    "does": "Deletes a pitch, also from Rule the Street.",
@@ -1126,14 +1128,14 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=done": {
    "does": "Ends the editor and keeps the pitch.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=edit": {
    "does": "Changes one part of the pitch on trial.",
@@ -1145,7 +1147,7 @@
     "cur": "the one there is now"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=editstate": {
    "does": "Changes the state of an asset on trial.",
@@ -1168,7 +1170,7 @@
     "pitchName": "name"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=getCountryList": {
    "does": "The countries a pitch can be in.",
@@ -1179,7 +1181,7 @@
     "cityN": "its city"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=getPitchList": {
    "does": "The created pitches, in 10 places.",
@@ -1200,16 +1202,16 @@
     "grayedN": "1 if row N cannot be used"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=haspitchchanged": {
-   "does": "Whether the pitch differs from the one saved.",
+   "does": "Whether an asset was changed with edit since the editor was opened. A random pitch does not count, and it stays 1 after clearchanges and acceptchanges.",
    "arguments": {},
    "results": {
     "changed": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=init": {
    "does": "What can be chosen for one part of the pitch.",
@@ -1228,7 +1230,7 @@
     "astatecount_N": "how many states it has"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=isPitchOnRTS": {
    "does": "Whether a pitch is the home of a team of Rule the Street.",
@@ -1239,7 +1241,7 @@
     "pitchOnRTS": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=loadchar": {
    "does": "Loads the player figure again after the pitch editor.",
@@ -1260,7 +1262,7 @@
    "arguments": {},
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=setActivePitch": {
    "does": "Chooses the pitch to work on.",
@@ -1269,7 +1271,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createplayer?sub=clearActivePlayer": {
    "does": "Forgets the chosen place.",
@@ -1285,7 +1287,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createplayer?sub=deletePlayer": {
    "does": "Deletes a player, also from created teams and Rule the Street.",
@@ -1294,7 +1296,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createplayer?sub=getPlayerList": {
    "does": "The created players, in 8 places.",
@@ -1305,7 +1307,7 @@
     "playerPositionN": "0 goalkeeper"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createplayer?sub=isPlayerOnCT": {
    "does": "Whether a player is in a created team.",
@@ -1316,7 +1318,7 @@
     "playerOnCT": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createplayer?sub=isPlayerOnRTS": {
    "does": "Whether a player is in a squad of Rule the Street.",
@@ -1327,7 +1329,7 @@
     "playerOnRTS": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createplayer?sub=setActivePlayer": {
    "does": "Chooses the place to work on.",
@@ -1336,7 +1338,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createplayer?sub=setPlayerNumber": {
    "does": "Sets the shirt number of the chosen player.",
@@ -1354,7 +1356,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=GetDJ": {
    "does": "Which presenter is set.",
@@ -1379,7 +1381,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=chyronpos": {
    "does": "Meant to move the box that names the song. The program reads the number and does nothing with it.",
@@ -1404,7 +1406,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=currentsong": {
    "does": "What is playing now.",
@@ -1481,7 +1483,7 @@
     "artistN": "the artists"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=getradioid": {
    "does": "The radio station that is set.",
@@ -1517,7 +1519,7 @@
     "radioid": "number of the station"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=gettraxcount": {
    "does": "How many songs there are.",
@@ -1535,7 +1537,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=setradioid": {
    "does": "Sets the radio station and tunes to it.",
@@ -1544,7 +1546,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=setroaming": {
    "does": "Turns international roaming on or off.",
@@ -1563,7 +1565,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=setstationbeforecustom": {
    "does": "Remembers the station to go back to.",
@@ -1601,7 +1603,7 @@
     "value": "1 on, 0 off"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gameplay?sub=getreplays": {
    "does": "Whether replays are shown.",
@@ -1619,7 +1621,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gameplay?sub=setdifficulty": {
    "does": "Sets the difficulty. It is the same setting as in rules?sub=setrules.",
@@ -1628,7 +1630,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gameplay?sub=sethudoption": {
    "does": "Shows or hides one part of the match display.",
@@ -1638,7 +1640,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gameplay?sub=setreplays": {
    "does": "Turns replays on or off.",
@@ -1647,7 +1649,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gamestats": {
    "does": "The statistics of the match, home and away.",
@@ -1659,7 +1661,7 @@
     "stat_a_N": "value of the away side. With 11 rows they are the final score, shots, points, beats, possession, goals, attempted beats, blocked beats, gamebreakers, best combo and value of the best combo"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "gamestats?sub=getSkillBills": {
    "does": "The skill bills earned in the match.",
@@ -1722,7 +1724,7 @@
     "rando": "0 to 999"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "getRunLevel": {
    "does": "The kind of build.",
@@ -1734,11 +1736,11 @@
    "confirmed": true
   },
   "ingame?sub=forfeit": {
-   "does": "Meant to give the match up. The program has no such command: it does nothing.",
+   "does": "Meant to give the match up. The program has no such command: it does nothing, and the match goes on.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "ingame?sub=gametype": {
    "does": "The kind of match, as rules?sub=getgametype.",
@@ -1763,14 +1765,14 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "ingame?sub=rematchswitch": {
    "does": "Starts the match again with home and away swapped.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "mc?cmd=getautosave": {
    "does": "How saving is set.",
@@ -1869,7 +1871,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "options?sub=getstringbykstring": {
    "does": "Looks a text up in the game's language.",
@@ -1889,7 +1891,7 @@
     "optionsDirty": "1 or 0"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "options?sub=menutimer": {
    "does": "How long the main menu waits before the demo.",
@@ -1905,7 +1907,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "options?sub=starttimer": {
    "does": "How long the start screen waits before the demo.",
@@ -2047,7 +2049,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=singleplayerskills": {
    "does": "A player's five abilities.",
@@ -2062,7 +2064,7 @@
     "playertricks": "tricks, 0 to 1"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "playerinfo?sub=teamname": {
    "does": "The name of the team of a side.",
@@ -2080,14 +2082,14 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "profile?sub=getprofiles": {
    "does": "Meant to list the profiles. The program has no profile commands: it does nothing.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "profile?sub=selectprofile": {
    "does": "Meant to choose a profile. The program has no profile commands: it does nothing.",
@@ -2097,16 +2099,16 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=addTeammate": {
-   "does": "Takes a player into the squad.",
+   "does": "Takes a player into the squad, up to 6 field players. Does nothing before there is a team (see getUserFullRoster).",
    "arguments": {
     "playerID": "number of the player"
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=clearActiveLevel": {
    "does": "Leaves the part of the street world.",
@@ -2127,7 +2129,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=deleteWorld": {
    "does": "Deletes a career.",
@@ -2136,7 +2138,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=forfietRival": {
    "does": "Refuses a rival, and takes the cost away. The name is spelled like this in the game.",
@@ -2152,7 +2154,7 @@
     "controllerID": "the pad"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getActiveLevel": {
    "does": "The part of the street world the player is in.",
@@ -2161,7 +2163,7 @@
     "rtsLevel": "0 Gun for Hire, 1 Team Captain, 2 Underground, 3 International"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getCaptainID": {
    "does": "The player's own footballer.",
@@ -2170,7 +2172,7 @@
     "playerID": "number of the player"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getCaptainRating": {
    "does": "The rating of the player's own footballer.",
@@ -2179,7 +2181,7 @@
     "captainRating": "rating"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getCpuRoster": {
    "does": "The four opponents of the chosen match.",
@@ -2191,7 +2193,7 @@
     "playerID3": "a player"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getCurEventCPUTeamLogoID": {
    "does": "Badge of the opponent in the chosen match.",
@@ -2200,7 +2202,7 @@
     "teamLogoID": "badge"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getCurEventUserTeamLogoID": {
    "does": "Badge of the player's team in the chosen match.",
@@ -2209,7 +2211,7 @@
     "teamLogoID": "badge"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getHomePitchIndex": {
    "does": "The home pitch of the team.",
@@ -2218,10 +2220,10 @@
     "pitchIndex": "place among the created pitches, -1 for none"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getInternationalGames": {
-   "does": "The matches of International (series 9999).",
+   "does": "The matches of International (series 9999). Answers nothing before setActiveLevel and onEnterLevelHub.",
    "arguments": {},
    "results": {
     "eventCount": "how many",
@@ -2234,17 +2236,17 @@
     "eventWonN": "1 won"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getLastEventPlayed": {
-   "does": "The match played last, to select it again.",
+   "does": "The match selected last, played or not, to select it again.",
    "arguments": {},
    "results": {
     "eventID": "number of the match",
     "seriesID": "number of the series"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getLevelsCompleteStatus": {
    "does": "Which parts of the street world are done.",
@@ -2258,7 +2260,7 @@
     "internationalComplete": "International done"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getLevelsLockedStatus": {
    "does": "Which parts of the street world are locked.",
@@ -2267,10 +2269,10 @@
     "rtsLevelN": "1 if part N is locked; the parts are numbered as for setActiveLevel"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getMatchCost": {
-   "does": "What it costs to refuse the match.",
+   "does": "What it costs to refuse the match. Only 0 was seen in the running game.",
    "arguments": {},
    "results": {
     "cost": "skill bills"
@@ -2279,7 +2281,7 @@
    "confirmed": false
   },
   "rts?sub=getMsgDetails": {
-   "does": "The message to show.",
+   "does": "The message to show. After the answer (respondMsg) it is kind 0 with empty texts.",
    "arguments": {},
    "results": {
     "msgType": "kind of message, from 0: Welcome, UnlockedLevel, Gun4HireWon, Gun4HireRuled, TeamCaptainWon, TeamCaptainRuled, UndergroundComplete, InternationalComplete, RTSComplete, Rival and some more",
@@ -2291,7 +2293,7 @@
     "msgThumbID1": "second picture"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getNationalTeam": {
    "does": "The country the player has chosen for International.",
@@ -2300,7 +2302,7 @@
     "teamID": "number of the team, -1 for none"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getNationalTeamRoster": {
    "does": "The players of that country, with the player's own footballer.",
@@ -2310,7 +2312,7 @@
     "playerIDN": "the players"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getProgress": {
    "does": "The page of career totals.",
@@ -2322,7 +2324,7 @@
     "percentCompleted": "how much of the game is done"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getRewards": {
    "does": "What the last match brought.",
@@ -2340,7 +2342,7 @@
    "confirmed": true
   },
   "rts?sub=getSeries": {
-   "does": "The series of this part.",
+   "does": "The series of this part. Answers nothing before setActiveLevel and onEnterLevelHub.",
    "arguments": {},
    "results": {
     "seriesCount": "how many",
@@ -2355,10 +2357,10 @@
     "ruleBonusSBN": "skill bills for ruling"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getSeriesGames": {
-   "does": "The matches of a series.",
+   "does": "The matches of a series. Answers nothing before setActiveLevel and onEnterLevelHub.",
    "arguments": {
     "seriesID": "number of the series"
    },
@@ -2373,7 +2375,7 @@
     "eventWonN": "1 won"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getSkillBills": {
    "does": "The skill bills of the player.",
@@ -2385,22 +2387,22 @@
    "confirmed": true
   },
   "rts?sub=getSquadRating": {
-   "does": "The rating of the squad.",
+   "does": "The rating of the squad. Needs a team (see getUserFullRoster).",
    "arguments": {},
    "results": {
     "squadRating": "rating"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getTeamLogoID": {
    "does": "Badge of the team.",
    "arguments": {},
    "results": {
-    "teamLogoID": "badge"
+    "teamLogoID": "badge, -1 before there is one"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getTeamName": {
    "does": "Name of the team.",
@@ -2409,10 +2411,10 @@
     "teamName": "name"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getUndergroundGames": {
-   "does": "The matches of Underground (series 36).",
+   "does": "The matches of Underground (series 36). Answers nothing before setActiveLevel and onEnterLevelHub.",
    "arguments": {},
    "results": {
     "eventCount": "how many",
@@ -2425,17 +2427,17 @@
     "eventWonN": "1 won"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getUserFullRoster": {
-   "does": "The players of the squad.",
+   "does": "The players of the squad. The team counts only once it has a name, a badge, a goalkeeper and two more players; going to Team Captain (setActiveLevel) fills in a team where there is none.",
    "arguments": {},
    "results": {
     "userFullRosterSize": "how many",
     "playerIDN": "the players"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getUserSide": {
    "does": "The player's side in the chosen match.",
@@ -2444,7 +2446,7 @@
     "userSide": "0 home, 1 away"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=getWorldList": {
    "does": "The four saved careers.",
@@ -2453,10 +2455,10 @@
     "worldN": "name of the team; missing for an empty place"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=onEnterLevelHub": {
-   "does": "Tells the career that the list of events is on screen, so that it can prepare its messages; read from its name and place only.",
+   "does": "Tells the career that the list of events is on screen. The lists of series and matches answer only after it.",
    "arguments": {},
    "results": {},
    "source": "script",
@@ -2470,14 +2472,14 @@
    "confirmed": true
   },
   "rts?sub=replaceTeammate": {
-   "does": "Takes a player into the squad in the place of another.",
+   "does": "Takes a player into the squad in the place of another. Does nothing before there is a team (see getUserFullRoster).",
    "arguments": {
     "newPID": "the player who comes",
     "oldPID": "the player who goes"
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=respondMsg": {
    "does": "Answers the message.",
@@ -2486,7 +2488,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=runSelectedEvent": {
    "does": "Prepares the chosen match with these teammates. NavTo then starts it.",
@@ -2496,7 +2498,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=selectEvent": {
    "does": "Chooses a match.",
@@ -2505,7 +2507,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=setActiveController": {
    "does": "Which pad plays the career.",
@@ -2514,16 +2516,16 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=setActiveLevel": {
-   "does": "Goes to a part of the street world.",
+   "does": "Goes to a part of the street world. Team Captain fills in a team where there is none.",
    "arguments": {
     "rtsLevel": "0 Gun for Hire, 1 Team Captain, 2 Underground, 3 International"
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=setActiveWorld": {
    "does": "Chooses the career to play.",
@@ -2532,7 +2534,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=setHomePitchIndex": {
    "does": "Chooses the home pitch of the team.",
@@ -2541,7 +2543,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=setNationalTeam": {
    "does": "Chooses the country for International.",
@@ -2550,7 +2552,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=setTeamLogoID": {
    "does": "Chooses the badge of the team.",
@@ -2559,7 +2561,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=setTeamName": {
    "does": "Names the team.",
@@ -2568,14 +2570,14 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rts?sub=setupIntroGame": {
    "does": "Prepares the first match of a career.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "rules?sub=getgametype": {
    "does": "What kind of match is set or being played.",
@@ -2686,7 +2688,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=getAllRowTrickNames": {
    "does": "The names of the tricks of a row.",
@@ -2761,7 +2763,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=setJuggleTrickName": {
    "does": "Gives a juggling trick a name of the player's own.",
@@ -2771,7 +2773,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "tb?sub=setTrickName": {
    "does": "Gives a trick a name of the player's own.",
@@ -2782,7 +2784,7 @@
    },
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "teaminfo?sub=allnationalteams": {
    "does": "The game's own teams with their names.",
@@ -2809,7 +2811,7 @@
     "overall": "overall rating"
    },
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "teaminfo?sub=getteam": {
    "does": "The team of a side.",
