@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -360,7 +361,7 @@ class Runtimes:
         result, error, done = None, None, False
         with subprocess.Popen([sys.executable, str(root / "restreet"), *args, "--json"], cwd=root,
                               env=env or self.env(ident), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, encoding="utf-8", errors="replace") as proc:
+                              text=True, encoding="utf-8", errors="replace", **data_layout.keep_lock(self.data)) as proc:
             try:
                 for line in proc.stdout:
                     try:
@@ -378,6 +379,7 @@ class Runtimes:
                 code = proc.wait()
             except BaseException:
                 proc.terminate()
+                proc.communicate()  # until it has stopped its build; its last words are read, or it could not end
                 raise
         if code or not done or result is None:
             raise Refused("failed", error or f"{label(ident)}: {args[0]} failed (exit {code})")
@@ -828,6 +830,10 @@ def extract(archive: Path, to: Path):
 
 # --- command line ---
 
+DOING = {"install": "downloading ReStreet {}", "use": "switching to ReStreet {}", "rollback": "going back to ReStreet {}",
+         "confirm-start": "removing old runtimes", "gc": "removing old runtimes", "channel": "changing the update channel"}
+
+
 def main(argv, out=None):
     """The commands above; JSON lines with --json (docs/json-protocol.md). Returns the exit code."""
     import paths
@@ -847,37 +853,39 @@ def main(argv, out=None):
 
     rt = Runtimes(paths.HOME)
     rc = 0
-    locks = contextlib.ExitStack()
     try:
-        cmd, rest = (args[0], args[1:]) if args else ("help", [])
-        if cmd in ("install", "use", "rollback", "confirm-start", "gc", "channel") or (rt.data / "mod-versions/pending.json").is_file():
-            import mod_releases
-            try: locks.enter_context(data_layout.install_operation(rt.data))
-            except ValueError:
-                if cmd != "state": raise  # another process is in the middle of a switch: what is active can still be said
-            else: mod_releases.recover(rt.data)
-        def one():
-            if len(rest) != 1: raise Refused("usage", f"runtimes.py {cmd} ID")
-            return rest[0]
-        if cmd == "state" and not rest: r = rt.report()
-        elif cmd == "list" and not rest: r = rt.list(GitHub(), lambda t: say(t, "warning"))
-        elif cmd == "plan" and 1 <= len(rest) <= 2: r = rt.plan(GitHub(), rest[0], choices=json.loads(rest[1]) if len(rest) == 2 else None)
-        elif cmd == "mod-list" and len(rest) in (2, 3) and (len(rest) == 2 or rest[2] == "prereleases"):
-            import mod_releases
-            gh = GitHub()
-            target = rt.resolve(gh, rest[1])
-            r = mod_releases.discover(gh, rest[0], {**target["versions"], "commit": target["commit"]}, len(rest) == 3)
-        elif cmd == "install": r = rt.install(GitHub(), one(), say, progress)
-        elif cmd == "use" and 2 <= len(rest) <= 3:
-            r = rt.use(GitHub(), rest[0], rest[1], lambda e: emit(e.pop("event"), **e), json.loads(rest[2]) if len(rest) == 3 else None)
-        elif cmd == "rollback" and not rest: r = rt.rollback(lambda e: emit(e.pop("event"), **e))
-        elif cmd == "confirm-start": r = rt.confirm_start(one())
-        elif cmd == "gc" and not rest: r = {"removed": rt.gc()}
-        elif cmd == "channel" and 1 <= len(rest) <= 2: r = rt.channel(*rest)
-        elif cmd in ("help", "-h", "--help") and not json_mode: print(__doc__, file=out); return 0
-        else: raise Refused("usage", "runtimes.py state|list|plan ID [PLAN]|install ID|use ID CONFIRM [PLAN]|rollback|confirm-start ID|gc|channel NAME [ID]")
-        emit("result", **r)
-        if not json_mode: print(human(cmd, r), file=out)
+        with contextlib.ExitStack() as locks:
+            cmd, rest = (args[0], args[1:]) if args else ("help", [])
+            if cmd in ("install", "use", "rollback", "confirm-start", "gc", "channel") or (rt.data / "mod-versions/pending.json").is_file():
+                import mod_releases
+                ident = rt.state()["previous"] if cmd == "rollback" else rest[0] if rest else None
+                doing = DOING.get(cmd, "finishing a change that was stopped").format(label(ident))
+                try: locks.enter_context(data_layout.install_operation(rt.data, doing))
+                except ValueError:
+                    if cmd != "state": raise  # another process is in the middle of a switch: what is active can still be said
+                else: mod_releases.recover(rt.data)
+            def one():
+                if len(rest) != 1: raise Refused("usage", f"runtimes.py {cmd} ID")
+                return rest[0]
+            if cmd == "state" and not rest: r = rt.report()
+            elif cmd == "list" and not rest: r = rt.list(GitHub(), lambda t: say(t, "warning"))
+            elif cmd == "plan" and 1 <= len(rest) <= 2: r = rt.plan(GitHub(), rest[0], choices=json.loads(rest[1]) if len(rest) == 2 else None)
+            elif cmd == "mod-list" and len(rest) in (2, 3) and (len(rest) == 2 or rest[2] == "prereleases"):
+                import mod_releases
+                gh = GitHub()
+                target = rt.resolve(gh, rest[1])
+                r = mod_releases.discover(gh, rest[0], {**target["versions"], "commit": target["commit"]}, len(rest) == 3)
+            elif cmd == "install": r = rt.install(GitHub(), one(), say, progress)
+            elif cmd == "use" and 2 <= len(rest) <= 3:
+                r = rt.use(GitHub(), rest[0], rest[1], lambda e: emit(e.pop("event"), **e), json.loads(rest[2]) if len(rest) == 3 else None)
+            elif cmd == "rollback" and not rest: r = rt.rollback(lambda e: emit(e.pop("event"), **e))
+            elif cmd == "confirm-start": r = rt.confirm_start(one())
+            elif cmd == "gc" and not rest: r = {"removed": rt.gc()}
+            elif cmd == "channel" and 1 <= len(rest) <= 2: r = rt.channel(*rest)
+            elif cmd in ("help", "-h", "--help") and not json_mode: print(__doc__, file=out); return 0
+            else: raise Refused("usage", "runtimes.py state|list|plan ID [PLAN]|install ID|use ID CONFIRM [PLAN]|rollback|confirm-start ID|gc|channel NAME [ID]")
+            emit("result", **r)
+            if not json_mode: print(human(cmd, r), file=out)
     except Refused as e:
         rc = 1
         if json_mode: emit("error", code=e.code, text=str(e))
@@ -888,8 +896,6 @@ def main(argv, out=None):
         else: print(str(e), file=sys.stderr)
     except KeyboardInterrupt:
         rc = 1; emit("error", code="cancelled", text="stopped")
-    finally:
-        locks.close()
     emit("done", ok=rc == 0)
     return rc
 
@@ -919,4 +925,9 @@ if __name__ == "__main__":
     # mod_releases imports Refused from this module. Keep one exception type
     # when the launcher executes the file as a script.
     sys.modules["runtimes"] = sys.modules[__name__]
+
+    def stop(*_):  # as Ctrl-C, so that the build this process started is stopped too; once, or a second one would interrupt that
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
     sys.exit(main(sys.argv[1:]))
