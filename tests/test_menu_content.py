@@ -706,7 +706,7 @@ class Findings(unittest.TestCase):
     def test_a_mod_for_the_match_leaves_the_menus_alone(self):
         with tempfile.TemporaryDirectory() as t:
             layer = disc_layer.Layer(disc(Path(t), (M.PAUSE,), match=True)); put = []
-            with mock.patch.multiple(M, bar_parts=lambda fe: put.append("bars"), arrow_parts=lambda fe: put.append("arrows"), new_screen=lambda *a: None), \
+            with mock.patch.multiple(M, bar_parts=lambda fe: put.append("bars"), arrow_parts=lambda fe: put.append("arrows"), new_screen=lambda *a: mock.Mock()), \
                  mock.patch.object(archive.Archive, "put", lambda self, s: put.append(self.big[-6:-4])), mock.patch.object(M, "keep_loaded"):
                 menus = M.Menus(layer); menus.packs = [M.Pack("a", {"screens": {"s": {"title": "t", "in_match": True}}})]; menus.finish()
             self.assertEqual(put, ["bars", "IG", "arrows", "IG", "IG"])
