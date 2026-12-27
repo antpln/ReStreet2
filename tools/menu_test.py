@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -87,6 +88,18 @@ def layer(base: Path, out: Path, folders, probe=True) -> tuple[list[Path], Path 
     return [*patches, extra], keys
 
 
+def failure_reason(text, code, steps, captured, log):
+    failed = re.search(r"\[menu-test\] FAIL (.*)", text)
+    if failed: return failed[1] or "menu test failed"
+    if "[menu-test] PASS" not in text:
+        return f"the game ended before the test did (exit {code}); read {log}"
+    if code: return f"the game exited with code {code}; read {log}"
+    requested = Counter(words[1] for words in map(str.split, steps) if len(words) >= 2 and words[0] == "shot")
+    missing = requested - Counter(captured)
+    if missing: return f"no picture was captured for {', '.join(missing)}; read {log}"
+    return ""
+
+
 def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scale="1", timeout=900, card=None) -> dict:
     """Plays the steps and returns {"ok", "why", "values", "shots", "screens", "log"}. card: a memory card file to use and keep, made when it is
     not there; without one the test has a new card that goes with it."""
@@ -121,18 +134,22 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
             except subprocess.TimeoutExpired: code = 124
         text = (out / "game.log").read_text(errors="replace")
         shots = {}
+        # A logged shot schedules a capture. Only a frame from this run confirms it.
+        captured = []
         for name, frame in re.findall(r"\[menu-test\] shot ([A-Za-z0-9_-]+) frame (\d+)", text):
             p = tmp / "frames" / f"frame_{int(frame):05d}.ppm"
-            if p.is_file(): Image.open(p).save(out / f"{name}.png"); shots[name] = str(out / f"{name}.png")
+            if not p.is_file(): continue
+            with Image.open(p) as picture:
+                picture.save(out / f"{name}.png")
+            shots[name] = str(out / f"{name}.png")
+            captured.append(name)
         if shots:
             pictures = [Image.open(p).resize((480, 360)) for p in shots.values()]
             im = Image.new("RGB", (480 * min(4, len(pictures)), 360 * ((len(pictures) + 3) // 4)))
             for k, p in enumerate(pictures): im.paste(p, (k % 4 * 480, k // 4 * 360))
             im.save(out / "sheet.png")
-    failed = re.search(r"\[menu-test\] FAIL (.*)", text)
-    passed = "[menu-test] PASS" in text
-    why = failed[1] if failed else "" if passed else f"the game ended before the test did (exit {code}); read {out / 'game.log'}"
-    result = {"ok": passed and not failed, "why": why, "values": {k: v for k, v in re.findall(r"\[menu-test\] value (\S+) = (.*)", text) if k != ANSWERS}, "shots": shots,
+    why = failure_reason(text, code, steps, captured, out / "game.log")
+    result = {"ok": not why, "why": why, "values": {k: v for k, v in re.findall(r"\[menu-test\] value (\S+) = (.*)", text) if k != ANSWERS}, "shots": shots,
               "screens": re.findall(r"\[menu\] frame \d+ screen (\S+)", text), "log": str(out / "game.log")}
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     return result
