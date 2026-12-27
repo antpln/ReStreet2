@@ -158,13 +158,15 @@ memory card, and come back when that save is loaded:
 | `stadium` | a stadium (`sdk list stadiums`) or your own by its key; without it, any |
 | `home_players`, `away_players` | four players, the goalkeeper first |
 | `end` | `time`, `goals`, `gamebreaker points`, `trick points`, `goal difference`, `back to basics` or `panna` |
+| `hooks` | live match actions, currently a goal counter for each side |
+| `decide_by` | optional ordered list of final stats that decide the mode winner |
 | `target`, `seconds` | what `end` needs |
 | `difficulty` | `easy`, `medium`, `hard` or `super hard` |
 | `head_start` | goals to begin with, `[home, away]` |
 | `ball` | 1 to 13 |
 | `pads` | the side of each controller, `home`, `away` or `none`. `["home"]` unless you say so. A side without one is the computer's |
 
-Use a ruleset to share `end`, `seconds`, `target`, `difficulty`, `ball` and `head_start` across matches.
+Use a ruleset to share `hooks`, `decide_by`, `end`, `seconds`, `target`, `difficulty`, `ball` and `head_start` across matches.
 Settings on a match override its preset for that match alone. Switching to a different `end`
 uses the new ending's default target unless the match provides one. Keep the teams, squads, stadium, controllers
 and result screen on the match. A preset belongs to one mod and cannot refer to another preset.
@@ -180,17 +182,50 @@ Afterwards these can be read in expressions and texts: `match_state` (`finished`
 `match_time`, and for each side, `match_home_...` and `match_away_...`: `goals`, `shots`, `points`, `beats`, `possession`, `attempted_beats`, `blocked_beats`,
 `gamebreakers`, `combo`, `combo_value`.
 
+### Deciding who advances
+
+Add `"decide_by": ["beats", "possession"]` to a match or ruleset to reward beating opponents.
+The higher beats count wins. If both sides have the same count, higher possession wins.
+If every comparison ties, the mode result is `draw`. Use any of the final stats above or `score`, each at most once.
+A match's list replaces its preset's list.
+
+Use `match_rule_winner` in the result screen or a `match_ended` handler to read `home`, `away` or `draw`.
+It is empty when a match starts or the player leaves it. Without a list or a complete stats table,
+it follows `match_winner`. The game still uses its own ending condition, scoreboard and winner.
+Check `match_state == "finished"` before awarding progress.
+
 In a match without controllers nobody can pause or skip. The screen after it goes on by itself.
 
 ## When something happens
 
+A match or ruleset can use `hooks.goal` to change an integer while the ball is in play.
+For example, start both sides with four slots. Each goal costs the scoring side one slot,
+down to a minimum of two. Use `"ruleset": "slots"` on a match to enable the hook.
+The counters track the allowance for a mode. All players stay on the pitch.
+
+The separate `on` handlers below count goals and wins when the menus run again.
+
 ```json
 {"menus": {
-  "values": {"goals": 0, "won": 0}, "saved": ["won"],
+  "values": {"goals": 0, "won": 0, "home_slots": 4, "away_slots": 4}, "saved": ["won"],
+  "rulesets": {"slots": {"end": "time", "seconds": 180, "hooks": {
+    "goal": {"side": "scoring", "home": "home_slots", "away": "away_slots", "add": -1, "min": 2, "max": 4}
+  }}},
   "on": {
     "goal": [{"set": {"goals": "goals + 1"}}],
     "match_ended": [{"if": "match_winner == \"home\"", "then": [{"set": {"won": "won + 1"}}]}]}}}
 ```
+
+Use `scoring` or `conceding` for `side`. Name two distinct integer values from this mod.
+The first score sample initializes both counters from their declared defaults, ignoring head starts.
+A score decrease resets them. A score increase applies `add` once per side, even for a multi-point
+goal. The result stays between `min` and `max`. All three numbers must be integers between
+−1,000,000 and 1,000,000. The minimum must be below the maximum.
+
+A pause screen or result screen can display `{home_slots}` and `{away_slots}`. A queued `on.goal`
+handler reads the latest counters, even when several goals occurred since the previous pause.
+The hook ends when the match finishes or the player leaves. Look for `[goal-hook]` in the menu
+test log to check the frame and updated counter.
 
 | Event | When | Can be read |
 |---|---|---|
