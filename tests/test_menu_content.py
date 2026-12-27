@@ -558,7 +558,7 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "items": [{"text": "x", "do": [json.loads(action)]}]}}}); found += 1
-        self.assertEqual(found, 18)
+        self.assertEqual(found, 19)
 
     def test_roundtrip_fixture_uses_the_watch_match_and_saves_only_after_results(self):
         import contextlib
