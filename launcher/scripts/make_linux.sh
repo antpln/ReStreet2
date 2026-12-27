@@ -29,7 +29,7 @@ elif command -v cargo-tauri >/dev/null; then tauri="cargo tauri"
 else npm install --no-audit --no-fund; tauri="node_modules/.bin/tauri"; fi
 config='{"bundle":{"resources":{"../resources/python/":"python/","../resources/restreet/":"restreet/"}}}'
 # linuxdeploy (inside Tauri's AppImage step) is itself an AppImage: without FUSE it can still run extracted
-APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=1 $tauri build --bundles "${BUNDLES:-appimage,deb}" --config "$config"
+APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=1 $tauri build ${VERBOSE:+--verbose} --bundles "${BUNDLES:-appimage,deb}" --config "$config"
 
 mkdir -p "$here/dist"
 for f in "$here"/src-tauri/target/release/bundle/appimage/*.AppImage "$here"/src-tauri/target/release/bundle/deb/*.deb; do

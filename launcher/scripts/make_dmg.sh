@@ -10,6 +10,7 @@
 #   sh scripts/make_dmg.sh                 # everything; resources already present are kept (Python is fetched again when
 #                                          fetch_python.sh or its version changed; REFRESH=1 fetches everything again)
 #   RESTREET_TAG=HEAD sh scripts/make_dmg.sh   # bundle the current commit instead of restreet-tag.txt (testing)
+#   DMG_FORMAT=ULFO sh scripts/make_dmg.sh     # quicker compression, a little bigger (testing)
 set -eu
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -60,6 +61,6 @@ mkdir -p "$stage/If macOS blocks ReStreet"
 cp "$here/docs/open-anyway.md" "$stage/If macOS blocks ReStreet/Open Anyway.md"
 dmg="$here/dist/ReStreet-$version-arm64.dmg"
 rm -f "$dmg"
-hdiutil create -quiet -volname "ReStreet" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+hdiutil create -quiet -volname "ReStreet" -srcfolder "$stage" -fs HFS+ -format "${DMG_FORMAT:-UDZO}" -ov "$dmg"
 echo "$dmg ($(du -h "$dmg" | awk '{print $1}'))"
 shasum -a 256 "$dmg"
