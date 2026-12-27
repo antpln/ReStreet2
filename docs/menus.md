@@ -18,7 +18,7 @@ The first line prints the folder it made. The last one plays the game without a 
 |---|---|
 | `menu-style` | a screen of the game with other colours, places and words |
 | `menu-entry` | a new row in a menu of the game, and the screen it opens |
-| `menu-list` | a list of teams, a choice that is remembered, a toggle, five languages |
+| `menu-list` | a list of teams, a choice that is remembered, a toggle, six languages |
 | `menu-match` | a match set up from a menu, and its result |
 
 ## The menus section
@@ -52,11 +52,12 @@ The first line prints the folder it made. The last one plays the game without a 
 | Field | Holds |
 |---|---|
 | `title` | the title at the top |
-| `items` | the rows, up to 200; the list scrolls |
-| `parts` | texts and pictures anywhere on the screen, see below |
+| `items` | the rows, up to 200; the list scrolls, and an arrow shows where there are more |
+| `tabs` | groups of rows in place of `items`, see [Tabs](#tabs) |
+| `parts` | texts, pictures, bars and cards anywhere on the screen, see below |
 | `like` | the screen of the game whose picture yours takes; `f_MAIN_i_0350` unless you say so |
 | `background` | a background of the game, such as `f_bg_default` |
-| `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values |
+| `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values, `scroll_x` for the arrows; `columns` makes [a grid](#a-grid) |
 | `open` | actions done each time the screen opens |
 | `prompts` | the words next to the buttons: `select`, `back` |
 
@@ -72,6 +73,46 @@ value, and the picture changes with the value:
   "parts": [{"picture": {"team": {"value": "team"}}, "x": 440, "y": 60, "width": 90},
             {"text": "Your team", "x": 440, "y": 40}]}}}}
 ```
+
+A bar shows how much of `max` a number is. It has `bar` and `max` (numbers or expressions), `x`, `y`, and if you like `width`, `height`, `colour`, `back` (the colour
+behind it) and `if`. Below 0 it is empty and above `max` it is full.
+
+A card shows a player or a team: the picture, the name, and a bar for each of the main stats. It has `card` (`{"player": ...}` or `{"team": ...}`, said as for a picture),
+`x`, `y`, and if you like `width` (200 unless you say so), `colour` for its words, `if`, and `stats`, the stats to show in your order: `speed`, `shot`, `tricks`,
+`defence`, `power`, `rating` for a player; `attack`, `defence`, `rating` for a team. A card is as high as its picture, at most 64, and 20 for each stat.
+
+### Tabs
+
+L1 and R1 change between groups of rows. The name of the group on the screen is dark and underlined. Each tab keeps its cursor, and the way back leads to the tab
+you left.
+
+```json
+{"menus": {"values": {"team": 20, "player": 100}, "screens": {"squad": {"title": "Squad", "rows": {"count": 3},
+  "tabs": [
+    {"text": "Teams", "items": [{"each": "teams", "text": "{item_name}", "do": [{"set": {"team": "item"}}]}]},
+    {"text": "Players", "items": [{"each": {"players": {"value": "team"}}, "text": "{item_name}", "value": "{player_rating(item)}", "do": [{"set": {"player": "item"}}]}]}],
+  "parts": [
+    {"card": {"team": {"value": "team"}}, "x": 30, "y": 285, "width": 190, "colour": "#ffffff"},
+    {"card": {"player": {"value": "player"}}, "x": 250, "y": 285, "width": 200, "colour": "#ffffff", "stats": ["speed", "shot", "tricks"]},
+    {"text": "Rating {player_rating(player)}", "x": 470, "y": 300, "colour": "#ffffff"},
+    {"bar": "player_rating(player)", "max": 100, "x": 470, "y": 330, "width": 120}]}}}}
+```
+
+A screen has 2 to 6 tabs, each with `text` and `items`, and no `items` of its own. `rows.tabs_y` is where the names are (50 above the first row unless you say so) and
+`rows.tabs_colour` their colour. The rows of a tab are made each time it is shown: in the example, Players has those of the team chosen in Teams.
+
+### A grid
+
+`columns` in `rows` puts the rows side by side, from left to right and then down. `count` is then the number of lines on the screen, and `column_step` the distance
+between two columns. There can be 24 rows on the screen at once.
+
+```json
+{"menus": {"values": {"team": 20, "music": 1}, "screens": {"teams": {"title": "Teams", "rows": {"x": 70, "columns": 3, "column_step": 180, "count": 4},
+  "items": [{"text": "Music", "toggle": "music"}, {"each": "teams", "text": "{item_name}", "do": [{"set": {"team": "item"}}]}]}}}}
+```
+
+Up, down, left and right move the cursor: past the end of a line to its start, past the last line to the first one, and back. So they cannot change a value. In a grid the
+select button changes a `toggle` or a `choice`, which then has no `do`, and a `slider` is refused.
 
 ### Rows
 
@@ -94,13 +135,32 @@ Every row has a `text`. It can also have:
 {"menus": {"texts": {"hello": {"en": "Welcome", "fr": "Bienvenue", "de": "Willkommen", "es": "Bienvenido", "it": "Benvenuto"}}}}
 ```
 
-English must be there. It is shown for a language you leave out. A text that starts with `~k` is one of the game's own, in all its languages: `~kBUTTON_BACK`.
+The game's disc has these languages: English `en`, French `fr`, German `de`, Spanish `es`, Italian `it` and Dutch `nl`. The player chooses one in Options, Select Language.
+English must be there. It is shown for each language you leave out, text by text, while the game's own words stay in the player's language. A text that starts with `~k` is one of the game's own, in all its languages: `~kBUTTON_BACK`.
 A text has up to 200 characters, only letters of western European languages, and no `&`.
+
+A text that is too wide is made smaller, down to seven tenths of its size. When that is not enough, it is shortened and ends with `...`. This is so for rows, values, titles,
+tabs and parts; a part with `lines` uses all of them first. A row and its value share the line: the value gets what the words leave, and half of the line in any case.
+Give a part a `width` that ends before what is next to it.
 
 ### Expressions
 
 Numbers, `"texts"`, `true`, `false`, the names of your values, `+ - * / %`, `< > <= >= == !=`, `&& || !`, `a ? b : c`, brackets, `min(a, b)`, `max(a, b)`
 and `int(a)`. There are no loops, so a menu always comes to an end.
+
+These read the game, in screens and rows but not in `on`. A value of yours with the same name comes first.
+
+| Word | Is |
+|---|---|
+| `player_name(p)`, `player_position(p)` | texts, for the player with the number `p`: `item` in a row for each player, or a value |
+| `player_speed(p)`, `player_shot(p)`, `player_tricks(p)`, `player_defence(p)`, `player_power(p)`, `player_rating(p)` | 0 to 100 |
+| `team_name(t)` | a text, for the team with the number `t` |
+| `team_attack(t)`, `team_defence(t)`, `team_rating(t)` | 0 to 100 |
+| `setting_music`, `setting_effects`, `setting_ambience`, `setting_display` | the volumes and the match display in Options, 0 to 10 |
+| `setting_widescreen` | 1 or 0 |
+| `setting_difficulty`, `setting_end`, `setting_target`, `setting_seconds`, `setting_ball` | the rules that are set, as numbers ([what they mean](menu-commands.md#rulessubgetrules)) |
+
+A player's or a team's stats are asked for once while a screen is open. They can only be read.
 
 ### What is remembered
 
@@ -362,6 +422,9 @@ the counter in a new game process. It runs classic and GPU rendering in sequence
 |---|---|
 | `unknown field` | the message lists the fields there are |
 | `there is no value 'x'` | add it to `values` |
+| `in a grid left and right move the cursor` | use a `choice` in place of the `slider`, or leave out `columns` |
+| `say which player` | write the number behind it: `player_speed(item)` |
+| `go over the right edge` | lower `column_step` or `x` in `rows` |
 | `this screen is not a list rows can be added to` | add your row to `f_MAIN_i_0350` or `f_MAIN_i_0100` instead |
 | `the screen has no text` | copy it from `sdk menu show`, with its `~k` |
 | a test stops with `still not at` | look at `sheet.png` and the `[menu]` lines of `game.log`: they show every command and its answer |
