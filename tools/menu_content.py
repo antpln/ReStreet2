@@ -125,7 +125,9 @@ class Pack:
         for name, rows in self.add.items():
             where = f"menus.add.{name}"
             if not SCREEN.match(name): raise MenuError(f"{where}: name one of the game's screens, such as f_MAIN_i_0350 (sdk menu list)")
-            self.rows_script(where, rows, native=True)
+            if name.startswith("f_INGAME_i_") and name != PAUSE:
+                raise MenuError(f"{where}: in a match rows can only be added to {PAUSE}")
+            self.rows_script(where, rows, native=name)
         self.on = fields("menus.on", d.get("on", {}), EVENT_NAMES)
         self.events_script()
         self.change = fields("menus.change", d.get("change", {}), d.get("change", {}))
@@ -206,7 +208,7 @@ class Pack:
         return " + ".join(out) if out else '""'
 
     # -- actions
-    def do(self, where, actions, native=False, depth=0) -> str:
+    def do(self, where, actions, native=None, depth=0) -> str:
         if not isinstance(actions, list): raise MenuError(f"{where} must be a list of actions")
         if depth > MAX_DEPTH: raise MenuError(f"{where}: more than {MAX_DEPTH} ifs inside each other")
         out = []
@@ -215,6 +217,8 @@ class Pack:
             self.actions += 1
             if self.actions > MAX_ACTIONS: raise MenuError(f"{w}: a mod can have {MAX_ACTIONS} actions")
             if not isinstance(a, dict) or not a: raise MenuError(f"{w} must be one action, such as {{\"open\": \"screen\"}}")
+            if native == PAUSE and any(k in a for k in ("open", "back", "match", "ask")):
+                raise MenuError(f"{w}: pause rows can only set values, play sounds, and use random and if")
             if self.event and any(k in a for k in ("open", "back", "match", "ask")): raise MenuError(f"{w}: an event can only set values, play sounds, and use random and if")
             if a is not actions[-1] and asks(a): raise MenuError(f"{w}: what comes after a question would not wait for the answer; put it in the answers")
             kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match", "ask") if k in a), None)
@@ -319,12 +323,14 @@ class Pack:
         raise MenuError(f"{where}: there is no screen {to!r}; menus.screens has {', '.join(sorted(self.screens)) or 'none'}, or name one of the game's (f_MAIN_i_0300)")
 
     # -- rows
-    def rows_script(self, where, rows, native=False) -> str:
+    def rows_script(self, where, rows, native=None) -> str:
         if not isinstance(rows, list) or len(rows) > MAX_ROWS: raise MenuError(f"{where} must be a list of up to {MAX_ROWS} rows")
         out = []
         for n, r in enumerate(rows):
             w = f"{where}[{n}]"
             fields(w, r, {"text", "if", "value", "do", "toggle", "choice", "slider", "each"}, ("text",))
+            if native == PAUSE and "each" in r:
+                raise MenuError(f"{w}.each: use individual rows in the pause menu")
             each = self.source(f"{w}.each", r["each"]) if "each" in r else None
             self.each = each is not None
             f = {"text": f"return {self.text(f'{w}.text', r['text'])};"}
@@ -419,6 +425,7 @@ PAD_SIDES = {"home": "0 - 1", "none": "0", "away": "1"}
 STATS = ("score", "shots", "points", "beats", "possession", "goals", "attempted_beats", "blocked_beats", "gamebreakers", "combo", "combo_value")
 RESULTS = {"match_state": "", "match_winner": "", "match_time": "", "match_home_goals": 0, "match_away_goals": 0,
            **{f"match_{side}_{s}": 0 for side in ("home", "away") for s in STATS}}
+PAUSE = "f_INGAME_i_0200"
 AFTER_MATCH, RESULT = "f_INGAME_i_1000", TOOLS / "apt" / "menu_result.as"
 # What happens in the game (tools/apt/menu_events.as), and what can be read then.
 EVENT_NAMES = ("screen_opened", "screen_closed", "match_started", "match_paused", "match_resumed", "goal", "match_ended")
@@ -505,7 +512,7 @@ class Menus:
 
     def archives(self, packs):
         archives = {"FE": Archive(self.layer)}
-        if any(change_archive(n) == "IG" for pack in packs for n in pack.change):
+        if any(PAUSE in p.add or any(change_archive(n) == "IG" for n in p.change) for p in packs):
             archives["IG"] = Archive(self.layer, "IG")
         return archives
 
@@ -518,8 +525,9 @@ class Menus:
         for name in pack.change:
             if name not in archives[change_archive(name)]: raise MenuError(f"menus.change.{name}: the game has no such screen (sdk menu list)")
         for name in pack.add:
-            if name not in fe: raise MenuError(f"menus.add.{name}: the game has no such screen (sdk menu list)")
-            spots(name, fe.read(name).movie)
+            target = archives[change_archive(name)]
+            if name not in target: raise MenuError(f"menus.add.{name}: the game has no such screen (sdk menu list)")
+            spots(name, target.read(name).movie)
         self.packs.append(pack)
 
     def saved(self) -> dict:
@@ -540,7 +548,8 @@ class Menus:
             for key, d in p.screens.items(): fe.put(new_screen(fe, p, key, d))
             for name, rows in p.add.items(): added.setdefault(name, []).append((p, rows))
         for name, more in added.items():
-            s = fe.read(name); extend(name, s.movie, more); fe.put(s)
+            target = archives[change_archive(name)]
+            s = target.read(name); extend(name, s.movie, more); target.put(s)
         self.sizes = {}
         for target in archives.values(): self.sizes.update(target.save())
         waiting = [p for p in self.packs if p.on]
@@ -675,16 +684,18 @@ def spots(name, movie):
 def extend(name, movie, more) -> None:
     """More rows after a native menu's own, which keep their script: the parts' list takes over the cursor and hands them their buttons."""
     places = spots(name, movie)
+    extra_depths = ()
     if any(k in r for _, rows in more for r in rows for k in VALUES):
         top = max(i.depth for items in movie.frames for i in items if isinstance(i, (A.Place, A.Remove))) + 1
         movie.characters.append(A.Font("EAS SansCondensed", [])); font = len(movie.characters) - 1
         for k, i in enumerate(places): text_field(movie, top + k, font, f"modValue{k}", i.x + 67, i.y - 14, 200, 22, "right", 0xFFB22222)
-    script = [PARTS, HELPERS, "modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modPictures = []; modRows = [];",
+        extra_depths = range(top, top + len(places))
+    script = ["modNativeTrigger = TriggerButton; modNativePress = OnPressButton; modSpots = kNUM_SLOTS; modFields = []; modPictures = []; modRows = [];",
               "modNativeRow = function (k) { return {text: function () { return this.label; }, label: this[\"r_\" + k].cp_label, act: undefined, native: k + 1}; };",
               "for (var k = 0; k < kNUM_SLOTS; k++) { modRows[k] = modNativeRow(k); }"]
     for n, (p, rows) in enumerate(more):
         p.results, p.scope = set(), f"m{n}_"
-        more_rows = p.rows_script(f"menus.add.{name}", rows, native=True)
+        more_rows = p.rows_script(f"menus.add.{name}", rows, native=name)
         script += [p.values_script(), f"modMore = {more_rows};", "for (var k = 0; k < modMore.length; k++) { modRows[modRows.length] = modMore[k]; }"]
         p.scope = ""
     script.append("""
@@ -699,9 +710,20 @@ OnPressButton = function (currentButton, buttonId) {
 };
 modReturn();
 """)
+    draw = "modDraw();"
+    if name == PAUSE:
+        # The juggling mini-game has a shorter menu and special quit handling.
+        script = ["if (!isJugglingMinigame) {", *script, "}"]
+        draw = "if (!isJugglingMinigame) { modDraw(); }"
+        # The disconnect screen replaces TriggerButton and removes the native rows.
+        for frame in movie.frames:
+            if any(isinstance(i, A.Label) and i.name == "unplug" for i in frame):
+                frame.extend(A.Remove(depth) for depth in extra_depths)
+                frame.append(A.Action(actionscript.compile_script(movie, "if (!isJugglingMinigame) { OnPressButton = modNativePress; }")))
+    script = [PARTS, HELPERS, *script]
     movie.frames[0].append(A.Action(compiled(f"menus.add.{name}", movie, "\n".join(script))))
     if len(movie.frames) < 2: raise MenuError(f"menus.add.{name}: this screen has a single frame")
-    movie.frames[1].append(A.Action(actionscript.compile_script(movie, "modDraw();")))
+    movie.frames[1].append(A.Action(actionscript.compile_script(movie, draw)))
 
 
 def change(name, movie, c, pack) -> None:

@@ -267,7 +267,7 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
-        self.assertEqual(found, 14)
+        self.assertEqual(found, 15)
 
     def test_the_templates_are_good_packs(self):
         import menu_templates
@@ -303,6 +303,48 @@ class Findings(unittest.TestCase):
         self.assertEqual(kept, {"one:wins": "2"})
         press("down"); press("right"); self.assertEqual((kept, clip["modValue2"]), ({"one:wins": "3"}, "3"))  # a slider in a native menu turns and shows
         press("down"); clip["call"]("TriggerButton", None, "next"); self.assertEqual(kept, {"one:wins": "3", "two:wins": "51"})
+
+    def test_pause_entries_keep_native_resume_and_disconnect_controls(self):
+        pack = M.Pack("example", {"values": {"tips": 0}, "add": {M.PAUSE: [{"text": "Tips", "toggle": "tips"}]}})
+        movie = A.Movie(1, 1, 16, [[], [], [A.Label("unplug", 2)]], [None], [], [], [])
+        movie.frames[0] = [M.place(1, 0, 0, 0, "r_0"), A.Action(actionscript.compile_script(movie, """
+            kNUM_SLOTS = 1; mCurSlot = 0;
+            TriggerButton = function (c, b) { selected = b; };
+            OnPressButton = function (c, b) { pressed = b; };
+        """))]
+        M.extend(M.PAUSE, movie, [(pack, pack.add[M.PAUSE])])
+        self.assertEqual([i.depth for i in movie.frames[2] if isinstance(i, A.Remove)], [2])
+        for juggling in (True, False):
+            clip = Clip({"_parent": Clip(), "isJugglingMinigame": juggling,
+                         "r_0": Clip({"topText": Clip(), "cp_label": "Resume"}, gotoAndPlay=lambda f: None, gotoAndStop=lambda f: None)})
+            def play(frame):
+                for action in frame:
+                    if isinstance(action, A.Action): run(movie, action.code, clip, lambda text: "has=0")
+            play(movie.frames[0]); play(movie.frames[1])
+            clip["call"]("OnPressButton", None, "up")
+            if juggling:
+                self.assertEqual(clip["pressed"], "up")
+                self.assertNotIn("modSpots", clip)
+                continue
+            self.assertEqual(clip["modCursor"], 1)
+            clip["call"]("TriggerButton", None, "next")
+            self.assertEqual(clip["modV"]["m0_tips"], 1)
+            for button in ("prev", "start"):
+                clip["call"]("TriggerButton", None, button)
+                self.assertEqual(clip["selected"], button)
+            play(movie.frames[2])
+            clip["call"]("OnPressButton", None, "right")
+            self.assertEqual(clip["pressed"], "right")
+            self.assertEqual(clip["modV"]["m0_tips"], 1)
+
+    def test_pause_rejects_navigation_even_inside_conditions(self):
+        for action in ("open", "back", "match", "ask"):
+            with self.assertRaisesRegex(M.MenuError, "pause rows"):
+                M.Pack("example", {"add": {M.PAUSE: [{"text": "A", "do": [{"if": "1", "then": [{action: True}]}]}]}})
+        with self.assertRaisesRegex(M.MenuError, "individual rows"):
+            M.Pack("example", {"add": {M.PAUSE: [{"text": "A", "each": "teams"}]}})
+        with self.assertRaisesRegex(M.MenuError, M.PAUSE):
+            M.Pack("example", {"add": {"f_INGAME_i_0100": [{"text": "A"}]}})
 
     def test_a_folders_name_cannot_become_script(self):
         for owner in ('a"); command("x', "back\\slash", "Street Team", "é&=:%", "x" * 300):
