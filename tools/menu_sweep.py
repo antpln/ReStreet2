@@ -25,8 +25,8 @@ VIDEOS = {"f_OPTIONS_0700", "f_OPTIONS_0800"}  # the menus wait for the video: o
 
 
 # From the main menu to the pause menu of a match, with the buttons a player presses.
-TO_PAUSE = ["press cross", "screen f_GAME_0100", "wait 60", "press cross", "screen f_GAME_0400", "wait 100", "press cross", "wait 60", "press cross",
-            "screen f_INGAME_0100", "wait 400", "press start", "screen f_INGAME_0200"]
+PLAY_NOW = ["press cross", "screen f_GAME_0100", "wait 60", "press cross", "screen f_GAME_0400", "wait 100", "press cross", "wait 60", "press cross"]
+TO_PAUSE = [*PLAY_NOW, "screen f_INGAME_0100", "wait 400", "press start", "screen f_INGAME_0200"]
 
 
 def in_match(name: str) -> bool: return name.startswith("f_INGAME_")
