@@ -32,7 +32,7 @@ FUNCTIONS = {"min": 2, "max": 2, "int": 1}
 SIGNS = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "!", "?", ":", "(", ")", ","}
 MAX_ROWS, MAX_TEXT, MAX_DEPTH, MAX_ACTIONS = 200, 200, 6, 1000
 MAX_TABS, MAX_SPOTS = 6, 24  # tabs of a screen, rows on the screen at once
-BACK = {"MAIN": "MAIN:0100:f_bg_default:MAIN"}
+BACK = {"MAIN": "MAIN:0100:f_bg_default:MAIN", "INGAME": "INGAME:0200:f_INGAME_b_default:INGAME"}
 
 
 class MenuError(ValueError): pass
@@ -91,6 +91,7 @@ class Pack:
         self.event = ""  # inside what is done at an event: its words can be read
         self.each = False  # inside a row made for each thing of a list: item and item_name can be read
         self.scope = ""  # in front of the values' names in the script: two mods' rows in one menu of the game have values of the same name
+        self.in_match = False  # inside a screen or a row of the pause menu: what would disturb the match is refused
         self.live_goals = False
         self.matches, self.results = False, set()  # whether a match can be started, and the results of one that are read
         d = fields("menus", data, {"version", "values", "saved", "texts", "rulesets", "screens", "add", "change", "on"})
@@ -126,7 +127,10 @@ class Pack:
         for key, s in self.screens.items():
             where = f"menus.screens.{key}"
             if not KEY.match(key): raise MenuError(f"{where}: a screen's name is lowercase letters and digits (up to 16)")
-            fields(where, s, {"title", "like", "background", "rows", "items", "tabs", "parts", "open", "prompts"}, ("title",))
+            fields(where, s, {"title", "like", "background", "rows", "items", "tabs", "parts", "open", "prompts", "in_match"}, ("title",))
+            if not isinstance(s.get("in_match", False), bool): raise MenuError(f"{where}.in_match must be true or false")
+            for k in ("like", "background"):
+                if s.get("in_match") and k in s: raise MenuError(f"{where}.{k}: a screen with in_match looks like the pause menu's own; leave this out")
             if "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default")
         for key, s in self.screens.items(): self.screen(f"menus.screens.{key}", s)  # they can lead to each other
         self.add = fields("menus.add", d.get("add", {}), d.get("add", {}))
@@ -135,7 +139,7 @@ class Pack:
             if not SCREEN.match(name): raise MenuError(f"{where}: name one of the game's screens, such as f_MAIN_i_0350 (sdk menu list)")
             if name.startswith("f_INGAME_i_") and name != PAUSE:
                 raise MenuError(f"{where}: in a match rows can only be added to {PAUSE}")
-            self.rows_script(where, rows, native=name)
+            self.pause_rows(where, name, rows)
         self.on = fields("menus.on", d.get("on", {}), EVENT_NAMES)
         self.events_script()
         self.change = fields("menus.change", d.get("change", {}), d.get("change", {}))
@@ -187,6 +191,7 @@ class Pack:
             elif word in self.values: out.append(f'modV["{self.scope}{word}"]')
             elif word in GAME_WORDS:
                 if self.event: raise MenuError(f"{where}: {word} is known only in screens and rows, not in menus.on")
+                if self.in_match and word.startswith("team_"): raise MenuError(f"{where}: {word} would change the teams of the match; keep it in a value before the match")
                 script, of = GAME_WORDS[word]
                 if of and not re.match(r"\s*\(", text[k:]): raise MenuError(f"{where}: say which {of}, such as {word}(20)")
                 out.append(script)
@@ -236,8 +241,9 @@ class Pack:
             self.actions += 1
             if self.actions > MAX_ACTIONS: raise MenuError(f"{w}: a mod can have {MAX_ACTIONS} actions")
             if not isinstance(a, dict) or not a: raise MenuError(f"{w} must be one action, such as {{\"open\": \"screen\"}}")
-            if native == PAUSE and any(k in a for k in ("open", "back", "match", "ask")):
-                raise MenuError(f"{w}: pause rows can only set values, play sounds, and use random and if")
+            if native == PAUSE and any(k in a for k in ("back", "match", "ask")):
+                raise MenuError(f"{w}: pause rows can only open a screen with in_match, set values, play sounds, and use random and if")
+            if self.in_match and "match" in a: raise MenuError(f"{w}: a match cannot be started during another one")
             if self.event and any(k in a for k in ("open", "back", "match", "ask")): raise MenuError(f"{w}: an event can only set values, play sounds, and use random and if")
             if a is not actions[-1] and asks(a): raise MenuError(f"{w}: what comes after a question would not wait for the answer; put it in the answers")
             kind = next((k for k in ("open", "back", "set", "if", "sound", "random", "match", "ask") if k in a), None)
@@ -383,6 +389,12 @@ class Pack:
         background, context = a.get("background", ""), a.get("context", "MAIN")
         for k, v in (("background", background), ("context", context)):
             if not isinstance(v, str) or not re.match(r"\w*\Z", v, re.A) or k == "context" and "_" in v: raise MenuError(f"{where}.{k} must be a name")
+        if isinstance(to, str) and to in self.screens and bool(self.screens[to].get("in_match")) != self.in_match:
+            raise MenuError(f"{where}: {to} is " + ("not a screen for a match; give it \"in_match\": true" if self.in_match else "a screen for a match (in_match); open it from a row of the pause menu"))
+        if self.in_match:
+            if to not in self.screens: raise MenuError(f"{where}: during a match only the mod's own screens with \"in_match\": true can be opened")
+            if background or "context" in a: raise MenuError(f"{where}: a screen for a match has no background or context of its own")
+            return f"{section(self.owner)}:{to}:{MATCH_BACKGROUND}:INGAME"
         if isinstance(to, str) and to in self.screens: return f"{section(self.owner)}:{to}:{background or self.screens[to].get('background', '')}:{context}"
         if isinstance(to, str) and SCREEN.match(to):
             _, s, _, sub = to.split("_")
@@ -390,6 +402,11 @@ class Pack:
         raise MenuError(f"{where}: there is no screen {to!r}; menus.screens has {', '.join(sorted(self.screens)) or 'none'}, or name one of the game's (f_MAIN_i_0300)")
 
     # -- rows
+    def pause_rows(self, where, name, rows) -> str:
+        self.in_match = name == PAUSE
+        try: return self.rows_script(where, rows, native=name)
+        finally: self.in_match = False
+
     def rows_script(self, where, rows, native=None, grid=False) -> str:
         if not isinstance(rows, list) or len(rows) > MAX_ROWS: raise MenuError(f"{where} must be a list of up to {MAX_ROWS} rows")
         out = []
@@ -439,6 +456,7 @@ class Pack:
 
     def source(self, where, what) -> str:
         """The list a row is made for each thing of."""
+        if self.in_match and what != "teams": raise MenuError(f"{where}: during a match the only list there can be is \"teams\"")
         if what == "teams": return "[" + ", ".join(f"[{n}, {quoted(t)}]" for n, t in (self.teams() if self.teams else [])) + "]"
         if what == "stadiums": return "modStadiums()"
         if isinstance(what, dict) and set(what) == {"players"}: return f"modPlayers({self.thing(f'{where}.players', 'team', what['players'])})"
@@ -452,6 +470,11 @@ class Pack:
 
     def screen(self, where, s) -> str:
         """Everything of a screen but its picture, as script."""
+        self.in_match = bool(s.get("in_match"))
+        try: return self.screen_script(where, s)
+        finally: self.in_match = False
+
+    def screen_script(self, where, s) -> str:
         self.results = set()
         if "like" in s and not (isinstance(s["like"], str) and SCREEN.match(s["like"])): raise MenuError(f"{where}.like must be one of the game's screens, such as {LOOK}")
         r = fields(f"{where}.rows", s.get("rows", {}), {"x", "y", "step", "count", "value_x", "columns", "column_step", "scroll_x", "tabs_y", "tabs_colour"})
@@ -477,6 +500,7 @@ class Pack:
             shown = lambda: self.expression(f"{w}.if", p["if"]) if "if" in p else "1"
             kind = next((k for k in ("picture", "bar", "card") if isinstance(p, dict) and k in p), "text")
             fields(w, p, *PART_FIELDS[kind])
+            if self.in_match and kind in ("picture", "card"): raise MenuError(f"{w}.{kind}: the game loads such pictures from the disc, which a match needs; use texts and bars")
             for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 120 if kind == "card" else 8, 640), ("height", 4 if kind == "bar" else 8, 480), ("size", 8, 80)):
                 if k in p: number(f"{w}.{k}", p[k], low, high)
             for k in ("colour", "back"):
@@ -540,6 +564,7 @@ STATS = ("score", "shots", "points", "beats", "possession", "goals", "attempted_
 RESULTS = {"match_rule_winner": "", "match_state": "", "match_winner": "", "match_time": "", "match_home_goals": 0, "match_away_goals": 0,
            **{f"match_{side}_{s}": 0 for side in ("home", "away") for s in STATS}}
 PAUSE = "f_INGAME_i_0200"
+MATCH_LOOK, MATCH_BACKGROUND = "f_INGAME_i_0500", "f_INGAME_b_default"  # the options of the pause menu
 AFTER_MATCH, RESULT = "f_INGAME_i_1000", TOOLS / "apt" / "menu_result.as"
 # What happens in the game (tools/apt/menu_events.as), and what can be read then.
 EVENT_NAMES = ("screen_opened", "screen_closed", "match_started", "match_paused", "match_resumed", "goal", "match_ended")
@@ -598,7 +623,7 @@ def schema() -> dict:
         obj(("bar", "max", "x", "y"), bar=expr, max=expr, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(4, 480), colour=ink, back=ink, **{"if": expr}),
         *(obj(("card", "x", "y"), card=obj((k,), **{k: thing}), x=num(0, 640), y=num(0, 480), width=num(120, 640), colour=ink,
               stats={"type": "array", "items": {"enum": list(of)}, "minItems": 1, "uniqueItems": True}, **{"if": expr}) for k, of in CARDS.items())]}
-    screen = obj(("title",), title=text, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
+    screen = obj(("title",), title=text, in_match={"type": "boolean"}, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
                  tabs={"type": "array", "items": obj(("text", "items"), text=text, items=rows), "minItems": 2, "maxItems": MAX_TABS, "description": "groups of rows in place of items; L1 and R1 change between them"},
                  rows=obj(columns={"type": "integer", "minimum": 1, "maximum": 6, "description": "above 1, a grid"}, column_step=num(40, 640), scroll_x=num(0, 640), tabs_y=num(0, 640), tabs_colour=ink, x=num(0, 640), y=num(0, 640), step=num(8, 200), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
@@ -649,7 +674,7 @@ class Menus:
 
     def archives(self, packs):
         archives = {"FE": Archive(self.layer)}
-        if any(PAUSE in p.add or any(change_archive(n) == "IG" for n in p.change) for p in packs):
+        if any(PAUSE in p.add or any(d.get("in_match") for d in p.screens.values()) or any(change_archive(n) == "IG" for n in p.change) for p in packs):
             archives["IG"] = Archive(self.layer, "IG")
         return archives
 
@@ -706,7 +731,11 @@ class Menus:
             if SHARED not in fe and any("picture" in x or "card" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
             if BARS not in fe and p.screens: fe.put(bar_parts(fe))
             if ARROWS not in fe and p.screens: fe.put(arrow_parts(fe))
-            for key, d in p.screens.items(): fe.put(new_screen(fe, p, key, d))
+            for key, d in p.screens.items():
+                target = archives["IG"] if d.get("in_match") else fe
+                for name, made in ((BARS, bar_parts), (ARROWS, arrow_parts)):
+                    if name not in target: target.put(made(fe))
+                target.put(new_screen(target, p, key, d))
             for name, rows in p.add.items(): added.setdefault(name, []).append((p, rows))
         for name, more in added.items():
             target = archives[change_archive(name)]
@@ -863,8 +892,23 @@ def without_leftovers(frames) -> None:
         items[:] = kept
 
 
+# What is different in a match: the title is the screen's own, and Start goes back to the match as in the game's pause screens.
+MATCH_SCREEN = """
+_parent.mcLoadingText._visible = false;
+modTitleSize = function (size) {};
+modShowTitle = function (words) { modHeading.titleText = modFit(modHeading.title_top, words, 400, 38); };
+function modResume() {
+  modSound("kINGAME_KILL_PAUSE");
+  _parent.Click("go:INGAME:0100:f_INGAME_b_default:INGAME");
+  command("pause?gameControl=resume", modHere);
+}
+"""
+
+
 def new_screen(fe, pack: Pack, key: str, d: dict):
-    s = copy.deepcopy(fe.read(d.get("like", LOOK)))
+    during = bool(d.get("in_match"))
+    s = copy.deepcopy(fe.read(MATCH_LOOK if during else d.get("like", LOOK)))
+    if during: heading = next(i for i in s.movie.items() if isinstance(i, A.Place) and i.name == "mcTitle")
     m, r = s.movie, layout(d)
     columns, wide, listed = r["columns"], r["column_step"], [i for t in d.get("tabs", [d]) for i in t.get("items", [])]
     s.name = screen_name(pack.owner, key)
@@ -923,9 +967,9 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
             first.append(flat(m, top, at + 4, y + 25, each - 8, 3, 0xFFFFCC00, f"modTabMark{n}")); top += 1
             for state, ink in (("Off", on & 0xFFFFFF | 0x80000000), ("On", on)): field(f"modTab{state}{n}", at + 4, y, each - 8, 22, "centre", ink, 1, f"modTab{state}Text{n}")
     prompts = {"back": "~kBUTTON_BACK", **({"select": "~kBUTTON_SELECT"} if listed else {}), **d.get("prompts", {})}
-    for k, (which, button, x) in enumerate((("back", "B", 71), ("select", "A", 440))):
+    for k, (which, button, x) in enumerate((("back", "B", 80 if during else 71), ("select", "A", 440))):
         if which in prompts:
-            first.append(place(top, character(m, "Help Button"), x, 419, None, variables(m, m_button=quoted(button), m_label=quoted(prompts[which]), m_position='"As Is"'))); top += 1
+            first.append(place(top, character(m, "Help Button"), x, 383 if during else 419, None, variables(m, m_button=quoted(button), m_label=quoted(prompts[which]), m_position='"As Is"'))); top += 1
     # DefaultButtons presses "down" for each controller on what is there, so it comes before the list
     # and the events of opening it come before its values are read: a handler may change them
     script = f"""_parent.DefaultButtons();
@@ -933,17 +977,19 @@ _parent.SetScreenInfo("f_{section(pack.owner)}_{key}", "{key}");
 {PARTS}{DATA}{HELPERS}
 modSpots = {len(places)}; modColumns = {columns}; modGridStep = {wide}; modValueRoom = {ends}; modLabelRoom = {min(294, ends if columns > 1 else 640 - r["x"])};
 modRowsY = [{", ".join(str(y - 14) for _, y in places)}]; modFieldRooms = [{", ".join(rooms)}]; modTabRoom = {int(each - 8) if tabs else 0};
-modHome = "{BACK["MAIN"]}";
+modHome = "{BACK["INGAME" if during else "MAIN"]}";
+{MATCH_SCREEN if during else ""}
 {pack.screen(f"menus.screens.{key}", d)}
-function TriggerButton(currentButton, buttonId) {{ modTrigger(buttonId); }}
+function TriggerButton(currentButton, buttonId) {{ {"if (buttonId == \"start\") { modResume(); return; } " if during else ""}modTrigger(buttonId); }}
 function OnPressButton(currentButton, buttonId) {{ modPress(buttonId); }}
-_parent.NowAtSection(0, 0, 0);
+{"_parent.NowAtSection(1, 0, 0);" if during else "_parent.NowAtSection(0, 0, 0);"}
 modShowTitle(modTitle);
-_parent.mcGameMode.gotoAndStop("BLANK");
+{"" if during else '_parent.mcGameMode.gotoAndStop("BLANK");'}
 modAbove._visible = false; modBelow._visible = false;
 modReturn();
 modStart();
 """
+    if during: first.append(place(top, heading.character, heading.x, heading.y, "modHeading"))
     first.append(A.Action(compiled(f"menus.screens.{key}", m, script)))
     if len(m.frames) < 2: m.frames.append([])
     m.frames[1].append(A.Action(actionscript.compile_script(m, 'modDraw(); command("mod?sub=ready", modHere);')))  # the rows are there from the second frame on
@@ -1006,7 +1052,7 @@ def extend(name, movie, more) -> None:
               "modBelow._y = modBelow._y + this[\"r_\" + (kNUM_SLOTS - 1)]._y - this.r_0._y;"]  # a menu can have more rows than it uses
     for n, (p, rows) in enumerate(more):
         p.results, p.scope = set(), f"m{n}_"
-        more_rows = p.rows_script(f"menus.add.{name}", rows, native=name)
+        more_rows = p.pause_rows(f"menus.add.{name}", name, rows)
         script += [p.values_script(), f"modMore = {more_rows};", "for (var k = 0; k < modMore.length; k++) { modRows[modRows.length] = modMore[k]; }"]
         p.scope = ""
     script.append("""

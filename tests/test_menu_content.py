@@ -552,7 +552,7 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
-        self.assertEqual(found, 17)
+        self.assertEqual(found, 18)
 
     def test_roundtrip_fixture_uses_the_watch_match_and_saves_only_after_results(self):
         import contextlib
@@ -640,7 +640,7 @@ class Findings(unittest.TestCase):
 
     def test_pause_rejects_navigation_even_inside_conditions(self):
         for action in ("open", "back", "match", "ask"):
-            with self.assertRaisesRegex(M.MenuError, "pause rows"):
+            with self.assertRaisesRegex(M.MenuError, "pause rows|during a match"):
                 M.Pack("example", {"add": {M.PAUSE: [{"text": "A", "do": [{"if": "1", "then": [{action: True}]}]}]}})
         with self.assertRaisesRegex(M.MenuError, "individual rows"):
             M.Pack("example", {"add": {M.PAUSE: [{"text": "A", "each": "teams"}]}})
@@ -665,6 +665,26 @@ class Findings(unittest.TestCase):
             p = M.Pack("a", {"screens": {"s": {"title": "t"}}}); made = M.new_screen(fe, p, "s", p.screens["s"]).movie
             self.assertNotIn("item_scroller", [i[0] for i in made.imports])
             old = [i.depth for f in made.frames for i in f if isinstance(i, A.Place) and not i.name and i.depth in (7, 90, 91)]; self.assertEqual(old, [91, 91])
+
+    def test_a_screen_during_a_match(self):
+        def pack(screen=None, row=None, **more):
+            return M.Pack("a.mod", {"values": {"v": 0}, "add": {M.PAUSE: [{"text": "A", "do": [row or {"open": "s"}]}]},
+                                    "screens": {"s": {"in_match": True, "title": "t", **(screen or {})}, "menu": {"title": "m"}}, **more})
+        p = pack({"items": [{"text": "B", "do": [{"open": "s"}]}]})
+        self.assertIn('modOpen("XAMOD:s:f_INGAME_b_default:INGAME", 1)', p.pause_rows("w", M.PAUSE, p.add[M.PAUSE]))
+        self.assertIn('modOpen("XAMOD:s:f_INGAME_b_default:INGAME", 0)', p.screen("s", p.screens["s"]))
+        self.assertFalse(p.in_match)
+        for wrong, why in ((dict(row={"open": "menu"}), 'give it "in_match": true'), (dict(row={"open": "f_MAIN_i_0300"}), "only the mod's own screens"),
+                           (dict(row={"open": "s", "context": "MAIN"}), "no background or context"), (dict(screen={"in_match": 1}), "true or false"),
+                           (dict(screen={"like": "f_MAIN_i_0350"}), "leave this out"), (dict(screen={"background": "f_bg_default"}), "leave this out"),
+                           (dict(screen={"parts": [{"picture": {"team": 1}, "x": 1, "y": 1}]}), "use texts and bars"),
+                           (dict(screen={"parts": [{"card": {"team": 1}, "x": 1, "y": 1}]}), "use texts and bars"),
+                           (dict(screen={"parts": [{"text": "{team_name(1)}", "x": 1, "y": 1}]}), "teams of the match"),
+                           (dict(screen={"items": [{"each": "stadiums", "text": "x"}]}), "the only list"),
+                           (dict(screen={"items": [{"text": "x", "do": [{"match": {"home": 1, "away": 2}}]}]}), "during another one"),
+                           (dict(screen={"items": [{"text": "x", "do": [{"ask": "?", "answers": [{"text": "y", "do": [{"open": "menu"}]}]}]}]}), 'give it "in_match": true'),
+                           (dict(add={"f_MAIN_i_0350": [{"text": "A", "do": [{"open": "s"}]}]}), "open it from a row of the pause menu")):
+            with self.subTest(why=why, wrong=wrong), self.assertRaisesRegex(M.MenuError, why): pack(**wrong)
 
     def test_shared_parts_stay_loaded(self):
         """A screen that imports a package which is not there yet makes the game write to address 0."""
