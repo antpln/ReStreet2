@@ -361,7 +361,7 @@
    "confirmed": true
   },
   "EditAvatar?sub=acceptchanges": {
-   "does": "Keeps the changes on trial.",
+   "does": "Keeps the changes on trial. The game's own screens sent it in the running game; what it did could not be seen.",
    "arguments": {},
    "results": {},
    "source": "program",
@@ -393,7 +393,7 @@
    "confirmed": false
   },
   "EditAvatar?sub=destroy": {
-   "does": "Removes the figure from the screen.",
+   "does": "Removes the figure from the screen. The game's own screens sent it in the running game; what it did could not be seen.",
    "arguments": {},
    "results": {},
    "source": "program",
@@ -404,7 +404,7 @@
    "arguments": {},
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "EditAvatar?sub=edit": {
    "does": "Changes one part of the player on trial.",
@@ -592,10 +592,10 @@
    "arguments": {},
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "MiniGame?sub=gameStatsOverlayDone": {
-   "does": "Tells the juggling game that the player has read the result.",
+   "does": "Tells the juggling game that the player has read the result. The game's own screens sent it in the running game; what it did could not be seen.",
    "arguments": {},
    "results": {},
    "source": "script",
@@ -679,7 +679,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "MiniGame?sub=setupGame": {
    "does": "Prepares the juggling game. Leaving through NavTo with the context MINIGAME starts it.",
@@ -1062,7 +1062,7 @@
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=camera": {
    "does": "Looks at another part of the pitch.",
@@ -1074,11 +1074,11 @@
    "confirmed": true
   },
   "createpitch?sub=cancel": {
-   "does": "Ends the editor and drops the changes.",
+   "does": "Ends the editor and drops the changes, also those that acceptchanges kept.",
    "arguments": {},
    "results": {},
    "source": "program",
-   "confirmed": false
+   "confirmed": true
   },
   "createpitch?sub=clearActivePitch": {
    "does": "Forgets the chosen pitch.",
@@ -1095,7 +1095,7 @@
    "confirmed": false
   },
   "createpitch?sub=config": {
-   "does": "Changes what the pad does in the editor.",
+   "does": "Changes what the pad does in the editor. The game's own screens sent it in the running game; what it did could not be seen.",
    "arguments": {
     "mode": "view to look round, edit to change things"
    },
@@ -1104,7 +1104,7 @@
    "confirmed": false
   },
   "createpitch?sub=country": {
-   "does": "Chooses the country of a pitch.",
+   "does": "Chooses the country of a pitch. The game's own screens sent it in the running game; what it did could not be seen.",
    "arguments": {
     "country": "row of the country, from 0"
    },
@@ -1244,14 +1244,14 @@
    "confirmed": true
   },
   "createpitch?sub=loadchar": {
-   "does": "Loads the player figure again after the pitch editor.",
+   "does": "Loads the player figure again after the pitch editor. The game's own screens sent it in the running game; what it did could not be seen.",
    "arguments": {},
    "results": {},
    "source": "script",
    "confirmed": false
   },
   "createpitch?sub=purgechar": {
-   "does": "Frees the memory of the player figure before the pitch editor is loaded.",
+   "does": "Frees the memory of the player figure before the pitch editor is loaded. The game's own screens sent it in the running game; what it did could not be seen.",
    "arguments": {},
    "results": {},
    "source": "script",
@@ -1341,7 +1341,7 @@
    "confirmed": true
   },
   "createplayer?sub=setPlayerNumber": {
-   "does": "Sets the shirt number of the chosen player.",
+   "does": "Sets the shirt number of the chosen player. The game's own screens sent it in the running game; what it did could not be seen.",
    "arguments": {
     "playerNumber": "the number"
    },
@@ -1372,7 +1372,7 @@
    "arguments": {},
    "results": {},
    "source": "script",
-   "confirmed": false
+   "confirmed": true
   },
   "eatrax?sub=SetDJ": {
    "does": "Sets the presenter.",
@@ -1423,7 +1423,7 @@
    "confirmed": true
   },
   "eatrax?sub=exitnotify": {
-   "does": "Tells the music player that the playlist screen is being left.",
+   "does": "Tells the music player that the playlist screen is being left. The game's own screens sent it in the running game; what it did could not be seen.",
    "arguments": {},
    "results": {},
    "source": "script",

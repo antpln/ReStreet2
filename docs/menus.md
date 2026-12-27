@@ -443,7 +443,8 @@ gets a memory card and folders of its own, never yours.
 
 `--card FILE` lets a test use and keep a memory card, to test what is saved. It must be a file outside ReStreet's own folder.
 
-`./restreet sdk menu sweep my-menu --out DIR` checks screens with an incoming navigation link, first in the front end and then during a match.
+`./restreet sdk menu sweep my-menu --out DIR` checks every screen that can be opened, first in the front end and then during a match (five minutes for all).
+Then it walks through what takes more than a jump with the buttons a player presses: the pitch editor, the player editor, the playlist and the juggling game (`walks` in `sweep.json`).
 Use `--only INGAME` for match screens or `--only '^f_MAIN_0100$'` for the main menu. The filter uses navigation ids, without `_i_`.
 
 In `sweep.json`, `inventory` counts standalone screen files across both archives, counting shared names once. `selected` counts the screens matching the filter.
