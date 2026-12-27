@@ -25,6 +25,7 @@ TOOLS = Path(__file__).resolve().parent
 sys.path[:0] = [str(TOOLS), str(TOOLS / "apt")]
 import aptfile as A  # noqa: E402
 import disc_layer  # noqa: E402
+import menu_content  # noqa: E402
 import paths  # noqa: E402
 from actionscript import compile_script  # noqa: E402
 from archive import Archive  # noqa: E402
@@ -64,6 +65,7 @@ onEnterFrame = modProbeFrame;
 
 def sending(step: str) -> str:
     """`send rts?sub=setActiveWorld&worldIndex=0` as the question the probe takes: the screen manager sends it, and the log has its answer."""
+    step = re.sub(r"\s#.*", "", step)  # the steps can have remarks
     text = step.split(None, 1)[1].strip() if step.split()[1:] else ""
     head, _, rest = text.partition("?")
     parts = [p.partition("=") for p in rest.split("&")] if rest else []
@@ -99,11 +101,15 @@ def resident(view, folders) -> tuple[str, bytes]:
     h.update(fe.read("CommonComponents").pack())
     h.update(json.dumps(sorted(fe.names)).encode())
     for folder in folders:
+        try: content = json.loads((Path(folder) / "content.json").read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError): content = {}
+        rest = json.dumps({k: v for k, v in content.items() if k != "menus"}, ensure_ascii=False) if isinstance(content, dict) else ""
+        own = {Path(folder) / n for n in menu_content.files(content.get("menus") if isinstance(content, dict) else None) if n not in rest}
         for p in sorted(Path(folder).rglob("*")):
-            if not p.is_file(): continue
+            if not p.is_file() or p in own: continue  # a picture of a screen is read when the screen opens
             h.update(str(p).encode())
             if p == Path(folder) / "content.json":
-                content = json.loads(p.read_text(encoding="utf-8"))
+                content = json.loads(p.read_text(encoding="utf-8-sig"))
                 h.update(json.dumps({k: v for k, v in content.items() if k != "menus"}, sort_keys=True).encode())
             else: h.update(f"{p.stat().st_size} {p.stat().st_mtime_ns}".encode())
     return h.hexdigest(), bytes(view.read("DATA/APTANIMS/FE.BH"))
@@ -137,6 +143,28 @@ def layer(base: Path, out: Path, folders, probe=True, told=None) -> tuple[list[P
     extra = out / "test.patches"
     extra.write_text("\n".join(view.patches() + view.boot_patches()) + "\n")
     return [*patches, extra], keys
+
+
+def mods_screens(folders) -> dict:
+    """{(section, name): what the mods' content.json says of the screen, with its owner}: of two of one name the later one counts, as when they are built."""
+    import restreet_mods
+    found = []
+    for folder in map(Path, folders):
+        try:
+            meta, content = (json.loads((folder / n).read_text(encoding="utf-8-sig")) for n in ("mod.json", "content.json"))
+            owner, screens = restreet_mods.identity(folder.resolve().name, meta), content["menus"]["screens"]
+            found.append((meta.get("priority", 0), {(menu_content.section(owner), k): (owner, s) for k, s in screens.items() if isinstance(s, dict)}))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError): continue  # building the mods says what is wrong
+    out = {}
+    for _, screens in sorted(found, key=lambda f: f[0] if isinstance(f[0], int) else 0): out.update(screens)
+    return out
+
+
+def with_backgrounds(steps, folders) -> list:
+    """`go SECTION SCREEN own CONTEXT` with the background the screen has in its mod; f_bg_default when it names none."""
+    known = {k: menu_content.own_background(owner, s["background"]) for k, (owner, s) in mods_screens(folders).items() if "background" in s}
+    split = [s.split() for s in steps]
+    return [" ".join([*w[:3], known.get((w[1], w[2]), "f_bg_default"), *w[4:]]) if w[:1] == ["go"] and w[3:4] == ["own"] else s for w, s in zip(split, steps)]
 
 
 def failure_reason(text, code, steps, captured, log):
@@ -173,6 +201,7 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
         tmp = Path(tmp)
         told = {}
         patches, keys = layer(base, tmp / "layer", folders, told=told if session else None)
+        steps = with_backgrounds(steps, folders)
         more, resumed = {}, bool(session) and session.fits(told["resident"])
         if session:
             steps = steps[len(TO_MAIN):] if resumed else [*TO_MAIN, "wait 60", "keep", *steps[len(TO_MAIN):]]

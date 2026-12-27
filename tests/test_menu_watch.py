@@ -46,6 +46,20 @@ class Watch(unittest.TestCase):
         (self.mod / "shirt.png").write_bytes(b"1")
         self.assertFalse(s.fits(self.resident({"menus": {"screens": {"a": 1}}})))
 
+    def test_a_picture_of_a_screen_may_change_but_not_a_flag(self):
+        s, menus = menu_test.Session(self.mod.parent), {"screens": {"a": {"parts": [{"image": "logo.png"}]}}}
+        s.state.write_bytes(b"x"); (self.mod / "logo.png").write_bytes(b"1")
+        for more, fits in (({}, True), ({"teams": {"x": {"flag": "logo.png"}}}, False)):
+            s.was = self.resident({"menus": menus, **more}); (self.mod / "logo.png").write_bytes(b"1" * (2 + fits))
+            self.assertEqual(s.fits(self.resident({"menus": menus, **more})), fits)
+
+    def test_a_screen_is_opened_on_its_own_background(self):
+        (self.mod / "mod.json").write_text('{"id": "my-mod"}')
+        self.content.write_text(json.dumps({"menus": {"screens": {"a": {"background": "f_bg_main"}, "b": {"background": {"image": "x.png"}}, "c": {}}}}))
+        steps = menu_test.with_backgrounds(["wait 3", *(f"go XMYMOD {k} own MAIN" for k in "abc"), "go XMYMOD a f_bg_press MAIN"], [self.mod])
+        self.assertEqual([s.split()[3] for s in steps[1:]], ["f_bg_main", menu_test.menu_content.own_background("my-mod", {"image": "x.png"}), "f_bg_default", "f_bg_press"])
+        self.assertEqual(steps[0], "wait 3")
+
     def test_a_mistake_is_said_and_the_next_change_tried(self):
         self.content.write_text("1"); said, runs, kept = [], [], []
 

@@ -18,6 +18,7 @@ TOOLS = Path(__file__).resolve().parent
 sys.path[:0] = [p for p in (str(TOOLS), str(TOOLS / "apt")) if p not in sys.path]
 import actionscript  # noqa: E402
 import aptfile as A  # noqa: E402
+import menu_pictures  # noqa: E402
 from archive import Archive  # noqa: E402
 
 MENUS_VERSION = 1
@@ -90,7 +91,8 @@ def asks(action, depth=0) -> bool:
 class Pack:
     """One mod's menus, checked against themselves; compiling needs the disc's screens (Menus)."""
 
-    def __init__(self, owner: str, data: dict):
+    def __init__(self, owner: str, data: dict, file=None):
+        self.file, self.images = file, {}  # file(where, path) finds a file of the mod's folder; images: {(path, largest size): the picture}, read once
         self.owner, self.find, self.teams = owner, None, None  # find(kind, where, name) -> number, teams() -> [(number, name)]: from Menus.finish
         self.asking = False  # inside the answers of a question
         self.event = ""  # inside what is done at an event: its words can be read
@@ -136,7 +138,8 @@ class Pack:
             if not isinstance(s.get("in_match", False), bool): raise MenuError(f"{where}.in_match must be true or false")
             for k in ("like", "background"):
                 if s.get("in_match") and k in s: raise MenuError(f"{where}.{k}: a screen with in_match looks like the pause menu's own; leave this out")
-            if "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default")
+            if isinstance(s.get("background"), dict): self.image(f"{where}.background.image", fields(f"{where}.background", s["background"], {"image"}, ("image",))["image"], menu_pictures.BACKGROUND)
+            elif "background" in s and not (isinstance(s["background"], str) and re.match(r"f_bg_\w+\Z", s["background"], re.A)): raise MenuError(f"{where}.background must be one of the game's, such as f_bg_default, or {{\"image\": \"pictures/back.png\"}}")
         for key, s in self.screens.items(): self.screen(f"menus.screens.{key}", s)  # they can lead to each other
         leads = {k: next((a["open"] for a in s.get("open", []) if "open" in a), None) for k, s in self.screens.items()}
         for key in leads:
@@ -406,13 +409,26 @@ class Pack:
             if to not in self.screens: raise MenuError(f"{where}: during a match only the mod's own screens with \"in_match\": true can be opened")
             if background or "context" in a: raise MenuError(f"{where}: a screen for a match has no background or context of its own")
             return f"{section(self.owner)}:{to}:{MATCH_BACKGROUND}:INGAME"
-        if isinstance(to, str) and to in self.screens: return f"{section(self.owner)}:{to}:{background or self.screens[to].get('background', '')}:{context}"
+        if isinstance(to, str) and to in self.screens: return f"{section(self.owner)}:{to}:{background or self.background(to)}:{context}"
         if isinstance(to, str) and SCREEN.match(to):
             _, s, _, sub = to.split("_")
             if s == "INGAME": raise MenuError(f"{where}: {to} is a screen of the match; it cannot be opened from the menus")
             if s.startswith("X"): raise MenuError(f"{where}: {to} is a mod's screen; name your own as in menus.screens, those of other mods cannot be opened")
             return f"{s}:{sub}:{background}:{context}"
         raise MenuError(f"{where}: there is no screen {to!r}; menus.screens has {', '.join(sorted(self.screens)) or 'none'}, or name one of the game's (f_MAIN_i_0300)")
+
+    def image(self, where, name, most):
+        """A picture of the mod's folder, or None when there is no folder to look in."""
+        try:
+            if not isinstance(name, str) or (name, most) not in self.images: self.images[name, most] = menu_pictures.load(where, self.file, name, most)
+        except ValueError as e: raise MenuError(str(e)) from None
+        return self.images[name, most]
+
+    def background(self, key) -> str:
+        """The name of a screen's background: the game's, or the package its own picture is in."""
+        return own_background(self.owner, self.screens[key].get("background", ""))
+
+    def image_name(self, name) -> str: return f"modimage_{menu_pictures.key(self.owner, name)}"
 
     # -- rows
     def pause_rows(self, where, name, rows) -> str:
@@ -506,7 +522,7 @@ class Pack:
         if columns * r.get("count", 4) > MAX_SPOTS: raise MenuError(f"{where}.rows: {r.get('count', 4)} lines of {columns} are more than the {MAX_SPOTS} rows there can be on the screen at once; lower count or columns")
         g = layout(s)
         if columns > 1 and g["x"] + columns * g["column_step"] > 660: raise MenuError(f"{where}.rows: {columns} columns {g['column_step']} apart from x {g['x']} go over the right edge (640); lower column_step or x")
-        texts, pictures, bars, parts = [], [], [], s.get("parts", [])
+        texts, pictures, bars, images, own, parts = [], [], [], [], {}, s.get("parts", [])
         if not isinstance(parts, list): raise MenuError(f"{where}.parts must be a list")
         shows = sum(isinstance(p, dict) and ("picture" in p or "card" in p) for p in parts)
         if shows > SCREEN_PICTURES:
@@ -515,9 +531,9 @@ class Pack:
         for n, p in enumerate(parts):
             w = f"{where}.parts[{n}]"
             shown = lambda: self.expression(f"{w}.if", p["if"]) if "if" in p else "1"
-            kind = next((k for k in ("picture", "bar", "card") if isinstance(p, dict) and k in p), "text")
+            kind = next((k for k in ("picture", "bar", "card", "image") if isinstance(p, dict) and k in p), "text")
             fields(w, p, *PART_FIELDS[kind])
-            if self.in_match and kind in ("picture", "card"): raise MenuError(f"{w}.{kind}: the game loads such pictures from the disc, which a match needs; use texts and bars")
+            if self.in_match and kind in ("picture", "card", "image"): raise MenuError(f"{w}.{kind}: the game loads such pictures from the disc, which a match needs; use texts and bars")
             for k, low, high in (("x", 0, 640), ("y", 0, 480), ("width", 120 if kind == "card" else 8, 640), ("height", 4 if kind == "bar" else 8, 480), ("size", 8, 80)):
                 if k in p: number(f"{w}.{k}", p[k], low, high)
             for k in ("colour", "back"):
@@ -527,6 +543,11 @@ class Pack:
                 if len(of) != 1: raise MenuError(f"{w}.picture must be one of {', '.join(PICTURES)}, such as {{\"team\": \"Brazil\"}}")
                 (kind, what), = of.items()
                 made = [("picture", shown(), self.thing(f"{w}.picture.{kind}", kind, what))]
+            elif kind == "image":
+                self.image(f"{w}.image", p["image"], menu_pictures.PART); made = [("image", shown())]
+                own = {i: self.images[i, menu_pictures.PART] for i in [*own, p["image"]]}
+                if len(own) > menu_pictures.MAX_PICTURES: raise MenuError(f"{w}.image: a screen can show {menu_pictures.MAX_PICTURES} different pictures of yours; leave some out, or put several into one PNG")
+                if sum(i.width * i.height for i in own.values() if i) > menu_pictures.MAX_PIXELS: raise MenuError(f"{w}.image: with {p['image']} the screen's pictures are more than {menu_pictures.MAX_PIXELS} pixels (four of 256x256) together; make some smaller")
             elif kind == "bar":
                 if isinstance(p["max"], (int, float)) and not p["max"] > 0: raise MenuError(f"{w}.max must be above 0: it is what a full bar stands for")
                 made = [("bar", shown(), self.expression(f"{w}.bar", p["bar"]), self.expression(f"{w}.max", p["max"]))]
@@ -550,27 +571,31 @@ class Pack:
                 texts.append(f"function () {{ return {what[0] if when == '1' else f'{when} ? {what[0]} : ' + quoted('')}; }}" if kind == "text" else 'function () { return ""; }')
                 if kind == "picture": pictures.append(f'{{clip: "modPicture{flat}", last: 0 - 1, shown: function () {{ return {when}; }}, index: function () {{ return {what[0]}; }}}}')
                 if kind == "bar": bars.append(f'{{clip: "modBar{flat}", shown: function () {{ return {when}; }}, value: function () {{ return {what[0]}; }}, max: function () {{ return {what[1]}; }}}}')
+                if kind == "image" and when != "1": images.append(f'{{clip: "modImage{flat}", shown: function () {{ return {when}; }}}}')
                 flat += 1
         if "tabs" in s:
             tabs = s["tabs"]
             if "items" in s: raise MenuError(f"{where}: a screen has items or tabs; put the items into one of the tabs")
             if not isinstance(tabs, list) or not 2 <= len(tabs) <= MAX_TABS: raise MenuError(f"{where}.tabs must be a list of 2 to {MAX_TABS} tabs, each with text and items")
             made = []
+            before, each = self.functions, []
             for n, t in enumerate(tabs):
-                w = f"{where}.tabs[{n}]"
+                w, self.functions = f"{where}.tabs[{n}]", 0
                 fields(w, t, {"text", "items"}, ("text", "items"))
                 made.append(f"{{text: function () {{ return {self.text(f'{w}.text', t['text'])}; }}, rows: function () {{ return {self.rows_script(f'{w}.items', t['items'], grid=columns > 1)}; }}}}")
+                each.append(self.functions)
+            self.functions = before + sum(sorted(each)[-2:])  # only one tab's rows are there, and those of the one before while it changes
             rows = f"modTabs = [{', '.join(made)}]; modShowTab(0);"
         else: rows = f"modRows = {self.rows_script(f'{where}.items', s.get('items', []), grid=columns > 1)};"
         prompts = fields(f"{where}.prompts", s.get("prompts", {}), {"select", "back"})
         for k, t in prompts.items(): self.plain(f"{where}.prompts.{k}", t)
-        rest = [rows, f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];", f"modBars = [{', '.join(bars)}];",
+        rest = [rows, f"modFields = [{', '.join(texts)}];", f"modPictures = [{', '.join(pictures)}];", f"modBars = [{', '.join(bars)}];", *([f"modImages = [{', '.join(images)}];"] if images else []),
                 f"function modStart() {{ {self.do(f'{where}.open', s.get('open', []))} }}", f"modTitle = {self.text(f'{where}.title', s['title'])};"]
         return "\n".join([self.values_script(), *rest])  # the values last: by now it is known which results of a match are read
 
 
 # What a part can have, and what it must.
-PART_FIELDS = {"picture": ({"picture", "x", "y", "width", "height", "if"}, ("x", "y")), "bar": ({"bar", "max", "x", "y", "width", "height", "colour", "back", "if"}, ("max", "x", "y")),
+PART_FIELDS = {"image": ({"image", "x", "y", "width", "height", "if"}, ("x", "y")), "picture": ({"picture", "x", "y", "width", "height", "if"}, ("x", "y")), "bar": ({"bar", "max", "x", "y", "width", "height", "colour", "back", "if"}, ("max", "x", "y")),
                "card": ({"card", "x", "y", "width", "stats", "colour", "if"}, ("x", "y")), "text": ({"text", "x", "y", "width", "size", "lines", "colour", "align", "if"}, ("text", "x", "y"))}
 RULE_FIELDS = {"hooks", "decide_by", "difficulty", "end", "target", "seconds", "head_start", "ball"}
 ENDS = {"time": 5, "goals": 5, "gamebreaker points": 4, "trick points": 10000, "goal difference": 2, "back to basics": 5, "panna": 4}  # and the usual target
@@ -636,11 +661,13 @@ def schema() -> dict:
               each={"oneOf": [{"enum": ["teams", "stadiums"]}, obj(("players",), players=thing)]}, **{"if": expr})
     rows = {"type": "array", "items": ref("row"), "maxItems": MAX_ROWS}
     shown = {"oneOf": [obj((k,), **{k: thing}) for k in PICTURES]}
+    file = {"type": "string", "pattern": "^[^/\\\\].*$", "description": "a PNG file of the mod's folder, such as pictures/logo.png"}
     part = {"oneOf": [obj(("picture", "x", "y"), picture=shown, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}), obj(("text", "x", "y"), text=text, x=num(0, 640), y=num(0, 480), width=num(8, 640), size=num(8, 80), lines={"type": "integer", "minimum": 1, "maximum": 20}, colour=ink, align={"enum": list(ALIGN)}, **{"if": expr}),
+        obj(("image", "x", "y"), image=file, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(8, 480), **{"if": expr}),
         obj(("bar", "max", "x", "y"), bar=expr, max=expr, x=num(0, 640), y=num(0, 480), width=num(8, 640), height=num(4, 480), colour=ink, back=ink, **{"if": expr}),
         *(obj(("card", "x", "y"), card=obj((k,), **{k: thing}), x=num(0, 640), y=num(0, 480), width=num(120, 640), colour=ink,
               stats={"type": "array", "items": {"enum": list(of)}, "minItems": 1, "uniqueItems": True}, **{"if": expr}) for k, of in CARDS.items())]}
-    screen = obj(("title",), title=text, in_match={"type": "boolean"}, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"type": "string", "pattern": "^f_bg_"}, items=rows,
+    screen = obj(("title",), title=text, in_match={"type": "boolean"}, like={"type": "string", "pattern": "^f_[A-Za-z0-9]+_i_[A-Za-z0-9]+$"}, background={"oneOf": [{"type": "string", "pattern": "^f_bg_"}, obj(("image",), image=file)]}, items=rows,
                  tabs={"type": "array", "items": obj(("text", "items"), text=text, items=rows), "minItems": 2, "maxItems": MAX_TABS, "description": "groups of rows in place of items; L1 and R1 change between them"},
                  rows=obj(columns={"type": "integer", "minimum": 1, "maximum": 6, "description": "above 1, a grid"}, column_step=num(40, 640), scroll_x=num(0, 640), tabs_y=num(0, 640), tabs_colour=ink, x=num(0, 640), y=num(0, 640), step=num(8, 200), count={"type": "integer", "minimum": 1, "maximum": 14}, value_x=num(0, 640)),
                  parts={"type": "array", "items": part}, open=do, prompts=obj(select=text, back=text))
@@ -657,6 +684,18 @@ def colour(where, text) -> int:
     if not isinstance(text, str) or not re.match(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?\Z", text): raise MenuError(f"{where} must be a colour such as #ffcc00")
     v = bytes.fromhex(text[1:]) + (b"\xff" if len(text) == 7 else b"")
     return v[3] << 24 | v[0] << 16 | v[1] << 8 | v[2]
+
+
+def own_background(owner: str, background) -> str:
+    """The name a screen's `background` has in the game: one of the game's, or the package of the mod's own picture."""
+    return "f_bg_mod_" + menu_pictures.key(owner, background["image"]) if isinstance(background, dict) else background
+
+
+def files(data) -> set:
+    """The picture files a menus section names, as far as it can be read."""
+    screens = data.get("screens") if isinstance(data, dict) else None
+    return {i["image"] for s in (screens.values() if isinstance(screens, dict) else ()) if isinstance(s, dict)
+            for i in [s.get("background"), *(s["parts"] if isinstance(s.get("parts"), list) else ())] if isinstance(i, dict) and isinstance(i.get("image"), str)}
 
 
 def resources(owner: str, data) -> dict:
@@ -695,9 +734,9 @@ class Menus:
             archives["IG"] = Archive(self.layer, "IG")
         return archives
 
-    def apply(self, owner: str, data, declared=()) -> None:
-        """declared: the mods this one says it goes on top of."""
-        pack = Pack(owner, data)
+    def apply(self, owner: str, data, declared=(), file=None) -> None:
+        """declared: the mods this one says it goes on top of. file(where, path): a file of the mod's folder, or a ValueError."""
+        pack = Pack(owner, data, file)
         pack.declared = set(declared)
         archives = self.archives([pack])
         fe = archives["FE"]
@@ -750,6 +789,9 @@ class Menus:
                 target = archives[change_archive(name)]
                 s = target.read(name); change(name, s.movie, c, p); target.put(s); owners.setdefault(name, []).append(p.owner)
             if SHARED not in fe and any("picture" in x or "card" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
+            for (name, most), im in p.images.items():
+                if most == menu_pictures.PART: fe.put(menu_pictures.package(fe, p.image_name(name), im))
+                else: fe.put(menu_pictures.background(fe, own_background(p.owner, {"image": name}), im))
             for key, d in p.screens.items():
                 target = archives["IG"] if d.get("in_match") else fe
                 for name, made in ((BARS, bar_parts), (ARROWS, arrow_parts)):
@@ -842,6 +884,20 @@ def picture(movie, depth, name, kind, x, y, width, height):
     p.actions = [A.ClipAction(0x40000, 0, variables(movie, _type='"ThumbNail"', _file=quoted(file), _shape=quoted(shape), _totalThumbs="1", _anchorIndex="0"))]
     movie.characters.append(A.Sprite([[p]]))  # in a clip of its own: the game keeps one file for all the pictures of a clip
     return place(depth, len(movie.characters) - 1, x, y, name)
+
+
+def image_size(p: dict, im) -> tuple:
+    """How large a part shows a picture: as it is, or as it says; with one side given the other keeps the shape."""
+    w, h = p.get("width"), p.get("height")
+    return w or (h * im.width / im.height if h else im.width), h or (w * im.height / im.width if w else im.height)
+
+
+def image(fe, movie, depth, name, pack, p):
+    """An empty clip `image` the picture is loaded into (the second frame does), in one that has its place, size and _visible."""
+    (wide, high), (width, height) = menu_pictures.side(fe), image_size(p, pack.images[p["image"], menu_pictures.PART])
+    movie.characters.append(A.Sprite([[]])); empty = len(movie.characters) - 1
+    movie.characters.append(A.Sprite([[place(1, empty, 0, 0, "image")]]))
+    return place(depth, len(movie.characters) - 1, p["x"], p["y"], name, None, (width / wide, 0.0, 0.0, height / high))
 
 
 # A flat quad for bars and marks, and the arrow of the game's scroll bar. Each in a small package of its own, as the pictures are.
@@ -969,11 +1025,14 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
     ends = (wide - 45 if columns > 1 else r["value_x"] - r["x"])  # where a value ends, from its row; the next column's button is behind it
     if any(k in i for i in listed for k in VALUES):
         for k, (x, y) in enumerate(places): field(f"modValue{k}", x + ends - 200, y - 14, 200, 22, "right", 0xFFB22222, 1, f"modValueText{k}")
-    rooms = []
+    rooms, loads = [], ""
     for n, p in enumerate(q for p in d.get("parts", []) for q in (card(p) if "card" in p else [p])):
         rooms.append("0")
         if "picture" in p:
             first.append(picture(m, top, f"modPicture{n}", next(iter(p["picture"])), p["x"], p["y"], p.get("width", 64), p.get("height", p.get("width", 64)))); top += 1
+        elif "image" in p:
+            first.append(image(fe, m, top, f"modImage{n}", pack, p)); top += 1
+            loads += f'command("{pack.image_name(p["image"])}.swf", modImage{n}.image); '
         elif "bar" in p:
             first.append(bar(m, top, f"modBar{n}", p["x"], p["y"], p.get("width", 160), p.get("height", 14), colour("", p.get("colour", "#ffcc00")), colour("", p.get("back", "#000000a0")))); top += 1
         else:
@@ -1023,7 +1082,7 @@ modStart();
     if during: first.append(place(top, heading.character, heading.x, heading.y, "modHeading"))
     first.append(A.Action(compiled(f"menus.screens.{key}", m, script)))
     if len(m.frames) < 2: m.frames.append([])
-    m.frames[1].append(A.Action(actionscript.compile_script(m, 'modDraw(); command("mod?sub=ready", modHere);')))  # the rows are there from the second frame on
+    m.frames[1].append(A.Action(actionscript.compile_script(m, loads + 'modDraw(); command("mod?sub=ready", modHere);')))  # the rows are there from the second frame on
     m.frames[-1].append(A.Action([actionscript.I("stop"), actionscript.I("end")]))
     return s
 

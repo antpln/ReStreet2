@@ -54,9 +54,9 @@ The first line prints the folder it made. The last one plays the game without a 
 | `title` | the title at the top |
 | `items` | the rows, up to 200; the list scrolls, and an arrow shows where there are more |
 | `tabs` | groups of rows in place of `items`, see [Tabs](#tabs) |
-| `parts` | texts, pictures, bars and cards anywhere on the screen, see below |
+| `parts` | texts, pictures of the game or of yours, bars and cards anywhere on the screen, see below |
 | `like` | the screen of the game whose picture yours takes; `f_MAIN_i_0350` unless you say so |
-| `background` | a background of the game, such as `f_bg_default` |
+| `background` | a background of the game, such as `f_bg_default`, or [a picture of yours](#your-own-pictures) |
 | `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values, `scroll_x` for the arrows; `columns` makes [a grid](#a-grid) |
 | `open` | actions done each time the screen opens, also when Back returns to it: an `open` in there leads on again, so put it in an `if` |
 | `prompts` | the words next to the buttons: `select`, `back` |
@@ -81,6 +81,32 @@ behind it) and `if`. Below 0 it is empty and above `max` it is full.
 A card shows a player or a team: the picture, the name, and a bar for each of the main stats. It has `card` (`{"player": ...}` or `{"team": ...}`, said as for a picture),
 `x`, `y`, and if you like `width` (200 unless you say so), `colour` for its words, `if`, and `stats`, the stats to show in your order: `speed`, `shot`, `tricks`,
 `defence`, `power`, `rating` for a player; `attack`, `defence`, `rating` for a team. A card is as high as its picture, at most 64, and 20 for each stat.
+
+### Your own pictures
+
+Put PNG files into your mod's folder, for example in `pictures/`, and name them by their path from that folder:
+
+```json
+{"menus": {"values": {"wins": 0}, "screens": {"club": {"title": "Club", "background": {"image": "pictures/back.png"},
+  "items": [{"text": "Win", "do": [{"set": {"wins": "wins + 1"}}]}],
+  "parts": [{"image": "pictures/logo.png", "x": 460, "y": 60},
+            {"image": "pictures/cup.png", "x": 460, "y": 220, "width": 64, "if": "wins > 2"}]}}}}
+```
+
+An `image` has `x` and `y`, the top left corner, and if you like `width`, `height` and `if`. Without a size it is shown as large as it is; with one of the two the other
+keeps its shape. Clear and half clear pixels work. Later parts are drawn over earlier ones, and all of them over the rows.
+
+A `background` lies behind the whole screen, in place of the game's: make it 4:3, such as 512x384. In widescreen it is stretched to the sides. The screen's own paper stays
+on top of it. Like any background it stays when a screen without one opens.
+
+| | Part | Background |
+|---|---|---|
+| Largest PNG | 256x256 | 640x480 |
+| Memory while the screen is open | width x height + 4 KB: 20 KB for 128x128, 68 KB for 256x256 | the same: 196 KB for 512x384, and the game's own (about 260 to 410 KB) is not loaded |
+
+A screen can show 16 different pictures, together up to 262144 pixels (four of 256x256). Showing one twice costs nothing more. PNGs have 8 bits per channel. A picture is stored with 256
+colours: with more it is reduced, which shows most where many colours also fade out. Widths that are a multiple of 8 and heights that are a multiple of 4 stay as sharp as they are.
+Two mods can have pictures of the same name.
 
 ### Tabs
 
@@ -405,7 +431,7 @@ gets a memory card and folders of its own, never yours.
 | Step | Does |
 |---|---|
 | `main menu` | from the title to the main menu |
-| `go XMYMENU club f_bg_default MAIN` | opens a screen at once: section, name, background, context |
+| `go XMYMENU club own MAIN` | opens a screen at once: section, name, background, context. `own` is the background the screen has in your mod |
 | `screen f_XMYMENU_club 600` | waits until this screen is there, up to 600 frames |
 | `press cross` | presses a button. `press p2.down 20` holds down on controller 2 for 20 frames |
 | `unplug 1`, `plug 1` | takes controller 1 out, puts it in again. The game loses a press in the first second after that |
@@ -434,7 +460,8 @@ Your screens are named `f_X`, the letters and digits of the mod's id in capitals
 - 1,572,864 bytes (1.5 MB) of the game's memory for one screen, with everything every mod adds to it. Bigger ones are refused, with the names of the mods, the screen and its size.
 - 1,800 functions in the rows of one screen, again of all mods together. A row needs one for its text, one each for `if`, `value` and `do`, and three for `toggle`, `choice` or `slider`.
   `each` needs them for every thing it repeats the row for; teams are counted, stadiums and players are taken as 40.
-- No pictures of your own in a menu yet. `like` gives you those of any screen, and `textures/` repaints them.
+- [Your own pictures](#your-own-pictures): 16 to a screen, up to 256x256 each, and they do not change while a screen is open except to come and go. `like` gives you the pictures of any
+  screen of the game, and `textures/` repaints them.
 - You can edit existing in-match screens. Only the regular pause menu accepts extra rows. New screens during a match need `in_match`, and open from there.
 
 ### What a screen costs
@@ -494,6 +521,8 @@ the counter in a new game process. It runs classic and GPU rendering in sequence
 | `say which player` | write the number behind it: `player_speed(item)` |
 | `go over the right edge` | lower `column_step` or `x` in `rows` |
 | `this screen is not a list rows can be added to` | add your row to `f_MAIN_i_0350` or `f_MAIN_i_0100` instead |
+| `is not inside the mod's folder`, `symlink is not allowed` | copy the picture itself into your mod and write its path from there, such as `pictures/logo.png` |
+| `is not a PNG picture`, `the largest is` | export it again as PNG, in that size or smaller |
 | `the screen has no text` | copy it from `sdk menu show`, with its `~k` |
 | `Mod ...: ... was not kept` over the picture | a value grew past 1024 characters, or all mods together past about 128 KB. The menu goes on with it, but it is not saved or passed on |
 | `A mod's screen (...) stopped` over the picture | the game's menus stand still. Close the game; `sdk menu test` on that screen fails with the same message |

@@ -4,6 +4,7 @@
 // The data: modRows, objects with text() and maybe show(), value(), act(), turn(by); modSpots, how many rows are on the screen;
 // modFields, functions that give the texts of modField0, modField1...; 
 // modBars, objects with clip, shown(), value() and max(); modTabs, the tabs: objects with text() and rows(); modFieldRooms, the [width, size, lines, y] of each field;
+// modImages, objects with clip and shown(), for those of the mod's own pictures that come and go;
 // modPictures, objects with clip, shown(), index(), the number of the team, player or stadium, and last, the number shown (-1 at first); modHome, where "back" leads when nothing else is left.
 
 modCursor = 0;
@@ -16,6 +17,7 @@ modRowSize = 25;
 modRowsY = undefined;  // the y of each value's text; without it a smaller one stays at the top of its line
 modFieldRooms = [];
 modBars = [];
+modImages = [];
 modTabs = [];
 modTab = 0;
 modSizes = [];
@@ -296,6 +298,7 @@ function modDraw() {
   modHere.modBelow._visible = modTop + modSpots < count;
   for (var f = 0; f < modFields.length; f++) { modDrawField(f, modFields[f](), modFieldRooms[f]); }
   for (var b = 0; b < modBars.length; b++) { modDrawBar(modBars[b]); }
+  for (var i = 0; i < modImages.length; i++) { modHere[modImages[i].clip]._visible = modImages[i].shown() ? true : false; }
   modDrawTabs();
   modDrawPictures();
   modWatched = 4;

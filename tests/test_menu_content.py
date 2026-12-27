@@ -558,7 +558,7 @@ class Guide(unittest.TestCase):
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
             M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "items": [{"text": "x", "do": [json.loads(action)]}]}}}); found += 1
-        self.assertEqual(found, 18)
+        self.assertEqual(found, 19)
 
     def test_roundtrip_fixture_uses_the_watch_match_and_saves_only_after_results(self):
         import contextlib
@@ -748,7 +748,7 @@ class Findings(unittest.TestCase):
     def test_a_test_can_send_a_command(self):
         import menu_test
         self.assertEqual(menu_test.sending("send rts?sub=setActiveWorld&worldIndex=-1"), "value modSend.rts.sub.setActiveWorld.worldIndex.-1")
-        self.assertEqual(menu_test.sending("send Playgame"), "value modSend.Playgame")
+        self.assertEqual(menu_test.sending("send Playgame # starts it"), "value modSend.Playgame")
         for bad in ("send", "send rts?sub", "send rts?sub=a b", "send rts?sub=a.b", "send ?sub=a"):
             with self.assertRaisesRegex(ValueError, "send a command as"): menu_test.sending(bad)
 
@@ -847,6 +847,9 @@ class Together(unittest.TestCase):
         do = {"do": [{"set": {"v": "item"}}]}
         self.finished(("a.mod", rows(60)), teams=teams)  # 60 x 30 rows of one function
         self.finished(("a.mod", rows(30, **do)), teams=teams)
+        tab = lambda n: {"text": "x", "items": [{"text": "o", "toggle": "v"}] * n}  # 4 functions each; two tabs are there at once at most
+        count = lambda *tabs: (p := M.Pack("a", {"values": {"v": 0}, "screens": {"s": {"title": "t", "tabs": [tab(n) for n in tabs]}}})).functions
+        self.assertEqual((count(120, 120, 120, 120), count(5, 120, 3, 90)), (960, 840))
         with self.assertRaisesRegex(M.MenuError, r"the rows of the screen f_MAIN_i_0350 of a\.mod need 1,860 functions; the limit is 1,800"): self.finished(("a.mod", rows(31, **do)), teams=teams)
         with self.assertRaisesRegex(M.MenuError, r"of a\.mod and b need 1,830"): self.finished(("a.mod", rows(30, **do)), ("b", rows(1)), teams=teams)
         with self.assertRaisesRegex(M.MenuError, "the limit is 1,800"): self.finished(("a.mod", {"values": {"t": 0}, "add": {"f_MAIN_i_0350": [{"each": "stadiums", "text": "x", "toggle": "t"}] * 12}}))
