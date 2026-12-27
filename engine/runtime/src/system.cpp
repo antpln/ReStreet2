@@ -1045,6 +1045,7 @@ int replay_status() { return 0; }
 void record_begin_run() {}
 void quick_request(QuickKey) {}
 bool quick_notice(QuickNotice &) { return false; }
+void menu_trouble(const std::string &text) { std::fprintf(stderr, "[menu] TROUBLE %s\n", text.c_str()); }
 void quick_watchdog() {}
 std::string quick_folder(const char *) { return {}; }
 std::string quick_newest_state() { return {}; }

@@ -76,10 +76,35 @@ std::string seed(const std::string &key, std::uint32_t value) {
     return set_value("random:" + key, std::to_string(value ? value : 1u));
 }
 
+// What a player sees when a mod's menu cannot go on: over the picture, and in the log. Only the first of a kind: a menu may ask every frame.
+// Nothing here reaches the game, so two computers of an online game stay the same.
+std::string g_told_about;
+void trouble(const std::string &about, const std::string &text) {
+    if (g_told_about == about) return;
+    g_told_about = about;
+    menu_trouble(text);
+}
+
+// The mod a value belongs to, as far as its key says: "my_cup:wins".
+std::string refused(const std::string &key, const std::string &why) {
+    if (const auto colon = key.find(':'); colon != std::string::npos)
+        trouble(key + why, "Mod " + key.substr(0, colon) + ": " + key.substr(colon + 1) + " was not kept: " + why);
+    return "error=" + why;
+}
+
+// A screen of a mod says "mod?sub=ready" when its first picture is made. One that does not has stopped, and every menu with it.
+constexpr std::uint64_t kReadyFrames = 300;
+std::string g_opening;
+std::uint64_t g_opened_at = 0;
+
 std::string answer_mod(const std::string &text) {
     std::string sub, key, value;
     argument(text, "sub", sub);
     argument(text, "key", key);
+    if (sub == "ready") {
+        g_opening.clear();
+        return "ok=1";
+    }
     if (sub == "version") return "version=" + std::to_string(kVersion);
     if (sub == "get") {
         const bool has = get_value(key, value);
@@ -88,7 +113,7 @@ std::string answer_mod(const std::string &text) {
     if (sub == "set") {
         argument(text, "value", value, true);
         const std::string why = set_value(key, value);
-        return why.empty() ? "ok=1" : "error=" + why;
+        return why.empty() ? "ok=1" : refused(key, why);
     }
     if (sub == "seed") {
         argument(text, "value", value);
@@ -157,7 +182,8 @@ void goal_hook(bool reset, bool home, bool away) {
             if (!get_value(keys[i], value)) continue;
             const auto end = value.data() + value.size();
             const auto parsed = std::from_chars(value.data(), end, n);
-            if (parsed.ec != std::errc{} || parsed.ptr != end || n < low || n > high) continue;
+            if (parsed.ec != std::errc{} || parsed.ptr != end) continue;
+            n = std::clamp(n, low, high);  // a menu may have set it to anything
         }
         if (change) n = std::clamp(n + by, low, high);
         const auto error = set_value(keys[i], std::to_string(n));
@@ -180,25 +206,28 @@ void note_goals() {
     const std::uint32_t game = pointer(0x4779B0u), match = game ? pointer(game + 12u) : 0u;
     if (!match) return;
     const std::uint32_t now[2] = {word(match + 104u), word(match + 0x130u)};
-    if (now[0] > 99u || now[1] > 99u) return;
-    char score[8];
+    if (now[0] > 9999u || now[1] > 9999u) return;
+    char score[16];
     std::snprintf(score, sizeof score, "%02u%02u", now[0], now[1]);
-    const bool known = get_value("match.seen", value) && value.size() == 4;
-    if (known && value == score) return;
+    const bool listed = now[0] <= 99u && now[1] <= 99u;  // the list has two digits a side; a counter goes on after that
+    char seen[16];
+    std::snprintf(seen, sizeof seen, "%u %u", now[0], now[1]);
+    unsigned before[2];
+    const bool known = get_value("match.seen", value) && std::sscanf(value.c_str(), "%u %u", &before[0], &before[1]) == 2;
+    if (known && value == seen) return;
     bool increased[2] = {}, reset = !known;
     if (known) {
         std::string scored;
         get_value("match.scored", scored);
         for (int side = 0; side < 2; ++side) {
-            const std::uint32_t before = static_cast<std::uint32_t>(std::strtoul(value.substr(static_cast<std::size_t>(side) * 2u, 2).c_str(), nullptr, 10));
-            increased[side] = now[side] > before;
-            if (now[side] < before) reset = true;
-            if (increased[side] && scored.size() + 5u <= kMaxValue) scored += (side ? "a" : "h") + std::string(score);  // two at once by one side: one event
+            increased[side] = now[side] > before[side];
+            if (now[side] < before[side]) reset = true;
+            if (increased[side] && listed && scored.size() + 5u <= kMaxValue) scored += (side ? "a" : "h") + std::string(score);  // two at once by one side: one event
         }
         set_value("match.scored", scored);
     }
     goal_hook(reset, increased[0], increased[1]);
-    set_value("match.seen", score);
+    set_value("match.seen", seen);
 }
 
 bool logging() {
@@ -224,6 +253,26 @@ void fail(const std::string &why) {
                  why.c_str());
     g_script.on = false;
     halt("menu script failed");
+}
+
+// For `sdk menu preview --watch`, which goes on from a state saved at the main menu with a mod's changed screens: the game keeps the index of its
+// menus (FE.BH) in memory from the start, so the state has the one from before the change. PS2_MENU_INDEX names a file with that index, then the
+// new one, of the same length.
+void fix_index() {
+    static bool looked = false;
+    if (looked) return;
+    looked = true;
+    const char *path = std::getenv("PS2_MENU_INDEX");
+    if (!path) return;
+    std::ifstream in(path, std::ios::binary);
+    const std::string both((std::istreambuf_iterator<char>(in)), {});
+    const std::size_t half = both.size() / 2u;
+    char *const ram = reinterpret_cast<char *>(g_ram), *const end = ram + 0x2000000u;
+    int found = 0;
+    if (half)
+        for (char *at = ram; (at = std::search(at, end, both.begin(), both.begin() + static_cast<std::ptrdiff_t>(half))) != end; at += half, ++found)
+            std::memcpy(at, both.data() + half, half);
+    std::fprintf(stderr, "[menu-test] index %s\n", found ? "changed" : "not found");
 }
 
 // "mod?sub=probe&value=V" comes every frame from the screen manager of a test layer (tools/menu_test.py): V answers the last question.
@@ -272,6 +321,8 @@ std::string set_value(const std::string &key, const std::string &value) {
 bool command(const std::string &text, std::string &answer) {
     if (std::string scr; text.rfind("OnInitScreen?", 0) == 0 && argument(text, "scr", scr)) {
         g_screen = scr;
+        g_opening = scr.rfind("f_X", 0) == 0 ? scr : "";
+        g_opened_at = frame_count();
         if (g_script.on || logging()) std::fprintf(stderr, "[menu] frame %llu screen %s\n", static_cast<unsigned long long>(frame_count()), scr.c_str());
         return false;
     }
@@ -283,7 +334,12 @@ bool command(const std::string &text, std::string &answer) {
 }
 
 void frame() {
+    fix_index();
     note_goals();
+    if (!g_opening.empty() && frame_count() > g_opened_at + kReadyFrames) {
+        trouble(g_opening, "A mod's screen (" + g_opening + ") stopped. Close the game, then turn that mod off or update it.");
+        g_opening.clear();
+    }
     static const bool loaded = [] {
         const char *path = std::getenv("PS2_MENU_SCRIPT");
         if (!path) return false;
@@ -331,6 +387,17 @@ void frame() {
         if (!parse_press(std::to_string(frame_count()) + ":" + text(2) + ":" + std::to_string(hold), press)) return fail("no button " + text(2));
         g_options.presses.push_back(press);
         done(hold + number(4, 16));
+    } else if (what == "unplug" || what == "plug") {
+        const auto player = number(2, 1);
+        if (player < 1 || player > 4) return fail("a controller is 1 to 4");
+        set_pad_connected(static_cast<int>(player) - 1, what == "plug");
+        done(number(3, 60));
+    } else if (what == "keep") {  // a state, where PS2_MENU_STATE says
+        const char *path = std::getenv("PS2_MENU_STATE");
+        if (!path) return fail("keep is for sdk menu preview --watch");
+        g_options.save_state_path = path;
+        g_options.save_state_frame = frame_count() + 1u;
+        done(8);
     } else if (what == "shot") {
         auto &at = g_options.frame_capture_frames;
         at.insert(std::upper_bound(at.begin(), at.end(), frame_count()), frame_count());

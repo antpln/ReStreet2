@@ -272,7 +272,7 @@ class GoalHooks(unittest.TestCase):
         del self.data["screens"]["cup"]["items"][0]["do"][0]["match"]["ruleset"]
         plain = M.Pack("my cup", self.data)
         self.assertFalse(plain.live_goals)
-        self.assertNotIn("match.goal_hook", Game(plain, "cup").press("next").kept)
+        self.assertEqual(Game(plain, "cup").press("next").kept["match.goal_hook"], "")  # one left by a match before it goes
 
     def test_reject_invalid_hooks_even_before_launch(self):
         for key, value in (("home", "unknown"), ("away", "home_slots"), ("add", True), ("max", 3),
@@ -357,8 +357,9 @@ class Events(unittest.TestCase):
         run(movie, code, manager, answer, limit=2_000_000)
 
         def screen(name): manager["call"]("SetScreenInfo", name, "t")
+        kept["match.rule_winner"] = "away"  # from a match of a mod before this one
         screen("f_INGAME_1400"); screen("f_INGAME_0100"); own = lambda: {k: v for k, v in kept.items() if not k.startswith("match.")}
-        self.assertEqual((own(), kept["match.watch"]), ({}, "1"))
+        self.assertEqual((own(), kept["match.watch"], kept["match.rule_winner"]), ({}, "1", ""))
         kept["match.scored"] = "a0001"; screen("f_INGAME_0200")
         self.assertEqual(own(), {"one:goals": "1", "one:last": "away", "two:goals": "4", "one:paused": "1", "one:seen": "1"})
         screen("f_INGAME_0100"); self.assertEqual((kept["one:paused"], kept["one:goals"]), ("2", "1"))  # told once
@@ -536,6 +537,24 @@ class Together(unittest.TestCase):
                                  75 if which == "IG" else 12.5)
             with self.assertRaisesRegex(M.MenuError, "menus.change.f_INGAME_i_missing"):
                 menus.apply("bad", {"change": {"f_INGAME_i_missing": {}}})
+
+    def test_one_label_by_its_clip_and_by_its_words(self):
+        pause = "f_INGAME_i_0200"
+        def menus(declared=(), words="hi"):
+            layer = disc_layer.Layer(disc(Path(t), (pause,), match=True))
+            s = (a := archive.Archive(layer, "IG")).read(pause)
+            spot = next(i for i in s.movie.items() if isinstance(i, A.Place) and i.name == "r_0")
+            spot.flags |= A.Place.ACTIONS
+            spot.actions = [A.ClipAction(0x40000, 0, M.variables(s.movie, cp_label='"Resume"'))]
+            a.put(s); a.save()
+            m = M.Menus(layer)
+            m.apply("a", {"change": {pause: {"texts": {words: "Play"}}}})
+            m.apply("b", {"change": {pause: {"clips": {"r_0": {"text": "Go on"}}}}}, declared)
+            return m
+        with tempfile.TemporaryDirectory() as t:
+            with self.assertRaisesRegex(M.MenuError, "b and a both change the text 'Resume' of r_0 in the menu f_INGAME_i_0200"): menus(words="Resume").finish()
+        with tempfile.TemporaryDirectory() as t: menus().finish()  # other words
+        with tempfile.TemporaryDirectory() as t: menus({"a"}, "Resume").finish()  # b says it goes on top of a
 
     def test_replace_inline_labels_preserves_variable_lookups(self):
         from test_aptfile import I

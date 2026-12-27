@@ -1075,6 +1075,11 @@ void quick_request(QuickKey key) {
     quick::notice(0, text);
 }
 
+void menu_trouble(const std::string &text) {
+    std::fprintf(stderr, "[menu] TROUBLE %s\n", text.c_str());
+    quick::notice(5, text);
+}
+
 bool quick_notice(QuickNotice &out) {
     std::lock_guard<std::mutex> hold(quick::g_notice_lock);
     if (!quick::g_notice_fresh) return false;

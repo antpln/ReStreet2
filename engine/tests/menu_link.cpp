@@ -159,6 +159,14 @@ void goals() {
     set_value("match.goal_hook", "conceding cup:home cup:away 1 0 5 4 4");
     play(0, 1); play(0, 2);
     check(counters("5", "4"), "hook: conceding side and upper bound");
+    set_value("cup:home", "9");
+    play(0, 3);
+    check(counters("5", "4"), "hook: a value a menu set too high comes back");
+    play(100, 3);
+    check(counters("5", "5"), "hook: more than 99 goals");
+    play(100, 4);
+    check(counters("5", "5"), "hook: the other side goes on after that");
+    set_value("cup:away", "4");
     set_value("match.state", "finished");
     play(1, 2);
     check(counters("5", "4"), "hook: ignore finished matches");

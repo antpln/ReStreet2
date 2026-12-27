@@ -1,0 +1,71 @@
+"""`sdk menu preview --watch`: when a preview may go on from the main menu, and that a mistake in a mod does not end it. No game needed."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import menu_test  # noqa: E402
+
+
+class Fake:
+    """As much of a layer and its archive as `resident` reads."""
+    names = ["f_A", "f_B"]
+    manager = b"manager"
+
+    def read(self, name): return b"index" if name.endswith("FE.BH") else self
+
+    def pack(self): return self.manager
+
+
+class Watch(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup)
+        self.mod = Path(t.name) / "mod"; self.mod.mkdir()
+        self.content = self.mod / "content.json"
+
+    def resident(self, content, fake=None):
+        self.content.write_text(json.dumps(content))
+        with mock.patch.object(menu_test, "Archive", lambda view, which: view): return menu_test.resident(fake or Fake(), [self.mod])
+
+    def test_only_a_screen_may_change(self):
+        s = menu_test.Session(self.mod.parent)
+        first = self.resident({"menus": {"screens": {"a": 1}}})
+        self.assertFalse(s.fits(first))  # nothing kept yet
+        s.was = first
+        self.assertFalse(s.fits(first)); s.state.write_bytes(b"x")
+        self.assertTrue(s.fits(self.resident({"menus": {"screens": {"a": 2}}})))
+        self.assertFalse(s.fits(self.resident({"menus": {}, "teams": {}})))
+        self.assertFalse(s.fits((first[0], b"a longer index")))
+        other = Fake(); other.manager = b"with events"
+        self.assertFalse(s.fits(self.resident({"menus": {"screens": {"a": 1}}}, other)))
+        more = Fake(); more.names = ["f_A", "f_B", "f_C"]
+        self.assertFalse(s.fits(self.resident({"menus": {"screens": {"a": 1}}}, more)))
+        (self.mod / "shirt.png").write_bytes(b"1")
+        self.assertFalse(s.fits(self.resident({"menus": {"screens": {"a": 1}}})))
+
+    def test_a_mistake_is_said_and_the_next_change_tried(self):
+        self.content.write_text("1"); said, runs = [], []
+
+        def run(*args, **options):
+            runs.append(options["session"])
+            if len(runs) == 2: raise ValueError("content.json: a mistake")
+            return {"ok": True, "why": ""}
+
+        def wait(_):
+            if len(runs) == 3: raise KeyboardInterrupt
+            self.content.write_text("1" * (len(runs) + 1))
+        with mock.patch.object(menu_test, "run", run), mock.patch.object(menu_test.paths, "HOME", self.mod.parent), self.assertRaises(KeyboardInterrupt):
+            menu_test.watch([], self.mod.parent / "out", [self.mod], say=said.append, wait=wait)
+        self.assertEqual([s.split()[0] for s in said], ["ok", "error", "ok"])
+        self.assertEqual(len(set(map(id, runs))), 1)  # one session for all
+
+    def test_what_the_player_would_be_told_fails_a_test(self):
+        text = "[menu] TROUBLE Mod a: b was not kept: too long\n[menu-test] PASS 3 steps"
+        self.assertEqual(menu_test.failure_reason(text, 0, [], [], "log"), "Mod a: b was not kept: too long")
+
+
+if __name__ == "__main__":
+    unittest.main()

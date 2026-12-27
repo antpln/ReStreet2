@@ -2131,6 +2131,11 @@ void show_notice() {
                 menu_paint(false);
             }
         }
+        if (n.kind == 5) {  // long enough to read: the menus may be standing still
+            g_note_text = n.text;
+            g_note_until = SDL_GetTicks() + 12000;
+            if (!g_menu.is_open()) menu_paint(false);
+        }
         if (n.kind == 2 && g_pipe) g_pipe->flush();  // the sound from before the load (the tone comes on top of the game's sound, so it stays)
         if (g_beep_on && n.kind > 0) g_beep_request = n.kind;
         refresh_title();
