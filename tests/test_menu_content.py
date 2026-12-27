@@ -373,6 +373,7 @@ class Layout(unittest.TestCase):
         g.clip["modRuler"]["size"] = 20
         lines = lambda words, *room: (g.clip["call"]("modFitLines", len(g.clip["modLinesOf"]), field, words, list(room)), field["size"])
         self.assertEqual(lines("aaaa bbbb cccc", 100, 20, 2), ("aaaa bbbb cccc", 20))
+        self.assertEqual(lines("a " * 511 + "a", 50, 20, 2)[0][-3:], "...")  # the longest value: one pass, not one for each word
         self.assertEqual(lines("aaaa bbbb cccc", 100, 20, 1), ("aaaa bbbb cccc", 14))
         self.assertEqual(lines("aaaa bbbb cccc dddd eeee", 100, 20, 1), ("aaaa bbbb...", 14))
         self.assertEqual(lines("a\nb\nc", 100, 20, 2), ("a\nb...", 14))
@@ -419,10 +420,24 @@ class Layout(unittest.TestCase):
         g.clip["call"]("modPress", "l1"); self.assertEqual((g.clip["modTab"], g.clip["modCursor"]), (1, 1))
         g.clip["call"]("modPress", "l1"); g.press("next")
         self.assertEqual({k: g.manager["modStack"][0][k] for k in ("tab", "row")}, {"tab": 0, "row": 1})
+        g.press("down"); g.clip["call"]("modPress", "l1"); g.press("next")  # the other tab is at its second row now; this one opens a screen
+        places = [(t["cursor"], t["top"]) for t in g.manager["modStack"][g.manager["modDepth"] - 1]["tabs"]]
+        self.assertEqual(places[1][0], 1)  # comes back too
         at = ("screens", "s", "tabs")
         Packs.bad(self, at, tabs[:1], "a list of 2 to 6 tabs", data)
         Packs.bad(self, at, [tabs[0], {"text": "x"}], r"tabs\[1\]: items is missing", data)
         Packs.bad(self, ("screens", "s", "items"), [], "has items or tabs", data)
+
+    def test_what_a_mistake_says(self):
+        self.assertIn('"\u00c3\u00a9"', M.Pack("a", {}).expression("w", '"\u00e9"'))  # as every other text: UTF-8
+        with self.assertRaisesRegex(M.MenuError, "w: 2147483648 is too large"): M.Pack("a", {}).expression("w", 2147483648)
+        with self.assertRaisesRegex(M.MenuError, "w: .* is too large"): M.Pack("a", {}).expression("w", "1 + 99999999999")
+        data = {"texts": {"hi": {"en": "OK", "nl": "{oops}"}}, "screens": {"s": {"title": "@hi"}}}
+        with self.assertRaisesRegex(M.MenuError, r"menus.texts.hi.nl: there is no value 'oops'"): Game(M.Pack("a", data), "s")
+
+    def test_a_hidden_bar_asks_nothing(self):
+        data = {"screens": {"s": {"title": "t", "parts": [{"card": {"team": 3}, "x": 1, "y": 1, "stats": ["attack"], "if": False}]}}}
+        self.assertFalse([c for c in Game(M.Pack("a", data), "s").clip["commands"] if "setteam" in c])
 
     def test_bars(self):
         data = {"values": {"n": 30}, "screens": {"s": {"title": "t", "items": [{"text": "a", "do": [{"set": {"n": "n + 60"}}]}], "parts": [{"bar": "n", "max": 60, "x": 1, "y": 1, "if": "n < 100"}]}}}

@@ -28,10 +28,10 @@ function modTeam(n) {
 }
 
 function modAskTeam(n) {
-  teamid = undefined;
+  teamid = "none";  // 0 is a team, and the game takes 0 for undefined
   command("teaminfo?sub=getteam&side=0", modHere);
   var before = teamid;
-  player0 = undefined;
+  player0 = "none";
   command("playerinfo?sub=getlineup&side=0", modHere);
   var four = [player0, player1, player2, player3];
   command("teaminfo?sub=setteam&side=0&teamid=" + n, modHere);
@@ -39,9 +39,9 @@ function modAskTeam(n) {
   command("teaminfo?sub=details&side=0", modHere);
   command("playerinfo?sub=teamname&side=0", modHere);
   var team = {name: modWords(teamName), attack: Number(offense), defence: Number(defense), rating: Number(overall)};
-  if (before != undefined) {
+  if (before != "none") {
     command("teaminfo?sub=setteam&side=0&teamid=" + before, modHere);
-    if (four[0] != undefined) { modLineup(0, four); }
+    if (four[0] != "none") { modLineup(0, four); }
   }
   return team;
 }

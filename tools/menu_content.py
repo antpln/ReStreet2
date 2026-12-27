@@ -161,10 +161,15 @@ class Pack:
         except UnicodeEncodeError as e: raise MenuError(f"{where}: the game's fonts have no {text[e.start]!r}") from None
         return text
 
+    def held(self, where, number):
+        if not abs(number) <= 0x7FFFFFFF: raise MenuError(f"{where}: {number} is too large; the game's numbers go up to 2147483647")
+
     def expression(self, where, text) -> str:
         """As script; raises for anything but numbers, texts, the mod's values, FUNCTIONS and SIGNS."""
         if isinstance(text, bool): return "1" if text else "0"
-        if isinstance(text, (int, float)): return f"(0 - {-text})" if text < 0 else str(text)
+        if isinstance(text, (int, float)):
+            self.held(where, text)
+            return f"(0 - {-text})" if text < 0 else str(text)
         if not isinstance(text, str) or not text.strip() or len(text) > 500: raise MenuError(f"{where} must be an expression, such as \"wins > 3\"")
         out, k, last = [], 0, ""
         while k < len(text):
@@ -172,8 +177,8 @@ class Pack:
             if not m or text.startswith(("//", "/*"), k): raise MenuError(f"{where}: {text[k]!r} cannot be used in an expression")
             k, kind, word = m.end(), m.lastgroup, m[0]
             if not kind: continue
-            if kind == "text": self.plain(where, actionscript.unquote(word)); out.append(word)
-            elif kind == "number": out.append(word)
+            if kind == "text": out.append(quoted(self.plain(where, actionscript.unquote(word))))
+            elif kind == "number": self.held(where, float(word)); out.append(word)
             elif kind == "sign":
                 if word not in SIGNS: raise MenuError(f"{where}: {word!r} cannot be used in an expression" + ("; compare with ==" if word == "=" else ""))
                 out.append(word)
@@ -207,9 +212,10 @@ class Pack:
         if text.startswith("@"):
             if text[1:] not in self.texts: raise MenuError(f"{where}: menus.texts has no {text[1:]!r}")
             langs = self.texts[text[1:]]
-            out = self.filled(where, langs["en"])
+            own = f"menus.texts.{text[1:]}"  # where a mistake is
+            out = self.filled(f"{own}.en", langs["en"])
             for l, t in langs.items():
-                if l != "en" and t != langs["en"]: out = f"(_parent.setLanguage == _parent.{LANGUAGES[l]} ? {self.filled(where, t)} : {out})"
+                if l != "en" and t != langs["en"]: out = f"(_parent.setLanguage == _parent.{LANGUAGES[l]} ? {self.filled(f"{own}.{l}", t)} : {out})"
             return out
         return self.filled(where, text)
 

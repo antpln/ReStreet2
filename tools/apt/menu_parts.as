@@ -114,11 +114,17 @@ function modOpen(to, fresh) {
   modTitleSize(100);
   if (fresh || _parent.modStack == undefined) { _parent.modStack = []; _parent.modDepth = 0; }
   if (_parent.modDepth < 16) {
-    _parent.modStack[_parent.modDepth] = {to: _parent.setSection + ":" + _parent.setSubSection + ":" + _parent.setBackground + ":" + _parent.setContext, row: modCursor, top: modTop, tab: modTab};
+    _parent.modStack[_parent.modDepth] = {to: _parent.setSection + ":" + _parent.setSubSection + ":" + _parent.setBackground + ":" + _parent.setContext, row: modCursor, top: modTop, tab: modTab, tabs: modTabPlaces()};
     _parent.modDepth = _parent.modDepth + 1;
   }
   _parent.modBackTo = undefined;
   _parent.Click("go:" + to);
+}
+
+function modTabPlaces() {
+  var places = [];
+  for (var t = 0; t < modTabs.length; t++) { places[t] = {cursor: modTabs[t].cursor, top: modTabs[t].top}; }
+  return places;
 }
 
 function modBack() {
@@ -135,7 +141,13 @@ function modBack() {
 // After a way back the cursor is where it was.
 function modReturn() {
   if (_parent.modBackTo != undefined) {
-    if (modTabs.length > 0) { modShowTab(_parent.modBackTo.tab); }
+    if (modTabs.length > 0) {
+      modShowTab(_parent.modBackTo.tab);
+      for (var t = 0; t < modTabs.length; t++) {
+        modTabs[t].cursor = _parent.modBackTo.tabs[t].cursor;
+        modTabs[t].top = _parent.modBackTo.tabs[t].top;
+      }
+    }
     modCursor = _parent.modBackTo.row;
     modTop = _parent.modBackTo.top;
     _parent.modBackTo = undefined;
@@ -197,6 +209,21 @@ function modLines(list, n, wide, space, more) {
   return lines;
 }
 
+// How many words fit in so many lines with "..." behind the last one: in one pass, as a value can have 500 words.
+function modRoomFor(list, wide, space, more, most) {
+  var lines = 0;
+  var at = 0;
+  var n = 1;
+  for (var i = 0; i < list.length; i++) {
+    var last = lines;  // the lines if this were the last word
+    if (i == 0 || list[i].first || at + space + list[i].wide + more > wide) { last++; }
+    if (last <= most) { n = i + 1; }
+    if (i == 0 || list[i].first || at + space + list[i].wide > wide) { lines++; at = list[i].wide; } else { at = at + space + list[i].wide; }
+    if (lines > most) { break; }
+  }
+  return n;
+}
+
 function modFitLines(f, field, words, room) {
   if (modLinesOf[f] == words) { return modLinesShown[f]; }  // measured already
   modLinesOf[f] = words;
@@ -216,7 +243,7 @@ function modFitLines(f, field, words, room) {
   var n = list.length;
   var wide = room[0] * room[1] / small;
   if (modLines(list, n, wide, space, 0) > room[2]) {
-    while (n > 1 && modLines(list, n, wide, space, more) > room[2]) { n--; }
+    n = modRoomFor(list, wide, space, more, room[2]);
     words = "";
     for (var k = 0; k < n; k++) { words = words + (k == 0 ? "" : list[k].first ? "\n" : " ") + list[k].word; }
     words = words + "...";
@@ -322,7 +349,9 @@ function modDrawField(f, words, room) {
 
 function modDrawBar(bar) {
   var clip = modHere[bar.clip];
-  clip._visible = bar.shown() ? true : false;
+  var shown = bar.shown() ? true : false;
+  clip._visible = shown;
+  if (!shown) { return; }  // its numbers may have to be asked for
   var part = Number(bar.value()) / Number(bar.max());
   if (!(part > 0)) { part = 0; }
   if (part > 1) { part = 1; }
