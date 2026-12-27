@@ -189,6 +189,23 @@ jobs:
       # the GPU features the card path asks for, on Metal (informational: the runner's GPU is virtual), so no pull request waits for it
       - if: env.ENGINE == 'true' && github.event_name != 'pull_request'
         run: b/ps2hwprobe || true
+  launcher-linux-tests:
+    needs: changes
+    if: needs.changes.outputs.launcher == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri
+      - uses: actions/cache@v5
+        with:
+          path: ~/.npm
+          key: npm-linux-${{ hashFiles('launcher/package-lock.json') }}
+      - run: sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev libudev-dev librsvg2-dev patchelf libayatana-appindicator3-dev file xvfb
+      - run: cd launcher/src-tauri && cargo test --locked
+      - run: cd launcher && npm ci && npm run check-ui && npm test
   launcher-linux-app:
     needs: changes
     if: needs.changes.outputs.launcher == 'true'
@@ -216,9 +233,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: cd launcher/src-tauri && cargo test --locked
-      - run: cd launcher && npm ci && npm run check-ui && npm test
-      - run: cd launcher && BUNDLES=appimage sh scripts/make_linux.sh
+      - run: cd launcher && npm ci && BUNDLES=appimage sh scripts/make_linux.sh
       - name: Audit the runtime extracted from the AppImage
         run: |
           app=$(realpath launcher/dist/*.AppImage)
@@ -247,9 +262,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/cache@v5
         with:
-          path: |
-            engine/third_party
-            ~/.cache/zig
+          path: engine/third_party
           key: toolchain-linux-${{ hashFiles('tools/toolchain.py', 'engine/scripts/fetch_wgpu.sh') }}
       - uses: actions/cache@v5
         if: inputs.runtime_ref == ''
@@ -269,12 +282,12 @@ jobs:
           # compiled to an object (Zig's clang++ cannot do -fsyntax-only: it still renames an output in its cache)
           for f in main window quickmenu keymap stretch crash; do $t/zig-cc/bin/clang++ -std=gnu++20 -c -o "$RUNNER_TEMP/$f.o" -DPS2_GPU -DPS2_WINDOW -Iengine/runtime/include -Iengine/runtime/src -Iengine/host -Iengine/recomp -I$t/wgpu-native/include -I$t/sdl2/include/SDL2 engine/host/$f.cpp; done
   launcher-linux:
-    needs: [changes, launcher-linux-app, launcher-linux-toolchain]
+    needs: [changes, launcher-linux-tests, launcher-linux-app, launcher-linux-toolchain]
     if: ${{ !cancelled() && needs.changes.outputs.launcher != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - run: test "${{ needs.launcher-linux-app.result }} ${{ needs.launcher-linux-toolchain.result }}" = "success success"
+      - run: test "${{ needs.launcher-linux-tests.result }} ${{ needs.launcher-linux-app.result }} ${{ needs.launcher-linux-toolchain.result }}" = "success success success"
   launcher-windows-app:
     needs: changes
     if: needs.changes.outputs.launcher == 'true'
