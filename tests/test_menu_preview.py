@@ -17,6 +17,14 @@ class Preview(unittest.TestCase):
                              [*menu_test.TO_MAIN, "go MAIN 0350 f_bg_default MAIN", "wait 150", "shot screen"])
         self.assertIn("go XCLUB team f_bg_club CLUB", sdk_menu.preview_steps("f_XCLUB_team", "f_bg_club", "CLUB"))
 
+    def test_every_input_keeps_its_own_picture(self):
+        buttons = ["down", "down", "p2.down", "l1+r1", "down", "p2.down"]
+        steps = sdk_menu.preview_steps("f_MAIN_i_0350", press=buttons)
+        self.assertEqual(steps[-3 * len(buttons)::3], [f"press {b}" for b in buttons])
+        self.assertEqual([s for s in steps if s.startswith("shot ")],
+                         ["shot screen", "shot after-down", "shot after-down-2", "shot after-p2-down",
+                          "shot after-l1-r1", "shot after-down-3", "shot after-p2-down-2"])
+
     def test_natural_match_screens(self):
         for sub in ("1400", "0100"):
             steps = sdk_menu.preview_steps("f_INGAME_i_" + sub)
