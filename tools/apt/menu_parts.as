@@ -78,6 +78,9 @@ function modMatch(m) {
     command("controller?sub=setcontrol&controllerid=" + (i + 1) + "&selectedside=" + m.pads[i], modHere);
   }
   command("rules?sub=setrules&difficulty=" + m.difficulty + "&headstarthome=" + m.starthome + "&headstartaway=" + m.startaway + "&endgame=" + m.end + "&matchtimesecs=" + m.seconds + "&goalstowin=" + m.target + "&gameball=" + m.ball, modHere);
+  if (m.goalHook != undefined) {
+    command("mod?sub=set&key=match.goal_hook&value=" + m.goalHook, modHere);
+  }
   command("mod?sub=set&key=match.decide&value=" + m.decide, modHere);
   command("mod?sub=set&key=match.rule_winner&value=", modHere);
   command("mod?sub=set&key=match.then&value=" + m.then, modHere);
