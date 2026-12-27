@@ -26,7 +26,7 @@ def movie(title):
     return m
 
 
-def disc(at: Path, names=("f_MAIN_i_0100", "f_MAIN_i_0200", "menu_item")):
+def disc(at: Path, names=("f_MAIN_i_0100", "f_MAIN_i_0200", "menu_item"), match=False):
     """An extracted disc with one menu archive, its index, and a file right behind that leaves the archive no room."""
     big = disc_layer.big_pack({f"{n}.big": refpack.encode(archive.Screen(n, movie(n), b"shapes" + n.encode()).pack()) for n in names}, 64)
     rows = disc_layer.big_index(big)
@@ -34,6 +34,7 @@ def disc(at: Path, names=("f_MAIN_i_0100", "f_MAIN_i_0200", "menu_item")):
     bh = b"VivF" + struct.pack("<I", 16 + 16 * len(rows)) + struct.pack(">II", len(rows), 16 + 16 * len(rows))
     bh += b"".join(struct.pack(">4I", o, s, u, archive.name_hash(n)) for (n, o, s), u in zip(rows, unpacked)) + struct.pack(">I", len(big)).ljust(16, b"\0")
     files, sector, lines, meta = {BH: bh, FE: big, NEXT: b"next"}, 100, ["TOTAL_SECTORS\t2000\tLAYER1_START\t0"], bytearray(2048)
+    if match: files.update({"DATA/APTANIMS/IG.VIV": big, "DATA/APTANIMS/IG.BH": bh})
     for name, data in files.items():
         (at / name).parent.mkdir(parents=True, exist_ok=True); (at / name).write_bytes(data)
         lines.append("\t".join(["FILE", "0", str(sector), str(len(data)), name, name]))

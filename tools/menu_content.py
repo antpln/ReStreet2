@@ -493,21 +493,33 @@ def place(depth, character, x, y, name=None, code=None, matrix=(1.0, 0.0, 0.0, 1
              actions=[A.ClipAction(0x40000, 0, code)] if code else None)
 
 
+def change_archive(name):
+    return "IG" if name.startswith("f_INGAME_i_") else "FE"
+
+
 class Menus:
     """Collects the mods' menus, then writes them into the layer."""
 
     def __init__(self, layer):
         self.layer, self.packs, self.sizes = layer, [], {}
 
+    def archives(self, packs):
+        archives = {"FE": Archive(self.layer)}
+        if any(change_archive(n) == "IG" for pack in packs for n in pack.change):
+            archives["IG"] = Archive(self.layer, "IG")
+        return archives
+
     def apply(self, owner: str, data) -> None:
         pack = Pack(owner, data)
-        fe = Archive(self.layer)
+        archives = self.archives([pack])
+        fe = archives["FE"]
         for key, s in pack.screens.items():
             if s.get("like", LOOK) not in fe: raise MenuError(f"menus.screens.{key}.like: the game has no screen {s['like']}")
-        for kind in ("add", "change"):
-            for name in getattr(pack, kind):
-                if name not in fe: raise MenuError(f"menus.{kind}.{name}: the game has no such screen (sdk menu list)")
-                if kind == "add": spots(name, fe.read(name).movie)
+        for name in pack.change:
+            if name not in archives[change_archive(name)]: raise MenuError(f"menus.change.{name}: the game has no such screen (sdk menu list)")
+        for name in pack.add:
+            if name not in fe: raise MenuError(f"menus.add.{name}: the game has no such screen (sdk menu list)")
+            spots(name, fe.read(name).movie)
         self.packs.append(pack)
 
     def saved(self) -> dict:
@@ -518,16 +530,19 @@ class Menus:
         """find(kind, where, name): the number of a team, stadium or player; teams(): every team's number and name."""
         if not self.packs: return
         for p in self.packs: p.find, p.teams, p.actions = find, teams, 0
-        fe, added = Archive(self.layer), {}
+        archives = self.archives(self.packs)
+        fe, added = archives["FE"], {}
         for p in self.packs:
             for name, c in p.change.items():
-                s = fe.read(name); change(name, s.movie, c, p); fe.put(s)
+                target = archives[change_archive(name)]
+                s = target.read(name); change(name, s.movie, c, p); target.put(s)
             if SHARED not in fe and any("picture" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
             for key, d in p.screens.items(): fe.put(new_screen(fe, p, key, d))
             for name, rows in p.add.items(): added.setdefault(name, []).append((p, rows))
         for name, more in added.items():
             s = fe.read(name); extend(name, s.movie, more); fe.put(s)
-        self.sizes = fe.save()
+        self.sizes = {}
+        for target in archives.values(): self.sizes.update(target.save())
         waiting = [p for p in self.packs if p.on]
         if waiting:
             handlers = []
@@ -712,7 +727,7 @@ def change(name, movie, c, pack) -> None:
             if v == old and kind == A.STRING_CONSTANT: movie.constants[t] = (kind, new); found += 1
         for code in movie.streams():
             for i in code:
-                if i.name == "push_string" and i.value == old: i.value = new; found += 1
+                if i.name in ("push_string", "set_string_variable", "set_string_member") and i.value == old: i.value = new; found += 1
         for x in movie.characters:
             if isinstance(x, A.EditText) and x.text == old: x.text = new; found += 1
         if not found: raise MenuError(f"menus.change.{name}.texts: the screen has no text {shown!r} (sdk menu show {name})")
