@@ -47,7 +47,7 @@ bool Pad::operator==(const Pad &o) const {
 
 namespace {
 
-constexpr std::uint32_t kMagic = 0x4F325352;  // "RS2O" (protocol 3: delay changes in the host's packets; "RS2N" before)
+constexpr std::uint32_t kMagic = 0x50325352;  // "RS2P" (protocol 5: menu_link.cpp counts goals; "RS2O" before, "RS2N" before protocol 3)
 constexpr int kMaxFrames = 30;                // per packet: 30 frames of 4 ports = 1080 bytes, under any path's MTU
 constexpr int kSendEveryMs = 4;    // at most this often
 constexpr int kKeepAliveMs = 16;  // at least this often

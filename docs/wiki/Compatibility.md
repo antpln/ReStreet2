@@ -7,7 +7,7 @@ Which versions belong together. This table gains a row for each release.
 | 0.1.0 (Beta 1) | 0.1.0 | 0.1.0 | 0.1.0 | 0.1.0 | 1-2 | 1 | 3 | 12 |
 | 0.1.1 (Beta 1) | 0.1.1 | 0.1.1 | 0.1.1 | 0.1.1 | 1-2 | 1 | 3 | 12 |
 | 0.1.2 (Beta 1) | 0.1.2 | 0.1.2 | 0.1.2 | 0.1.2 | 1-2 | 1 | 3 | 12 |
-| 0.1.2 (latest commit on main) | 0.1.2 | 0.1.2 | 0.1.2 | 0.1.2 | 1-2 | 1 | 4 | 12 |
+| 0.1.2 (latest commit on main) | 0.1.2 | 0.1.2 | 0.1.2 | 0.1.2 | 1-2 | 1 | 5 | 12 |
 
 Stadium cameras, radio stations from mods and `card.restreet` came after 0.1.2: they are in the latest commit on main, not in a release in this table.
 

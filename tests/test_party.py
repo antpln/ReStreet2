@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import queue
 import socket
 import sys
 import tempfile
@@ -216,6 +217,149 @@ class Lobby(LobbyCase):
         self.assertIsNotNone(h.party.start())
 
 
+class SlowLink:
+    """Between a joining computer and the host: everything arrives `late` seconds after it was sent, in order."""
+
+    def __init__(self, port, late):
+        self.late, self.server, self.open = late, socket.create_server(("127.0.0.1", 0)), []
+        self.port = self.server.getsockname()[1]
+        threading.Thread(target=self._accept, args=(port,), daemon=True).start()
+
+    def _accept(self, port):
+        try:
+            a = self.server.accept()[0]
+            b = socket.create_connection(("127.0.0.1", port))
+        except OSError:
+            return
+        self.open += [a, b]
+        for x, y in ((a, b), (b, a)):
+            q = queue.SimpleQueue()
+            threading.Thread(target=self._read, args=(x, q), daemon=True).start()
+            threading.Thread(target=self._write, args=(y, q), daemon=True).start()
+
+    def _read(self, x, q):
+        data = b"x"
+        while data:
+            try:
+                data = x.recv(65536)
+            except OSError:
+                data = b""
+            q.put((time.monotonic() + self.late, data))
+
+    def _write(self, y, q):
+        while True:
+            due, data = q.get()
+            time.sleep(max(0.0, due - time.monotonic()))
+            try:
+                if not data:
+                    return y.shutdown(socket.SHUT_WR)
+                y.sendall(data)
+            except OSError:
+                return
+
+    def close(self):
+        for s in [self.server, *self.open]:
+            s.close()
+
+
+class SamePlayers(LobbyCase):
+    """The host starts with the number of players each computer has, not with the last one it heard of."""
+
+    def far(self, players=1, late=0.4):
+        link = SlowLink(self.port, late)
+        self.addCleanup(link.close)
+        m = self.make()
+        m.party.join(f"127.0.0.1:{link.port}", players)
+        return m
+
+    def owners(self, *computers):
+        self.assertTrue(wait(lambda: all(c.starts for c in computers)))
+        return [c.starts[0]["env"]["PS2_NET_OWNERS"] for c in computers]
+
+    def test_a_change_on_its_way_counts(self):
+        h = self.hosted()
+        a = self.far()
+        self.assertTrue(wait(lambda: a.party.state()["role"] == "member"))
+        a.party.set_players(2)
+        self.assertEqual(h.party.state()["members"][1]["players"], 1)  # the host has not heard of it
+        self.assertIsNone(h.party.start())
+        self.assertEqual(self.owners(h, a), ["0,1,1,-"] * 2)
+
+    def test_a_change_before_the_welcome_counts(self):
+        h = self.hosted()
+        a = self.far()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        self.assertEqual(a.party.state()["role"], "joining")  # its welcome is on its way
+        a.party.set_players(2)
+        self.assertIsNone(h.party.start())
+        self.assertEqual(self.owners(h, a), ["0,1,1,-"] * 2)
+
+    def test_one_who_joins_while_the_host_asks_is_asked_too(self):
+        h = self.hosted()
+        a = self.far(late=0.4)
+        self.assertTrue(wait(lambda: a.party.state()["role"] == "member"))
+        why = []
+        t = threading.Thread(target=lambda: why.append(h.party.start()))
+        t.start()
+        self.assertTrue(wait(lambda: h.party.count == 1))
+        b = self.joined(players=2)
+        t.join(5)
+        self.assertEqual(why, [None])
+        self.assertEqual(self.owners(h, a, b), ["0,1,2,2"] * 3)
+        self.assertEqual([m.counted for m in h.party.members], [1, 1])
+
+    def test_an_older_version_is_told_so(self):
+        h = self.hosted()
+        with socket.create_connection(("127.0.0.1", self.port)) as s:
+            s.sendall(json.dumps(dict(protocol=4, game="g", engine="e", players=1)).encode() + b"\n")
+            self.assertIn("another version of ReStreet 2 (online protocol 4, the host has 5)", ro.Line(s).recv(timeout=5)["error"])
+        self.assertEqual(h.members(), ["Host"])
+
+    def test_a_change_on_its_way_makes_too_many(self):
+        h = self.hosted(players=2)
+        a = self.far()
+        self.assertTrue(wait(lambda: a.party.state()["role"] == "member"))
+        a.party.set_players(3)
+        self.assertIn("4 players", h.party.start())
+        self.assertEqual((h.starts, a.starts, h.party.state()["role"]), ([], [], "host"))
+
+    def test_a_change_on_its_way_makes_room(self):
+        h = self.hosted(players=2)
+        a = self.far(players=3)
+        self.assertTrue(wait(lambda: a.party.state()["role"] == "member"))
+        self.assertFalse(h.party.state()["can_start"])
+        a.party.set_players(2)
+        self.assertIsNone(h.party.start())
+        self.assertEqual(self.owners(h, a), ["0,0,1,1"] * 2)
+
+    def test_a_start_does_not_go_on_in_the_next_lobby(self):
+        h = self.hosted()
+        a = self.far()
+        self.assertTrue(wait(lambda: a.party.state()["role"] == "member"))
+        why = []
+        t = threading.Thread(target=lambda: why.append(h.party.start()))
+        t.start()
+        self.assertTrue(wait(lambda: h.party.count == 1))
+        with h.party.lock:
+            h.party.leave()
+            h.party.host(0, 1, upnp=False)
+        self.port = h.party.port
+        b = self.joined()
+        t.join(5)
+        self.assertEqual((why, h.starts, b.starts), (["The lobby was closed"], [], []))
+
+    def test_a_removal_of_the_last_game_does_not_end_this_one(self):
+        h = self.hosted()
+        a = self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        self.assertIsNone(h.party.start())
+        last = h.party.game_on
+        h.party.game_ended("over")
+        self.assertIsNone(h.party.start())
+        h.party._end_game("Computer 3 left", game=last)
+        self.assertEqual(h.party.state()["role"], "online")
+
+
 class HostilePeers(LobbyCase):
     """The port is open to the internet: whatever one connection sends or leaves out, the host and the others go on."""
 
@@ -231,6 +375,24 @@ class HostilePeers(LobbyCase):
         for m in messages:
             s.sendall(m)
         return s
+
+    def start(self, h, *raws):
+        """h.party.start(), with each of these connections answering how many play there."""
+        def answer(s):
+            line = ro.Line(s)
+            while "count" not in (msg := line.recv(timeout=5)):
+                pass
+            s.sendall(json.dumps({"players": 1, "counted": msg["count"]}).encode() + b"\n")
+            left.append((s, bytes(line.buf)))
+        left = []
+        threads = [threading.Thread(target=answer, args=(s,), daemon=True) for s in raws]
+        for t in threads:
+            t.start()
+        why = h.party.start()
+        for t in threads:
+            t.join(5)
+        self.left = dict(left)  # what was read behind the question
+        return why
 
     def closed(self, s, timeout=5.0):
         """The host closed this connection (whatever it sent before)."""
@@ -267,11 +429,11 @@ class HostilePeers(LobbyCase):
 
     def test_forged_round_trip_is_ignored(self):
         h = self.hosted()
-        self.raw(b'{"pong": -1e999}\n')
+        s = self.raw(b'{"pong": -1e999}\n')
         self.assertTrue(wait(lambda: len(h.members()) == 2))
         time.sleep(0.2)
         self.assertEqual(h.party.state()["members"][1]["rtt"], -1)
-        self.assertIsNone(h.party.start())
+        self.assertIsNone(self.start(h, s))
 
     def test_long_message_without_an_end_is_refused_early(self):
         self.hosted()
@@ -297,8 +459,8 @@ class HostilePeers(LobbyCase):
             h = self.hosted(card=card)
             s = self.raw()
             self.assertTrue(wait(lambda: len(h.members()) == 2))
-            line = ro.Line(s)
-            self.assertIsNone(h.party.start())
+            self.assertIsNone(self.start(h, s))
+            line = ro.Line(s); line.buf += self.left[s]
             time.sleep(0.4)  # the card is still on its way: this computer has not read it
             self.assertEqual(h.starts, [])
             got_card = False
@@ -312,10 +474,10 @@ class HostilePeers(LobbyCase):
 
     def test_a_computer_of_a_closed_lobby_does_not_end_the_next_game(self):
         h = self.hosted()
-        self.raw()
+        s = self.raw()
         self.assertTrue(wait(lambda: len(h.members()) == 2))
         old = h.party.members[0]
-        h.party.start()
+        self.assertIsNone(self.start(h, s))
         h.party.leave()
         h.party.host(0, 1, upnp=False, public_ip=None)
         self.port = h.party.port
@@ -368,7 +530,7 @@ class HostilePeers(LobbyCase):
         h = self.hosted()
         s = self.raw()
         self.assertTrue(wait(lambda: len(h.members()) == 2))
-        h.party.start()
+        self.assertIsNone(self.start(h, s))
         s.sendall(json.dumps({"ended": {"why": "a\0b\n\x1b[2J\ud800" + "x" * 5000}}).encode() + b"\n")
         self.assertTrue(wait(lambda: h.ends))
         self.assertLess(len(h.ends[0]), 300)
@@ -392,18 +554,42 @@ class HostilePeers(LobbyCase):
             card = Path(td, "card.ps2"); card.write_bytes(os.urandom(8 << 20))  # does not compress: more than the socket buffers
             h = self.hosted(card=card)
             h.party.silent_after = 3.0
-            self.raw(receive_buffer=64 << 10)  # never reads
+            s = self.raw(receive_buffer=64 << 10)  # reads no more after it was asked how many play there
             self.assertTrue(wait(lambda: len(h.members()) == 2))
             a = self.joined()
             self.assertTrue(wait(lambda: len(h.members()) == 3))
             store = zlib.compress
             with mock.patch.object(rp.zlib, "compress", lambda data, level: store(data, 0)):  # quick: the waiting is what is measured
                 t = time.time()
-                self.assertIsNone(h.party.start())
+                self.assertIsNone(self.start(h, s))
                 h.party.state()
                 self.assertLess(time.time() - t, 2.8)
             self.assertTrue(wait(lambda: a.starts))
             self.assertTrue(wait(lambda: a.ends and len(h.members()) == 2, 12))
+
+    def test_one_that_does_not_say_how_many_play_is_removed(self):
+        """It answers the pings, so nothing else would remove it, and nobody could ever play."""
+        h = self.hosted()
+        a = self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        s = self.raw()
+        self.assertTrue(wait(lambda: len(h.members()) == 3))
+
+        def pongs():
+            line = ro.Line(s)
+            try:
+                while msg := line.recv(timeout=5):
+                    if "ping" in msg:
+                        s.sendall(json.dumps({"pong": msg["ping"]}).encode() + b'\n{"counted": 999, "players": 1}\n')
+            except (ro.MeetingError, OSError):
+                pass
+        threading.Thread(target=pongs, daemon=True).start()
+        began = time.monotonic()
+        self.assertIn("Computer 3 did not answer", h.party.start())
+        self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual((h.members(), h.starts, a.starts), (["Host", "Computer 2"], [], []))
+        self.assertIsNone(h.party.start())
+        self.assertTrue(wait(lambda: a.starts))
 
     def test_someone_who_came_later_does_not_end_the_game(self):
         h = self.hosted()
