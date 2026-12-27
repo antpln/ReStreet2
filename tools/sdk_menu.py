@@ -368,8 +368,17 @@ def preview_steps(screen, background=None, context=None, press=()):
     else:
         steps.append(f"go {m[1]} {m[2]} {background or 'f_bg_default'} {context or 'MAIN'}")
     steps.extend(["wait 150", "shot screen"])
+    used = set()
     for button in press:
-        steps.extend([f"press {button}", "wait 60", f"shot after-{button}"])
+        # Keep the game's input syntax, including controller prefixes and chords,
+        # out of capture names. Preserve the original name for a single press.
+        stem = "after-" + re.sub(r"[^A-Za-z0-9_-]+", "-", button).strip("-")[:48]
+        shot, n = stem, 1
+        while shot in used:
+            n += 1
+            shot = f"{stem}-{n}"
+        used.add(shot)
+        steps.extend([f"press {button}", "wait 60", f"shot {shot}"])
     return steps
 
 
@@ -393,7 +402,7 @@ def add_arguments(sub):
         if name == "preview":
             q.add_argument("--background", help="override the front end or match background")
             q.add_argument("--context", help="override the navigation context")
-            q.add_argument("--press", action="append", default=[], help="buttons to press before the last picture")
+            q.add_argument("--press", action="append", default=[], help="repeat to take a picture after each button press")
 
 
 def main(a) -> int:
