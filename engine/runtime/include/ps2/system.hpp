@@ -230,13 +230,15 @@ int save_memory_card_after_crash(const char **where);
 enum class QuickKey { save, load, report };
 // Asks for it; any thread may call this. The emulation does the work at the next frame boundary.
 void quick_request(QuickKey key);
-// What the player should be told. kind: 0 working on it, 1 saved, 2 loaded, 3 report written, 4 trouble. Returns the newest message
+// What the player should be told. kind: 0 working on it, 1 saved, 2 loaded, 3 report written, 4 trouble, 5 trouble with a mod. Returns the newest message
 // that was not taken yet.
 struct QuickNotice {
     std::string text;
     int kind = 0;
 };
 bool quick_notice(QuickNotice &notice);
+// kind 5: a menu of a mod has a fault (menu_link.cpp); shown over the picture.
+void menu_trouble(const std::string &text);
 // Online play as it is now, for the stats line (F10): on, the input delay in frames, the measured round trip (-1 unknown). Any thread.
 struct OnlineStatus {
     bool on = false;

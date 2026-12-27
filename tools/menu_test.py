@@ -9,6 +9,7 @@ player's. What answers `expect`, `value` and `go` is a few lines put into the sc
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -30,6 +32,7 @@ from archive import Archive  # noqa: E402
 # From boot to the main menu with a new card: the title, no autosave, no save.
 TO_MAIN = ["wait 1000", "press start 12", "wait 380", "press cross 12", "wait 380", "press cross 12", "screen f_MAIN_0100"]
 ANSWERS = "setSubSection"
+LOST = "the kept main menu does not fit this mod any more"
 PROBE = """
 function modProbeFrame() {
   ask = "0";
@@ -59,7 +62,35 @@ def add_probe(archive: Archive) -> None:
     archive.put(s)
 
 
-def layer(base: Path, out: Path, folders, probe=True) -> tuple[list[Path], Path | None]:
+class Session:
+    """A preview that goes on from the main menu instead of the start: the state saved there, and what it was saved with. Only screens and the
+    changes to them may differ after that, as the game reads those when they open; anything else is in the state's memory already."""
+
+    def __init__(self, folder: Path):
+        self.state, self.index = Path(folder) / "menu.state", Path(folder) / "index"
+        self.was = None  # (what must be the same, FE.BH)
+
+    def fits(self, now) -> bool:
+        return self.was is not None and self.state.is_file() and self.was[0] == now[0] and len(self.was[1]) == len(now[1])
+
+
+def resident(view, folders) -> tuple[str, bytes]:
+    """What the main menu's memory has of a layer: a digest of everything but the screens, and the index of the menus."""
+    h, fe = hashlib.sha256(), Archive(view, "FE")
+    h.update(fe.read("CommonComponents").pack())
+    h.update(json.dumps(sorted(fe.names)).encode())
+    for folder in folders:
+        for p in sorted(Path(folder).rglob("*")):
+            if not p.is_file(): continue
+            h.update(str(p).encode())
+            if p == Path(folder) / "content.json":
+                content = json.loads(p.read_text(encoding="utf-8"))
+                h.update(json.dumps({k: v for k, v in content.items() if k != "menus"}, sort_keys=True).encode())
+            else: h.update(f"{p.stat().st_size} {p.stat().st_mtime_ns}".encode())
+    return h.hexdigest(), bytes(view.read("DATA/APTANIMS/FE.BH"))
+
+
+def layer(base: Path, out: Path, folders, probe=True, told=None) -> tuple[list[Path], Path | None]:
     """The layer a test plays: the play layer with the mods and the probe. Returns the patches files to give the game, and who owns what in the save."""
     import data_layout, restreet_mods
     keys = None
@@ -82,6 +113,7 @@ def layer(base: Path, out: Path, folders, probe=True) -> tuple[list[Path], Path 
         for which in ("FE", "IG"):
             a = Archive(view, which)
             add_probe(a); a.save()
+    if told is not None: told["resident"] = resident(view, folders)
     view.write(out)
     extra = out / "test.patches"
     extra.write_text("\n".join(view.patches() + view.boot_patches()) + "\n")
@@ -91,6 +123,9 @@ def layer(base: Path, out: Path, folders, probe=True) -> tuple[list[Path], Path 
 def failure_reason(text, code, steps, captured, log):
     failed = re.search(r"\[menu-test\] FAIL (.*)", text)
     if failed: return failed[1] or "menu test failed"
+    if "[menu-test] index not found" in text: return LOST
+    trouble = re.search(r"\[menu\] TROUBLE (.*)", text)  # what the player would be shown
+    if trouble: return trouble[1]
     if "[menu-test] PASS" not in text:
         return f"the game ended before the test did (exit {code}); read {log}"
     if code: return f"the game exited with code {code}; read {log}"
@@ -100,9 +135,9 @@ def failure_reason(text, code, steps, captured, log):
     return ""
 
 
-def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scale="1", timeout=900, card=None) -> dict:
+def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scale="1", timeout=900, card=None, session=None) -> dict:
     """Plays the steps and returns {"ok", "why", "values", "shots", "screens", "log"}. card: a memory card file to use and keep, made when it is
-    not there; without one the test has a new card that goes with it."""
+    not there; without one the test has a new card that goes with it. session: a Session to go on from, or to begin."""
     import restreet_play, sdk
     from PIL import Image
     base, out = sdk.play_layer(), Path(out).resolve()
@@ -116,17 +151,33 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
     steps = [x for s in steps for x in ([s, f"value {ANSWERS}"] if re.match(r"screen f_X", s.strip()) else [s])]
     with tempfile.TemporaryDirectory(dir=paths.HOME) as tmp:
         tmp = Path(tmp)
-        patches, keys = layer(base, tmp / "layer", folders)
+        told = {}
+        patches, keys = layer(base, tmp / "layer", folders, told=told if session else None)
+        more, resumed = {}, bool(session) and session.fits(told["resident"])
+        if session:
+            steps = steps[len(TO_MAIN):] if resumed else [*TO_MAIN, "wait 60", "keep", *steps[len(TO_MAIN):]]
+            if resumed:
+                session.index.write_bytes(session.was[1] + told["resident"][1])
+                more["PS2_MENU_INDEX"] = str(session.index)
+                # how far FE.VIV reaches is set before the program starts, which is past: set it every frame
+                extra = patches[-1]
+                extra.write_text("".join("1" + l[1:] if l.startswith("0 ") else l for l in extra.read_text().splitlines(keepends=True)))
+            else:
+                session.was = told["resident"]
+                session.state.unlink(missing_ok=True)
+                more["PS2_MENU_STATE"] = str(session.state)
         for d in ("game", "frames"): (tmp / d).mkdir()
         (tmp / "steps").write_text("\n".join(steps) + "\n", encoding="utf-8")
         cmd = [str(paths.EXE), str(next(paths.DISC.rglob("SLES_537.97"))), "--disc", str(tmp / "layer"), "--memcard", str(card or tmp / "card.ps2"),
                "--game-dir", str(tmp / "game"), "--no-record", "--frames", str(frames), "--frames-dir", str(tmp / "frames"), "--frame-every", "1000000"]
         for p in patches: cmd += ["--patches", str(p)]
+        if resumed: cmd += ["--load-state", str(session.state)]
         for d in ("ee-live", "vu-live"): (paths.HOME / "live" / d).mkdir(parents=True, exist_ok=True)
         e = {k: v for k, v in os.environ.items() if not k.startswith(("PS2_", "FS2_"))}
         e.update(restreet_play.RUNTIME_ENV, PS2_SCALE=scale, PS2_SCENE="0", PS2_SKIP_INTRO="1", PS2_MENU_LOG="1", PS2_MENU_SCRIPT=str(tmp / "steps"),
                  PS2_EE_LIVE=str(paths.HOME / "live/ee-live"), PS2_VU_LIVE=str(paths.HOME / "live/vu-live"))
         if keys: e["PS2_SAVE_KEYS"] = str(keys)
+        e.update(more)
         if renderer == "gpu": e.update(restreet_play.GPU_RENDERER_ENV)
         e.update(kv.split("=", 1) for kv in env)
         with (out / "game.log").open("w") as log:
@@ -153,6 +204,36 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
               "screens": re.findall(r"\[menu\] frame \d+ screen (\S+)", text), "log": str(out / "game.log")}
     (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
     return result
+
+
+def stamp(folders) -> list:
+    out = []
+    for folder in folders:
+        for p in sorted(Path(folder).rglob("*")):
+            try: s = p.stat()
+            except OSError: continue  # an editor's file that went away again
+            out.append((str(p), s.st_size, s.st_mtime_ns))
+    return out
+
+
+def watch(steps, out: Path, folders, say=print, wait=time.sleep, **options) -> None:
+    """Takes the pictures again after every change to the mods, until Ctrl-C. The first time starts the game; the others go on from the main menu."""
+    with tempfile.TemporaryDirectory(dir=paths.HOME) as tmp:
+        session, seen = Session(Path(tmp)), None
+        while True:
+            now = stamp(folders)
+            if now == seen:
+                wait(0.3)
+                continue
+            seen, started = now, time.monotonic()
+            try:
+                r = run(steps, out, folders, session=session, **options)
+                if r["why"] == LOST:
+                    session.was = None
+                    r = run(steps, out, folders, session=session, **options)
+                if stamp(folders) != now: session.was = None  # saved again meanwhile: which of the two the state has is not known
+                say(f"{'ok' if r['ok'] else r['why']}  {time.monotonic() - started:.1f} s  {Path(out) / 'sheet.png'}")
+            except (ValueError, OSError) as e: say(f"error  {e}")  # a mistake in the mod: say it and wait for the next change
 
 
 def read_steps(path: Path) -> list[str]:

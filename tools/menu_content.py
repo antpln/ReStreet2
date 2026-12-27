@@ -647,8 +647,10 @@ class Menus:
             archives["IG"] = Archive(self.layer, "IG")
         return archives
 
-    def apply(self, owner: str, data) -> None:
+    def apply(self, owner: str, data, declared=()) -> None:
+        """declared: the mods this one says it goes on top of."""
         pack = Pack(owner, data)
+        pack.declared = set(declared)
         archives = self.archives([pack])
         fe = archives["FE"]
         for key, s in pack.screens.items():
@@ -665,12 +667,32 @@ class Menus:
         """{mod: the names its saved values have in the engine}, for the save extension."""
         return {p.owner: [p.key(n) for n in dict.fromkeys(p.saved)] for p in self.packs if p.saved}
 
+    def refuse_shared_labels(self, archives) -> None:
+        """One mod names a label by its clip, another by its words: `resources` cannot see that they are the same one."""
+        order = {id(p): n for n, p in enumerate(self.packs)}
+        def on_top(p, q):
+            low, high = sorted((p, q), key=lambda x: order[id(x)])
+            return low.owner in high.declared  # as restreet_mods.overlaps: only the later one can say so
+        for p in self.packs:
+            for name, c in p.change.items():
+                clips = {k for k, e in c.get("clips", {}).items() if "text" in e}
+                others = [(q, old) for q in self.packs if q is not p and not on_top(p, q) for old in q.change.get(name, {}).get("texts", {})]
+                if not clips or not others: continue
+                movie = archives[change_archive(name)].read(name).movie
+                for i in movie.items():
+                    if not isinstance(i, A.Place) or i.name not in clips: continue
+                    said = {code[k + 1].value for code, k in labels(i)}
+                    for q, old in others:
+                        if coded(old) in said:
+                            raise MenuError(f"{p.owner} and {q.owner} both change the text {old!r} of {i.name} in the menu {name}. Turn one of them off")
+
     def finish(self, find=None, teams=None) -> None:
         """find(kind, where, name): the number of a team, stadium or player; teams(): every team's number and name."""
         if not self.packs: return
         for p in self.packs: p.find, p.teams, p.actions = find, teams, 0
         archives = self.archives(self.packs)
         fe, added = archives["FE"], {}
+        self.refuse_shared_labels(archives)
         for p in self.packs:
             for name, c in p.change.items():
                 target = archives[change_archive(name)]
@@ -876,7 +898,7 @@ modStart();
 """
     first.append(A.Action(compiled(f"menus.screens.{key}", m, script)))
     if len(m.frames) < 2: m.frames.append([])
-    m.frames[1].append(A.Action(actionscript.compile_script(m, "modDraw();")))  # the rows are there from the second frame on
+    m.frames[1].append(A.Action(actionscript.compile_script(m, 'modDraw(); command("mod?sub=ready", modHere);')))  # the rows are there from the second frame on
     m.frames[-1].append(A.Action([actionscript.I("stop"), actionscript.I("end")]))
     return s
 
@@ -967,6 +989,11 @@ modReturn();
     movie.frames[1].append(A.Action(actionscript.compile_script(movie, draw)))
 
 
+def labels(placed):
+    """Where a clip's own script gives it its words: [(code, number of the instruction before the text)]."""
+    return [(a.code, k) for a in placed.actions or () for k, x in enumerate(a.code[:-1]) if x.value in ("cp_label", "m_label") and isinstance(a.code[k + 1].value, str)]
+
+
 def change(name, movie, c, pack) -> None:
     placed = {}
     for i in movie.items():
@@ -981,9 +1008,9 @@ def change(name, movie, c, pack) -> None:
             if "colour" in e: i.colour = colour("", e["colour"]); i.flags |= A.Place.COLOUR
             if e.get("visible") is False: i.matrix = (0.0, 0.0, 0.0, 0.0); i.flags |= A.Place.MATRIX
             if "text" in e:
-                labels = [(a.code, k) for a in i.actions or () for k, x in enumerate(a.code[:-1]) if x.value in ("cp_label", "m_label") and isinstance(a.code[k + 1].value, str)]
-                if not labels: raise MenuError(f"menus.change.{name}.clips.{clip}.text: this clip has no label; use texts")
-                for code, k in labels: code[k + 1].value = coded(e["text"])  # one instruction holds the text and sets the variable
+                found = labels(i)
+                if not found: raise MenuError(f"menus.change.{name}.clips.{clip}.text: this clip has no label; use texts")
+                for code, k in found: code[k + 1].value = coded(e["text"])  # one instruction holds the text and sets the variable
     for old, new in c.get("texts", {}).items():
         found, shown, old, new = 0, old, coded(old), coded(new)
         for t, (kind, v) in enumerate(movie.constants):

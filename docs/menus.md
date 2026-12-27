@@ -370,6 +370,15 @@ pause using the navigation table's context when available. Override it with `--c
 `--background`. A jump cannot supply a completed match's results or Rule the Street progress. Test those with a script
 that plays through the relevant steps.
 
+While you work on a screen, `--watch` takes the pictures again each time you save a file of the mod, until Ctrl-C:
+
+```sh
+./restreet sdk menu preview f_XMYMENU_club my-menu --watch --out /tmp/club
+```
+
+The first time starts the game (about 15 seconds). A change to `screens`, `change` or `add` then takes about 3, as the game goes on from the main menu. A new
+screen, an event (`on`) or any other change starts it again. A mistake in `content.json` is printed, and the next save tries again.
+
 A menu test is a text file with one step a line. `sdk menu test FILE MOD... --out DIR` plays it and writes `result.json`, `sheet.png` and `game.log`. The game
 gets a memory card and folders of its own, never yours.
 
@@ -379,6 +388,7 @@ gets a memory card and folders of its own, never yours.
 | `go XMYMENU club f_bg_default MAIN` | opens a screen at once: section, name, background, context |
 | `screen f_XMYMENU_club 600` | waits until this screen is there, up to 600 frames |
 | `press cross` | presses a button. `press p2.down 20` holds down on controller 2 for 20 frames |
+| `unplug 1`, `plug 1` | takes controller 1 out, puts it in again. The game loses a press in the first second after that |
 | `wait 60` | waits 60 frames, a little over a second |
 | `expect interactive.modV.wins 4` | fails unless a variable has this value |
 | `value interactive.modCursor` | writes a variable to `result.json` |
@@ -428,4 +438,6 @@ the counter in a new game process. It runs classic and GPU rendering in sequence
 | `go over the right edge` | lower `column_step` or `x` in `rows` |
 | `this screen is not a list rows can be added to` | add your row to `f_MAIN_i_0350` or `f_MAIN_i_0100` instead |
 | `the screen has no text` | copy it from `sdk menu show`, with its `~k` |
+| `Mod ...: ... was not kept` over the picture | a value grew past 1024 characters, or all mods together past about 128 KB. The menu goes on with it, but it is not saved or passed on |
+| `A mod's screen (...) stopped` over the picture | the game's menus stand still. Close the game; `sdk menu test` on that screen fails with the same message |
 | a test stops with `still not at` | look at `sheet.png` and the `[menu]` lines of `game.log`: they show every command and its answer |
