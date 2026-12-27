@@ -431,7 +431,7 @@ gets a memory card and folders of its own, never yours.
 | Step | Does |
 |---|---|
 | `main menu` | from the title to the main menu |
-| `go XMYMENU club f_bg_default MAIN` | opens a screen at once: section, name, background, context |
+| `go XMYMENU club own MAIN` | opens a screen at once: section, name, background, context. `own` is the background the screen has in your mod |
 | `screen f_XMYMENU_club 600` | waits until this screen is there, up to 600 frames |
 | `press cross` | presses a button. `press p2.down 20` holds down on controller 2 for 20 frames |
 | `unplug 1`, `plug 1` | takes controller 1 out, puts it in again. The game loses a press in the first second after that |

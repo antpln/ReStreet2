@@ -27,6 +27,7 @@ building and lighting stadiums, checking a pack from a script or agent, and veri
 | a fixed or following view for one pitch | [stadium cameras](sdk-tools.md#set-a-stadium-camera) | `stadiums.KEY.camera`, `venue_cameras` |
 | distance, pitch or field of view across venues | [tracking cameras](sdk-tools.md#tune-the-tracking-cameras) | `sdk list cameras`, `content.json` → `cameras` |
 | repaint menus, kits, pitches, faces | `textures/` | `new texture` |
+| show pictures of yours in your menu screens | [`content.json` menus](menus.md#your-own-pictures) | by hand |
 | a radio station with your music | `content.json` radios | below |
 | change a number in a game table (rules, stats, prices) | `tables` | `new rules` |
 | change a value the running game uses | `memory` | `new memory` |

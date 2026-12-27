@@ -144,6 +144,19 @@ def layer(base: Path, out: Path, folders, probe=True, told=None) -> tuple[list[P
     return [*patches, extra], keys
 
 
+def with_backgrounds(steps, folders) -> list:
+    """`go SECTION SCREEN own CONTEXT` with the background the screen has in its mod; f_bg_default when it names none."""
+    import restreet_mods
+    known = {}
+    for folder in map(Path, folders):
+        try: meta, menus = (json.loads((folder / n).read_text(encoding="utf-8-sig")) for n in ("mod.json", "content.json"))
+        except (OSError, ValueError): continue  # building the mods says what is wrong
+        owner, screens = restreet_mods.identity(folder.resolve().name, meta), (menus.get("menus") or {}).get("screens") or {}
+        known.update({(menu_content.section(owner), k): menu_content.own_background(owner, s["background"]) for k, s in screens.items() if "background" in s})
+    split = [s.split() for s in steps]
+    return [" ".join([*w[:3], known.get((w[1], w[2]), "f_bg_default"), *w[4:]]) if w[:1] == ["go"] and w[3:4] == ["own"] else s for w, s in zip(split, steps)]
+
+
 def failure_reason(text, code, steps, captured, log):
     failed = re.search(r"\[menu-test\] FAIL (.*)", text)
     if failed: return failed[1] or "menu test failed"
@@ -178,6 +191,7 @@ def run(steps, out: Path, folders=(), frames=40000, renderer="gpu", env=(), scal
         tmp = Path(tmp)
         told = {}
         patches, keys = layer(base, tmp / "layer", folders, told=told if session else None)
+        steps = with_backgrounds(steps, folders)
         more, resumed = {}, bool(session) and session.fits(told["resident"])
         if session:
             steps = steps[len(TO_MAIN):] if resumed else [*TO_MAIN, "wait 60", "keep", *steps[len(TO_MAIN):]]

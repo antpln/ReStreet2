@@ -426,10 +426,9 @@ class Pack:
 
     def background(self, key) -> str:
         """The name of a screen's background: the game's, or the package its own picture is in."""
-        b = self.screens[key].get("background", "")
-        return self.image_name(b["image"], "f_bg_mod_") if isinstance(b, dict) else b
+        return own_background(self.owner, self.screens[key].get("background", ""))
 
-    def image_name(self, name, front="modimage_") -> str: return front + menu_pictures.key(self.owner, name)
+    def image_name(self, name) -> str: return f"modimage_{menu_pictures.key(self.owner, name)}"
 
     # -- rows
     def pause_rows(self, where, name, rows) -> str:
@@ -684,6 +683,11 @@ def colour(where, text) -> int:
     return v[3] << 24 | v[0] << 16 | v[1] << 8 | v[2]
 
 
+def own_background(owner: str, background) -> str:
+    """The name a screen's `background` has in the game: one of the game's, or the package of the mod's own picture."""
+    return "f_bg_mod_" + menu_pictures.key(owner, background["image"]) if isinstance(background, dict) else background
+
+
 def files(data) -> set:
     """The picture files a menus section names, as far as it can be read."""
     screens = data.get("screens") if isinstance(data, dict) else None
@@ -784,7 +788,7 @@ class Menus:
             if SHARED not in fe and any("picture" in x or "card" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
             for (name, most), im in p.images.items():
                 if most == menu_pictures.PART: fe.put(menu_pictures.package(fe, p.image_name(name), im))
-                else: fe.put(menu_pictures.background(fe, p.image_name(name, "f_bg_mod_"), im))
+                else: fe.put(menu_pictures.background(fe, own_background(p.owner, {"image": name}), im))
             for key, d in p.screens.items():
                 target = archives["IG"] if d.get("in_match") else fe
                 for name, made in ((BARS, bar_parts), (ARROWS, arrow_parts)):

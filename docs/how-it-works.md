@@ -166,6 +166,9 @@ and answered with what is written there.
 - **Numbers have a sign.** The byte and short that scripts push are signed: a byte of 255 is -1. The menus store positive numbers from 128 on
   as shorts, and the few larger bytes only make sense as negative ones: the colour picker's smallest saturation is 156, which is -100. Pick Sides uses 255 for
   home, and the program compares that with -1 (0x2e24c0).
+- **Pictures of a package.** A shape's number in the movie leads to an object in the `.o` member, whose symbols name a picture of the `.ssh` member (`SHAPENAME=1,1`). In a package
+  of one shape `.data` begins with a 4x4 matrix from places in the shape to pixels of the picture, scales on the diagonal and the start in the last row. Compared in six
+  packages, and shown by giving the arrow's shape pictures of other sizes in game (2026-12-27, `tools/menu_pictures.py`).
 - **Left over.** Screens send `profile?...` and `ingame?sub=forfeit`, but the program has no such names. `mc?cmd=savegameexists` and the `eatrax` commands `chyronpos` and
   `chyronstate` are known and do nothing.
 

@@ -366,7 +366,7 @@ def preview_steps(screen, background=None, context=None, press=()):
                     context = menu_sweep.ways(Menus()).get(name, (None, "INGAME"))[1]
                 steps.extend([f"go {m[1]} {m[2]} {background or 'f_INGAME_b_default'} {context}", f"screen {name}"])
     else:
-        steps.append(f"go {m[1]} {m[2]} {background or 'f_bg_default'} {context or 'MAIN'}")
+        steps.append(f"go {m[1]} {m[2]} {background or ('own' if m[1].startswith('X') else 'f_bg_default')} {context or 'MAIN'}")
         if m[1].startswith("X"): steps.append(f"screen {name}")  # a mod's: it must open, and answer
     steps.extend(["wait 150", "shot screen"])
     used = set()

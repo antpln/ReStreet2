@@ -117,7 +117,7 @@ def _filled(archive, donor, name, im):
 
 def fitted(shapes: bytes, bounds, size) -> bytes:
     """The object file with all of a texture of this size on its quad. Its data starts with the matrix that leads from a place in the shape to
-    one in the texture, in pixels: the scales on the diagonal, the way to go in the last row (compared in nine packages of one shape)."""
+    one in the texture, in pixels: the scales on the diagonal, the way to go in the last row (compared in six packages of one shape)."""
     left, top, right, bottom = bounds
     sections, each = struct.unpack_from("<I", shapes, 32)[0], struct.unpack_from("<H", shapes, 46)[0]
     at, = struct.unpack_from("<I", shapes, sections + each + 16)  # the first section behind the empty one is .data
