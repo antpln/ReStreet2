@@ -32,6 +32,7 @@ from archive import Archive  # noqa: E402
 # From boot to the main menu with a new card: the title, no autosave, no save.
 TO_MAIN = ["wait 1000", "press start 12", "wait 380", "press cross 12", "wait 380", "press cross 12", "screen f_MAIN_0100"]
 ANSWERS = "setSubSection"
+LOST = "the kept main menu does not fit this mod any more"
 PROBE = """
 function modProbeFrame() {
   ask = "0";
@@ -122,6 +123,7 @@ def layer(base: Path, out: Path, folders, probe=True, told=None) -> tuple[list[P
 def failure_reason(text, code, steps, captured, log):
     failed = re.search(r"\[menu-test\] FAIL (.*)", text)
     if failed: return failed[1] or "menu test failed"
+    if "[menu-test] index not found" in text: return LOST
     trouble = re.search(r"\[menu\] TROUBLE (.*)", text)  # what the player would be shown
     if trouble: return trouble[1]
     if "[menu-test] PASS" not in text:
@@ -226,6 +228,10 @@ def watch(steps, out: Path, folders, say=print, wait=time.sleep, **options) -> N
             seen, started = now, time.monotonic()
             try:
                 r = run(steps, out, folders, session=session, **options)
+                if r["why"] == LOST:
+                    session.was = None
+                    r = run(steps, out, folders, session=session, **options)
+                if stamp(folders) != now: session.was = None  # saved again meanwhile: which of the two the state has is not known
                 say(f"{'ok' if r['ok'] else r['why']}  {time.monotonic() - started:.1f} s  {Path(out) / 'sheet.png'}")
             except (ValueError, OSError) as e: say(f"error  {e}")  # a mistake in the mod: say it and wait for the next change
 

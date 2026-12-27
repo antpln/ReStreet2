@@ -159,6 +159,9 @@ void goals() {
     set_value("match.goal_hook", "conceding cup:home cup:away 1 0 5 4 4");
     play(0, 1); play(0, 2);
     check(counters("5", "4"), "hook: conceding side and upper bound");
+    set_value("match.seen", "0002");  // a state from before scores above 99 were kept
+    play(0, 2);
+    check(counters("5", "4"), "hook: the score as older states have it");
     set_value("cup:home", "9");
     play(0, 3);
     check(counters("5", "4"), "hook: a value a menu set too high comes back");

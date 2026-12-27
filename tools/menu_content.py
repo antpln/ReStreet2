@@ -602,10 +602,14 @@ class Menus:
 
     def refuse_shared_labels(self, archives) -> None:
         """One mod names a label by its clip, another by its words: `resources` cannot see that they are the same one."""
+        order = {id(p): n for n, p in enumerate(self.packs)}
+        def on_top(p, q):
+            low, high = sorted((p, q), key=lambda x: order[id(x)])
+            return low.owner in high.declared  # as restreet_mods.overlaps: only the later one can say so
         for p in self.packs:
             for name, c in p.change.items():
                 clips = {k for k, e in c.get("clips", {}).items() if "text" in e}
-                others = [(q, old) for q in self.packs if q is not p and p.owner not in q.declared and q.owner not in p.declared for old in q.change.get(name, {}).get("texts", {})]
+                others = [(q, old) for q in self.packs if q is not p and not on_top(p, q) for old in q.change.get(name, {}).get("texts", {})]
                 if not clips or not others: continue
                 movie = archives[change_archive(name)].read(name).movie
                 for i in movie.items():

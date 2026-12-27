@@ -93,7 +93,7 @@ std::string refused(const std::string &key, const std::string &why) {
 }
 
 // A screen of a mod says "mod?sub=ready" when its first picture is made. One that does not has stopped, and every menu with it.
-constexpr std::uint64_t kReadyFrames = 300;
+constexpr std::uint64_t kReadyFrames = 600;
 std::string g_opening;
 std::uint64_t g_opened_at = 0;
 
@@ -213,7 +213,8 @@ void note_goals() {
     char seen[16];
     std::snprintf(seen, sizeof seen, "%u %u", now[0], now[1]);
     unsigned before[2];
-    const bool known = get_value("match.seen", value) && std::sscanf(value.c_str(), "%u %u", &before[0], &before[1]) == 2;
+    const bool known = get_value("match.seen", value) && (std::sscanf(value.c_str(), "%u %u", &before[0], &before[1]) == 2 ||
+                       (value.size() == 4 && std::sscanf(value.c_str(), "%2u%2u", &before[0], &before[1]) == 2));  // as the first states had it
     if (known && value == seen) return;
     bool increased[2] = {}, reset = !known;
     if (known) {
@@ -263,13 +264,13 @@ void fix_index() {
     if (looked) return;
     looked = true;
     const char *path = std::getenv("PS2_MENU_INDEX");
-    if (!path) return;
+    if (!path || !std::getenv("PS2_MENU_SCRIPT")) return;
     std::ifstream in(path, std::ios::binary);
     const std::string both((std::istreambuf_iterator<char>(in)), {});
     const std::size_t half = both.size() / 2u;
     char *const ram = reinterpret_cast<char *>(g_ram), *const end = ram + 0x2000000u;
     int found = 0;
-    if (half)
+    if (half >= 32u && both.size() % 2u == 0 && both.compare(0, 4, "VivF") == 0 && both.compare(half, 12, both, 0, 12) == 0)  // two indexes of as many files
         for (char *at = ram; (at = std::search(at, end, both.begin(), both.begin() + static_cast<std::ptrdiff_t>(half))) != end; at += half, ++found)
             std::memcpy(at, both.data() + half, half);
     std::fprintf(stderr, "[menu-test] index %s\n", found ? "changed" : "not found");
@@ -336,6 +337,9 @@ bool command(const std::string &text, std::string &answer) {
 void frame() {
     fix_index();
     note_goals();
+    static std::uint64_t last = 0;
+    if (frame_count() != last + 1u) g_opening.clear();  // a state was loaded: another screen may be open now
+    last = frame_count();
     if (!g_opening.empty() && frame_count() > g_opened_at + kReadyFrames) {
         trouble(g_opening, "A mod's screen (" + g_opening + ") stopped. Close the game, then turn that mod off or update it.");
         g_opening.clear();

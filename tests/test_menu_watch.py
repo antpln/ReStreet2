@@ -47,20 +47,25 @@ class Watch(unittest.TestCase):
         self.assertFalse(s.fits(self.resident({"menus": {"screens": {"a": 1}}})))
 
     def test_a_mistake_is_said_and_the_next_change_tried(self):
-        self.content.write_text("1"); said, runs = [], []
+        self.content.write_text("1"); said, runs, kept = [], [], []
 
         def run(*args, **options):
             runs.append(options["session"])
+            if len(runs) == 5: kept.append(options["session"].was)
+            options["session"].was = (len(runs), b"")
             if len(runs) == 2: raise ValueError("content.json: a mistake")
+            if len(runs) == 3: return {"ok": False, "why": menu_test.LOST}
+            if len(runs) == 4: self.content.write_text("saved while the game ran")
             return {"ok": True, "why": ""}
 
         def wait(_):
-            if len(runs) == 3: raise KeyboardInterrupt
+            if len(runs) >= 5: raise KeyboardInterrupt
             self.content.write_text("1" * (len(runs) + 1))
         with mock.patch.object(menu_test, "run", run), mock.patch.object(menu_test.paths, "HOME", self.mod.parent), self.assertRaises(KeyboardInterrupt):
             menu_test.watch([], self.mod.parent / "out", [self.mod], say=said.append, wait=wait)
-        self.assertEqual([s.split()[0] for s in said], ["ok", "error", "ok"])
-        self.assertEqual(len(set(map(id, runs))), 1)  # one session for all
+        self.assertEqual([s.split()[0] for s in said], ["ok", "error", "ok", "ok"])
+        self.assertEqual((len(runs), len(set(map(id, runs)))), (5, 1))  # the lost one again, and the one saved over while it ran
+        self.assertEqual(kept, [None])  # that one starts the game
 
     def test_what_the_player_would_be_told_fails_a_test(self):
         text = "[menu] TROUBLE Mod a: b was not kept: too long\n[menu-test] PASS 3 steps"

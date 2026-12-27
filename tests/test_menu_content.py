@@ -555,6 +555,9 @@ class Together(unittest.TestCase):
             with self.assertRaisesRegex(M.MenuError, "b and a both change the text 'Resume' of r_0 in the menu f_INGAME_i_0200"): menus(words="Resume").finish()
         with tempfile.TemporaryDirectory() as t: menus().finish()  # other words
         with tempfile.TemporaryDirectory() as t: menus({"a"}, "Resume").finish()  # b says it goes on top of a
+        with tempfile.TemporaryDirectory() as t:  # a says so, but b comes later
+            m = menus((), "Resume"); m.packs[0].declared = {"b"}
+            with self.assertRaisesRegex(M.MenuError, "both change"): m.finish()
 
     def test_replace_inline_labels_preserves_variable_lookups(self):
         from test_aptfile import I
