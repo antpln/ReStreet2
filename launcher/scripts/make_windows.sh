@@ -7,6 +7,7 @@
 #
 #   sh scripts/make_windows.sh                    # everything; resources already present are kept (REFRESH=1 fetches again)
 #   RESTREET_TAG=HEAD sh scripts/make_windows.sh  # bundle the current commit instead of restreet-tag.txt (testing)
+#   NSIS_COMPRESSION=none sh scripts/make_windows.sh  # a big installer in seconds (testing)
 #
 # Needs: Rust (MSVC toolchain), Node, Git for Windows; WebView2 is part of Windows 10 and 11 (the installer fetches it if not).
 set -eu
@@ -24,7 +25,7 @@ sh "$here/scripts/stage_restreet.sh" ${RESTREET_TAG:+"$RESTREET_TAG"}
 cd "$here"
 if [ -x node_modules/.bin/tauri ]; then tauri="node_modules/.bin/tauri"
 else npm install --no-audit --no-fund; tauri="node_modules/.bin/tauri"; fi
-config='{"bundle":{"resources":{"../resources/python/":"python/","../resources/restreet/":"restreet/"}}}'
+config='{"bundle":{"resources":{"../resources/python/":"python/","../resources/restreet/":"restreet/"},"windows":{"nsis":{"compression":"'"${NSIS_COMPRESSION:-lzma}"'"}}}}'
 $tauri build --bundles nsis --config "$config"
 
 mkdir -p "$here/dist"

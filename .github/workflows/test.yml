@@ -1,4 +1,4 @@
-name: test
+name: test  # Linux and Windows; macos.yml has the Mac jobs
 on:
   push:
     branches: [main]  # other branches: open a pull request
@@ -22,9 +22,17 @@ concurrency:
   group: test-${{ inputs.runtime_ref != '' && github.run_id || github.ref }}
   cancel-in-progress: true
 
+# Jobs a launcher waits for before it offers a commit of main, by name (tools/runtimes.py REQUIRED_CHECKS; launchers already installed have the
+# names too): test, engine, launcher-linux, launcher-windows. The last three only gather the jobs that do the work, side by side.
 env:
   RESTREET_TAG: ${{ inputs.runtime_ref || 'HEAD' }}
   RESTREET_EXPECT_COMMIT: ${{ inputs.runtime_commit }}
+  # Installers for players (a release calls this workflow) are optimized and compressed fully, from fresh downloads. The others are only tested.
+  REFRESH: ${{ inputs.runtime_ref != '' && '1' || '0' }}
+  NSIS_COMPRESSION: ${{ inputs.runtime_ref != '' && 'lzma' || 'none' }}
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 300M
 
 jobs:
   # The launcher checks every main SHA. Limit jobs by path only on pull requests.
@@ -52,19 +60,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get update && sudo apt-get install -y clang python3-numpy python3-pil python3-cryptography
+      - run: sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y clang python3-numpy python3-pil python3-cryptography
       - run: ./restreet test
-  # the Python suite alone on Windows and macOS, verbose, with a stack dump if a test hangs
-  test-platforms:
+  # the Python suite on Windows; run_tests.py prints the stacks of a test that hangs
+  test-windows:
     needs: changes
     if: needs.changes.outputs.python == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-15]
-    name: test-${{ matrix.os == 'macos-15' && 'macos' || 'windows' }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -73,7 +76,7 @@ jobs:
           cache: pip
           cache-dependency-path: .github/workflows/test.yml
       - run: python -m pip install numpy pillow cryptography
-      - run: python -B -c "import faulthandler, unittest; faulthandler.dump_traceback_later(600, exit=True); unittest.main(module=None, argv=['test', 'discover', '-s', 'tests', '-v'])"
+      - run: python -B restreet test -v
   # game/hooks.inc with the compiler Windows players get (tools/toolchain.py pins the same release): it may only use what Windows' C library has
   hooks-windows:
     needs: changes
@@ -94,71 +97,100 @@ jobs:
           tar xf mingw.tar.xz
           echo "RESTREET_HOOKS_CXX=$RUNNER_TEMP/$name/bin/x86_64-w64-mingw32-clang++" >> "$GITHUB_ENV"
       - run: python3 -B tests/test_hooks.py -v
-  engine:
+  # Every engine test that needs no game, disc or graphics chip. The slowest ones time their threads and must have a machine to themselves
+  # (RUN_SERIAL in engine/CMakeLists.txt), so they get machines of their own; "rest" runs all that is not named here, new tests too.
+  engine-tests:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: rest, targets: eerecomp ps2runtime ps2tests, tests: -E '^(ps2netplaytest|ps2queuestresstest|ps2tilelisttest|ps2striplisttest)$' }
+          - { part: netplay, targets: ps2netplaytest ps2queuestresstest, tests: -R '^(ps2netplaytest|ps2queuestresstest)$' }
+          - { part: tile lists, targets: ps2tilelisttest, tests: -R '^ps2tilelisttest$' }
+          - { part: strip lists, targets: ps2striplisttest, tests: -R '^ps2striplisttest$' }
+    name: engine-tests (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v5
         with:
           path: engine/third_party/wgpu-native
           key: wgpu-linux-${{ hashFiles('engine/scripts/fetch_wgpu.sh') }}
-      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build libsdl2-dev unzip curl
+      - uses: actions/cache/restore@v5
+        with:
+          path: .ccache
+          key: ccache-linux-${{ github.sha }}
+          restore-keys: ccache-linux-
+      - run: sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y clang cmake ninja-build ccache libsdl2-dev unzip curl
       - run: sh engine/scripts/fetch_wgpu.sh
-      - run: cmake -S engine -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="-ffp-contract=off"
-      - run: cmake --build b --target eerecomp ps2runtime ps2tests -j 4
-      - run: ctest --test-dir b --output-on-failure -j 4  # every engine test that needs no game, disc or graphics chip
-      - run: for f in main window quickmenu keymap stretch crash; do clang++ -std=gnu++20 -fsyntax-only -DPS2_GPU -DPS2_WINDOW -Iengine/runtime/include -Iengine/runtime/src -Iengine/host -Iengine/recomp -Iengine/third_party/wgpu-native/include -I/usr/include/SDL2 engine/host/$f.cpp; done
-  engine-macos:
-    needs: changes
-    if: needs.changes.outputs.engine == 'true'
-    runs-on: macos-15  # Apple Silicon
-    timeout-minutes: 60
+      - run: cmake -S engine -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_FLAGS="-ffp-contract=off"
+      - run: cmake --build b --target ${{ matrix.targets }} -j 4 && ccache -s
+      - uses: actions/cache/save@v5  # pull requests read what main saved
+        if: matrix.part == 'rest' && github.event_name != 'pull_request'
+        continue-on-error: true
+        with:
+          path: .ccache
+          key: ccache-linux-${{ github.sha }}
+      - run: ctest --test-dir b --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
+      - if: matrix.part == 'rest'
+        run: for f in main window quickmenu keymap stretch crash; do clang++ -std=gnu++20 -fsyntax-only -DPS2_GPU -DPS2_WINDOW -Iengine/runtime/include -Iengine/runtime/src -Iengine/host -Iengine/recomp -Iengine/third_party/wgpu-native/include -I/usr/include/SDL2 engine/host/$f.cpp; done
+  engine:
+    needs: [changes, engine-tests]
+    if: ${{ !cancelled() && needs.changes.outputs.engine != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
-      - run: brew install cmake ninja sdl2
-      - run: sh engine/scripts/fetch_wgpu.sh
-      - run: cmake -S engine -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="-ffp-contract=off"
-      - run: cmake --build b --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2lobbylinktest ps2pacetest ps2hwprobe ps2stateidtest ps2saveexttest ps2graphicstest ps2discinputtest ps2padtest -j 4
-      - run: b/ps2netplaytest
-        env:
-          PS2_NETPLAY_NO_TIMING: 1  # the 3-core runner cannot pace every test match at once
-      - run: b/ps2codeentrytest
-      - run: b/ps2lobbylinktest
-      - run: b/ps2stateidtest
-      - run: b/ps2saveexttest tests/data/save-extension-sample.json
-      - run: b/ps2graphicstest
-      - run: b/ps2discinputtest
-      - run: b/ps2padtest
-      - run: b/ps2pacetest
-      - run: b/ps2hwprobe || true  # the GPU features the card path asks for, on Metal (informational: the runner's GPU is virtual)
-      - run: for f in main window quickmenu keymap stretch crash; do clang++ -std=gnu++20 -fsyntax-only -DPS2_GPU -DPS2_WINDOW -Iengine/runtime/include -Iengine/runtime/src -Iengine/host -Iengine/recomp -Iengine/third_party/wgpu-native/include $(sdl2-config --cflags) engine/host/$f.cpp; done
-      - run: python3 -m pip install --break-system-packages numpy pillow cryptography && ./restreet test
-  launcher-linux:
+      - run: test "${{ needs.engine-tests.result }}" = success
+  launcher-linux-tests:
     needs: changes
     if: needs.changes.outputs.launcher == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: launcher/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}  # up to 900 MB each of the repository's 10 GB: pull requests read main's
       - uses: actions/cache@v5
         with:
-          path: |
-            engine/third_party
-            ~/.npm
-          key: deps-linux-${{ hashFiles('tools/toolchain.py', 'engine/scripts/fetch_wgpu.sh', 'launcher/package-lock.json') }}
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libudev-dev librsvg2-dev patchelf libayatana-appindicator3-dev file xvfb
+          path: ~/.npm
+          key: npm-linux-${{ hashFiles('launcher/package-lock.json') }}
+      - run: sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev libudev-dev librsvg2-dev patchelf libayatana-appindicator3-dev file xvfb
+      - run: cd launcher/src-tauri && cargo test --locked
+      - run: cd launcher && npm ci && npm run check-ui && npm test
+  launcher-linux-app:
+    needs: changes
+    if: needs.changes.outputs.launcher == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      # link-time optimization of the launcher is only for players' installers (rust-cache keeps one cache for each setting)
+      - if: inputs.runtime_ref == ''
+        shell: bash
+        run: printf 'CARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\n' >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}  # up to 900 MB each of the repository's 10 GB: pull requests read main's
+      - uses: actions/cache@v5
+        with:
+          path: ~/.npm
+          key: npm-linux-${{ hashFiles('launcher/package-lock.json') }}
+      - run: sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev libudev-dev librsvg2-dev patchelf libayatana-appindicator3-dev file xvfb
+      - uses: actions/cache@v5
+        if: inputs.runtime_ref == ''
+        with:
+          path: launcher/resources/python
+          key: python-linux-${{ hashFiles('launcher/scripts/fetch_python.sh') }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: cd launcher/src-tauri && cargo test --locked
-      - run: cd launcher && npm ci && npm run check-ui && npm test
-      - run: cd launcher && BUNDLES=appimage sh scripts/make_linux.sh
+      - run: cd launcher && npm ci && BUNDLES=appimage sh scripts/make_linux.sh
       - name: Audit the runtime extracted from the AppImage
         run: |
           app=$(realpath launcher/dist/*.AppImage)
@@ -173,41 +205,83 @@ jobs:
       # the real app finds its bundled Python and restreet and runs them (launcher/src-tauri/src/commands.rs self_check)
       - run: |
           app=$(ls launcher/dist/*.AppImage)
-          RESTREET_DATA="$RUNNER_TEMP/data" RESTREET_LAUNCHER_SELF_CHECK="$RUNNER_TEMP/check.json" APPIMAGE_EXTRACT_AND_RUN=1 timeout 300 xvfb-run -a "$app" || true
+          RESTREET_DATA="$RUNNER_TEMP/data" RESTREET_LAUNCHER_SELF_CHECK="$RUNNER_TEMP/check.json" APPIMAGE_EXTRACT_AND_RUN=1 NO_AT_BRIDGE=1 timeout 300 dbus-run-session -- xvfb-run -a "$app" || true
           cat "$RUNNER_TEMP/check.json"
           python3 -c "import json,sys; r=json.load(open(sys.argv[1])); assert r['restreet']['bundled'] and r['version']['ok'] and r['doctor']['result']['items'], r" "$RUNNER_TEMP/check.json"
-      # what setup downloads on Linux (tools/toolchain.py: Zig's clang++, SDL2, wgpu-native) builds and runs the engine's tests,
-      # with the launcher's Python, cmake and ninja: no compiler or SDL2 of the runner
+  # what setup downloads on Linux (tools/toolchain.py: Zig's clang++, SDL2, wgpu-native) builds and runs the engine's tests,
+  # with the launcher's Python, cmake and ninja: no compiler or SDL2 of the runner
+  launcher-linux-toolchain:
+    needs: changes
+    if: needs.changes.outputs.launcher == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [netplay, rest]  # the netplay test alone takes as long as building the rest
+    name: launcher-linux-toolchain (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: engine/third_party
+          key: toolchain-linux-${{ hashFiles('tools/toolchain.py', 'engine/scripts/fetch_wgpu.sh') }}
+      - uses: actions/cache@v5
+        if: inputs.runtime_ref == ''
+        with:
+          path: launcher/resources/python
+          key: python-linux-${{ hashFiles('launcher/scripts/fetch_python.sh') }}
+      - run: sh launcher/scripts/fetch_python.sh --if-changed
       - run: |
           export PATH="$PWD/launcher/resources/python/bin:$PATH" RESTREET_TOOLCHAIN=own
           python3 tools/toolchain.py
           args=$(cd tools && python3 -c "import toolchain; print(' '.join(toolchain.cmake_args()))")
           echo "$args" | grep -q zig-cc
           cmake -S engine -B zb -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-ffp-contract=off" $args
-          cmake --build zb --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2lobbylinktest ps2padtest -j 4
-          zb/ps2netplaytest && zb/ps2codeentrytest && zb/ps2lobbylinktest && zb/ps2padtest
+          if [ "${{ matrix.part }}" = netplay ]; then
+            cmake --build zb --target ps2netplaytest -j 4
+            zb/ps2netplaytest
+            exit
+          fi
+          cmake --build zb --target eerecomp ps2runtime ps2codeentrytest ps2lobbylinktest ps2padtest -j 4
+          zb/ps2codeentrytest && zb/ps2lobbylinktest && zb/ps2padtest
           t=engine/third_party
           # compiled to an object (Zig's clang++ cannot do -fsyntax-only: it still renames an output in its cache)
           for f in main window quickmenu keymap stretch crash; do $t/zig-cc/bin/clang++ -std=gnu++20 -c -o "$RUNNER_TEMP/$f.o" -DPS2_GPU -DPS2_WINDOW -Iengine/runtime/include -Iengine/runtime/src -Iengine/host -Iengine/recomp -I$t/wgpu-native/include -I$t/sdl2/include/SDL2 engine/host/$f.cpp; done
-  launcher-windows:
+  launcher-linux:
+    needs: [changes, launcher-linux-tests, launcher-linux-app, launcher-linux-toolchain]
+    if: ${{ !cancelled() && needs.changes.outputs.launcher != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.launcher-linux-tests.result }} ${{ needs.launcher-linux-app.result }} ${{ needs.launcher-linux-toolchain.result }}" = "success success success"
+  launcher-windows-app:
     needs: changes
     if: needs.changes.outputs.launcher == 'true'
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v5
+      # link-time optimization of the launcher is only for players' installers (rust-cache keeps one cache for each setting)
+      - if: inputs.runtime_ref == ''
+        shell: bash
+        run: printf 'CARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\n' >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: launcher/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}  # up to 900 MB each of the repository's 10 GB: pull requests read main's
       - uses: actions/cache@v5
         with:
-          path: |
-            engine/third_party
-            ~/AppData/Local/npm-cache
-          key: deps-windows-${{ hashFiles('tools/toolchain.py', 'engine/scripts/fetch_wgpu.sh', 'launcher/package-lock.json') }}
+          path: ~/AppData/Local/npm-cache
+          key: npm-windows-${{ hashFiles('launcher/package-lock.json') }}
+      - uses: actions/cache@v5
+        if: inputs.runtime_ref == ''
+        with:
+          path: launcher/resources/python
+          key: python-windows-${{ hashFiles('launcher/scripts/fetch_python.sh') }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -233,7 +307,27 @@ jobs:
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "the self-check did not end in 5 minutes" }
           Get-Content $env:RESTREET_LAUNCHER_SELF_CHECK
           python -c "import json,sys; r=json.load(open(sys.argv[1])); assert r['restreet']['bundled'] and r['version']['ok'] and r['doctor']['result']['items'], r" $env:RESTREET_LAUNCHER_SELF_CHECK
-      # what setup downloads on Windows (tools/toolchain.py: llvm-mingw, SDL2, wgpu-native) builds and runs the engine's tests
+  # what setup downloads on Windows (tools/toolchain.py: llvm-mingw, SDL2, wgpu-native) builds and runs the engine's tests
+  launcher-windows-toolchain:
+    needs: changes
+    if: needs.changes.outputs.launcher == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: engine/third_party
+          key: toolchain-windows-${{ hashFiles('tools/toolchain.py', 'engine/scripts/fetch_wgpu.sh') }}
+      - uses: actions/cache@v5
+        if: inputs.runtime_ref == ''
+        with:
+          path: launcher/resources/python
+          key: python-windows-${{ hashFiles('launcher/scripts/fetch_python.sh') }}
+      - run: sh launcher/scripts/fetch_python.sh --if-changed
       - run: |
           py="$PWD/launcher/resources/python"
           export PATH="$PWD/engine/third_party/llvm-mingw/bin:$py:$py/Lib/site-packages/cmake/data/bin:$py/Scripts:$PATH"
@@ -244,42 +338,14 @@ jobs:
           cmake --build wb --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2discinputtest -j 4
           wb/ps2discinputtest.exe
           wb/ps2codeentrytest.exe
-      # the simulated-network timing checks wait too long on Windows (informational until online play is looked at there)
-      - run: wb/ps2netplaytest.exe
+      # the simulated-network timing checks wait too long on Windows (informational until online play is looked at there): two minutes, only for a release or a run by hand
+      - if: github.event_name == 'workflow_dispatch' || inputs.runtime_ref != ''
+        run: wb/ps2netplaytest.exe
         continue-on-error: true
-  launcher-macos:
-    needs: changes
-    if: needs.changes.outputs.launcher == 'true'
-    runs-on: macos-15
-    timeout-minutes: 60
+  launcher-windows:
+    needs: [changes, launcher-windows-app, launcher-windows-toolchain]
+    if: ${{ !cancelled() && needs.changes.outputs.launcher != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: launcher/src-tauri
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: cd launcher/src-tauri && cargo test --locked
-      - run: cd launcher && npm ci && sh scripts/make_dmg.sh
-      - name: Audit and run the app from the disk image
-        run: |
-          mount="$RUNNER_TEMP/ReStreet"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" launcher/dist/*.dmg
-          # A process the app started can keep the volume busy for a moment after it quits. The step's result is
-          # the checks' result, not the cleanup's: the runner is thrown away afterwards.
-          trap 'rc=$?; for i in 1 2 3 4 5; do hdiutil detach -quiet "$mount" && exit $rc; sleep 2; done; hdiutil detach -force "$mount" || true; exit $rc' EXIT
-          app="$mount/ReStreet.app/Contents"
-          python tools/release_package.py audit-bundle "$app/Resources/restreet" "$RESTREET_TAG"
-          export RESTREET_DATA="$RUNNER_TEMP/data" RESTREET_LAUNCHER_SELF_CHECK="$RUNNER_TEMP/check.json"
-          python - "$app/MacOS/restreet-launcher" <<'PYTHON'
-          import json, os, subprocess, sys
-          subprocess.run([sys.argv[1]], check=True, timeout=300)
-          with open(os.environ["RESTREET_LAUNCHER_SELF_CHECK"]) as f:
-              r = json.load(f)
-          assert r["restreet"]["bundled"] and r["version"]["ok"] and r["doctor"]["result"]["items"], r
-          PYTHON
-      - uses: actions/upload-artifact@v6
-        with:
-          name: ReStreet-macos
-          path: launcher/dist/*.dmg
+      - run: test "${{ needs.launcher-windows-app.result }} ${{ needs.launcher-windows-toolchain.result }}" = "success success"

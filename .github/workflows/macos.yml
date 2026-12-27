@@ -1,0 +1,145 @@
+# The Mac jobs, apart from test.yml: GitHub often has no free Mac for many minutes, and gives a job up after 15 (rerun-lost.yml starts it again).
+# A run also cannot be replaced by a newer one while GitHub looks for a Mac for it. Nobody should wait for that to see the other results.
+name: macos
+on:
+  push:
+    branches: [main]  # other branches: open a pull request
+  pull_request:
+    paths-ignore: ["docs/**", "**.md"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      runtime_ref:
+        type: string
+        required: true
+      runtime_commit:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ inputs.runtime_ref != '' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+env:
+  RESTREET_TAG: ${{ inputs.runtime_ref || 'HEAD' }}
+  RESTREET_EXPECT_COMMIT: ${{ inputs.runtime_commit }}
+  # as in test.yml: only a release makes the installer players get
+  REFRESH: ${{ inputs.runtime_ref != '' && '1' || '0' }}
+  DMG_FORMAT: ${{ inputs.runtime_ref != '' && 'UDZO' || 'ULFO' }}
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 300M
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      python: ${{ steps.f.outputs.python || 'true' }}
+      engine: ${{ steps.f.outputs.engine || 'true' }}
+      launcher: ${{ steps.f.outputs.launcher || 'true' }}
+    steps:
+      - uses: dorny/paths-filter@v4
+        id: f
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            python: [restreet, versions.json, "tools/**", "tests/**", "game/**", "examples/**", .github/workflows/macos.yml]
+            engine: ["engine/**", tools/toolchain.py, .github/workflows/macos.yml]
+            launcher: ["launcher/**", "engine/**", tools/toolchain.py, tools/release_package.py, release-key.pub, restreet, versions.json, .github/workflows/macos.yml]
+  # Python and engine tests in one job: each job more is one more Mac to wait for.
+  tests-macos:
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || needs.changes.outputs.engine == 'true'
+    runs-on: macos-15  # Apple Silicon
+    timeout-minutes: 25
+    env:
+      ENGINE: ${{ needs.changes.outputs.engine }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install --break-system-packages numpy pillow cryptography
+      - run: python3 -B restreet test -v
+      - if: env.ENGINE == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: .ccache
+          key: ccache-macos-${{ github.sha }}
+          restore-keys: ccache-macos-
+      - if: env.ENGINE == 'true'
+        run: brew install cmake ninja sdl2 ccache
+      - if: env.ENGINE == 'true'
+        run: sh engine/scripts/fetch_wgpu.sh
+      - if: env.ENGINE == 'true'
+        run: cmake -S engine -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_FLAGS="-ffp-contract=off"
+      - if: env.ENGINE == 'true'
+        run: cmake --build b --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2lobbylinktest ps2pacetest ps2hwprobe ps2stateidtest ps2saveexttest ps2graphicstest ps2discinputtest ps2padtest -j 4 && ccache -s
+      - uses: actions/cache/save@v5
+        if: env.ENGINE == 'true' && github.event_name != 'pull_request'
+        continue-on-error: true
+        with:
+          path: .ccache
+          key: ccache-macos-${{ github.sha }}
+      - if: env.ENGINE == 'true'
+        run: b/ps2pacetest
+      - if: env.ENGINE == 'true'
+        run: ctest --test-dir b --output-on-failure --no-tests=error -j 3 -R '^ps2(netplay|codeentry|lobbylink|stateid|saveext|graphics|discinput|pad)test$'
+        env:
+          PS2_NETPLAY_NO_TIMING: 1  # the 3-core runner cannot pace every test match at once
+      - if: env.ENGINE == 'true'
+        run: for f in main window quickmenu keymap stretch crash; do clang++ -std=gnu++20 -fsyntax-only -DPS2_GPU -DPS2_WINDOW -Iengine/runtime/include -Iengine/runtime/src -Iengine/host -Iengine/recomp -Iengine/third_party/wgpu-native/include $(sdl2-config --cflags) engine/host/$f.cpp; done
+      # the GPU features the card path asks for, on Metal (informational: the runner's GPU is virtual), so no pull request waits for it
+      - if: env.ENGINE == 'true' && github.event_name != 'pull_request'
+        run: b/ps2hwprobe || true
+  launcher-macos:
+    needs: changes
+    if: needs.changes.outputs.launcher == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      # link-time optimization of the launcher is only for players' installers (rust-cache keeps one cache for each setting)
+      - if: inputs.runtime_ref == ''
+        shell: bash
+        run: printf 'CARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\n' >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}  # up to 900 MB each of the repository's 10 GB: pull requests read main's
+      - uses: actions/cache@v5
+        if: inputs.runtime_ref == ''
+        with:
+          path: launcher/resources/python
+          key: python-macos-${{ hashFiles('launcher/scripts/fetch_python.sh') }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: cd launcher/src-tauri && cargo test --locked
+      - run: cd launcher && npm ci && sh scripts/make_dmg.sh
+      - name: Audit and run the app from the disk image
+        run: |
+          mount="$RUNNER_TEMP/ReStreet"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" launcher/dist/*.dmg
+          # A process the app started can keep the volume busy for a moment after it quits. The step's result is
+          # the checks' result, not the cleanup's: the runner is thrown away afterwards.
+          trap 'rc=$?; for i in 1 2 3 4 5; do hdiutil detach -quiet "$mount" && exit $rc; sleep 2; done; hdiutil detach -force "$mount" || true; exit $rc' EXIT
+          app="$mount/ReStreet.app/Contents"
+          python tools/release_package.py audit-bundle "$app/Resources/restreet" "$RESTREET_TAG"
+          export RESTREET_DATA="$RUNNER_TEMP/data" RESTREET_LAUNCHER_SELF_CHECK="$RUNNER_TEMP/check.json"
+          python - "$app/MacOS/restreet-launcher" <<'PYTHON'
+          import json, os, subprocess, sys
+          subprocess.run([sys.argv[1]], check=True, timeout=300)
+          with open(os.environ["RESTREET_LAUNCHER_SELF_CHECK"]) as f:
+              r = json.load(f)
+          assert r["restreet"]["bundled"] and r["version"]["ok"] and r["doctor"]["result"]["items"], r
+          PYTHON
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ReStreet-macos
+          path: launcher/dist/*.dmg
