@@ -162,7 +162,7 @@ Turns vibration on or off. The program sets all four pads, whichever is named. C
 
 ### `createpitch?sub=acceptchanges`
 
-Keeps the changes on trial.
+Keeps the changes on trial. Confirmed in the running game.
 
 ### `createpitch?sub=camera`
 
@@ -173,7 +173,7 @@ Looks at another part of the pitch. Confirmed in the running game.
 
 ### `createpitch?sub=cancel`
 
-Ends the editor and drops the changes.
+Ends the editor and drops the changes, also those that acceptchanges kept. Confirmed in the running game.
 
 ### `createpitch?sub=clearActivePitch`
 
@@ -185,14 +185,14 @@ Meant to drop the changes on trial. In the running game a surface set with edit 
 
 ### `createpitch?sub=config`
 
-Changes what the pad does in the editor.
+Changes what the pad does in the editor. The game's own screens sent it in the running game; what it did could not be seen.
 
 - Arguments:
   - `mode`: view to look round, edit to change things
 
 ### `createpitch?sub=country`
 
-Chooses the country of a pitch.
+Chooses the country of a pitch. The game's own screens sent it in the running game; what it did could not be seen.
 
 - Arguments:
   - `country`: row of the country, from 0
@@ -305,11 +305,11 @@ Whether a pitch is the home of a team of Rule the Street. Confirmed in the runni
 
 ### `createpitch?sub=loadchar`
 
-Loads the player figure again after the pitch editor. Known from the screens only.
+Loads the player figure again after the pitch editor. The game's own screens sent it in the running game; what it did could not be seen. Known from the screens only.
 
 ### `createpitch?sub=purgechar`
 
-Frees the memory of the player figure before the pitch editor is loaded. Known from the screens only.
+Frees the memory of the player figure before the pitch editor is loaded. The game's own screens sent it in the running game; what it did could not be seen. Known from the screens only.
 
 ### `createpitch?sub=randomize`
 
@@ -378,7 +378,7 @@ Chooses the place to work on. Confirmed in the running game.
 
 ### `createplayer?sub=setPlayerNumber`
 
-Sets the shirt number of the chosen player.
+Sets the shirt number of the chosen player. The game's own screens sent it in the running game; what it did could not be seen.
 
 - Arguments:
   - `playerNumber`: the number
@@ -521,7 +521,7 @@ Which presenter is set. Confirmed in the running game.
 
 ### `eatrax?sub=SetCustomPlaylist`
 
-Tells the music player to take the custom playlist over. Known from the screens only.
+Tells the music player to take the custom playlist over. Known from the screens only. Confirmed in the running game.
 
 ### `eatrax?sub=SetDJ`
 
@@ -562,7 +562,7 @@ What is playing now. Confirmed in the running game.
 
 ### `eatrax?sub=exitnotify`
 
-Tells the music player that the playlist screen is being left. Known from the screens only.
+Tells the music player that the playlist screen is being left. The game's own screens sent it in the running game; what it did could not be seen. Known from the screens only.
 
 ### `eatrax?sub=getcustomtrax`
 
@@ -700,7 +700,7 @@ Works out a colour for the colour picker. Confirmed in the running game.
 
 ### `EditAvatar?sub=acceptchanges`
 
-Keeps the changes on trial.
+Keeps the changes on trial. The game's own screens sent it in the running game; what it did could not be seen.
 
 ### `EditAvatar?sub=camera`
 
@@ -722,11 +722,11 @@ Meant to drop the changes on trial of one part. In the running game a shirt set 
 
 ### `EditAvatar?sub=destroy`
 
-Removes the figure from the screen.
+Removes the figure from the screen. The game's own screens sent it in the running game; what it did could not be seen.
 
 ### `EditAvatar?sub=done`
 
-Ends the editor and keeps the player. Known from the screens only.
+Ends the editor and keeps the player. Known from the screens only. Confirmed in the running game.
 
 ### `EditAvatar?sub=edit`
 
@@ -879,7 +879,7 @@ Chooses the colour of the badge. Confirmed in the running game.
 
 ### `EditAvatar?sub=snapshot`
 
-Takes the picture of the player that the lists show. Known from the screens only.
+Takes the picture of the player that the lists show. Known from the screens only. Confirmed in the running game.
 
 ## gameplay
 
@@ -1096,7 +1096,7 @@ Tells the memory card part that the start of the game is over and play may begin
 
 ### `MiniGame?sub=gameStatsOverlayDone`
 
-Tells the juggling game that the player has read the result. Known from the screens only.
+Tells the juggling game that the player has read the result. The game's own screens sent it in the running game; what it did could not be seen. Known from the screens only.
 
 ### `MiniGame?sub=getLastGameStats`
 
@@ -1161,7 +1161,7 @@ Whether more than one plays. Confirmed in the running game.
 
 ### `MiniGame?sub=restart`
 
-Starts the juggling game again.
+Starts the juggling game again. Confirmed in the running game.
 
 ### `MiniGame?sub=setupGame`
 
