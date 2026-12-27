@@ -1,11 +1,12 @@
 """A mod's own pictures in its menus: a PNG of the mod's folder as one of the game's packages of a single picture.
 
   p = load(where, find, name, PART)       checks and reads it; find(where, name) gives the path, or says why there is none
-  archive.put(package(archive, key, p))   the package other screens import "Picture" from
+  archive.put(package(archive, key, p))   the package a screen loads into a clip of its own
   archive.put(background(archive, key, p))  the same as a background the screen manager can load
 
 Nothing is made by hand but the picture: the shape (a quad with one texture over all of it) is the one the game's own arrows and backgrounds
-have, each a package with nothing else in it. So a picture is there as soon as its screen is, and needs no command. Every picture has a
+have, each a package with nothing else in it. A screen loads a picture into a clip that is there, as the game does its button icons. It does
+not import it: the game puts an imported package that arrives late into a clip that does not exist, and writes to address 0. Every picture has a
 package of its own, named by its mod and its path: two mods can both have a logo.png. Shown in game 2026-12-27.
 """
 from __future__ import annotations
@@ -128,16 +129,16 @@ def fitted(shapes: bytes, bounds, size) -> bytes:
 
 def package(archive, name: str, im):
     s = _filled(archive, DONOR, name, im)
-    s.movie.characters.append(A.Sprite([[A.Place(A.Place.CHARACTER | A.Place.MATRIX, 1, SHAPE)]]))
-    s.movie.frames = [[A.Action([actionscript.I("stop"), actionscript.I("end")])]]
-    s.movie.exports, s.movie.imports = [["Picture", len(s.movie.characters) - 1]], []
+    left, top, _, _ = s.movie.characters[SHAPE].bounds
+    s.movie.frames = [[A.Place(A.Place.CHARACTER | A.Place.MATRIX, 1, SHAPE, x=-left, y=-top)]]  # its corner at 0, 0
+    s.movie.exports, s.movie.imports = [], []
     return s
 
 
-def bounds(archive) -> tuple:
-    """x, y, width and height of the shape of a package."""
+def side(archive) -> tuple:
+    """Width and height of what a package shows."""
     left, top, right, bottom = archive.read(DONOR).movie.characters[SHAPE].bounds
-    return left, top, right - left, bottom - top
+    return right - left, bottom - top
 
 
 def background(archive, name: str, im):

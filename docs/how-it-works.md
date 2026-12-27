@@ -169,6 +169,8 @@ and answered with what is written there.
 - **Pictures of a package.** A shape's number in the movie leads to an object in the `.o` member, whose symbols name a picture of the `.ssh` member (`SHAPENAME=1,1`). In a package
   of one shape `.data` begins with a 4x4 matrix from places in the shape to pixels of the picture, scales on the diagonal and the start in the last row. Compared in six
   packages, and shown by giving the arrow's shape pictures of other sizes in game (2026-12-27, `tools/menu_pictures.py`).
+- **Late packages.** A package a screen imports that is not loaded yet can end up in a clip that does not exist, with writes to address 0. A file loaded into a named clip
+  (`command("ps2_Cross.swf", clip)`, as the button icons do) does not: with mods' pictures loaded so, the first 256 bytes of memory stayed the same over 16 openings (2026-12-27).
 - **Left over.** Screens send `profile?...` and `ingame?sub=forfeit`, but the program has no such names. `mc?cmd=savegameexists` and the `eatrax` commands `chyronpos` and
   `chyronstate` are known and do nothing.
 

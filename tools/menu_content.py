@@ -890,10 +890,11 @@ def image_size(p: dict, im) -> tuple:
 
 
 def image(fe, movie, depth, name, pack, p):
-    im, (left, top, wide, high) = pack.images[p["image"], menu_pictures.PART], menu_pictures.bounds(fe)
-    width, height = image_size(p, im)
-    sx, sy = width / wide, height / high
-    return place(depth, character(movie, "Picture", pack.image_name(p["image"])), p["x"] - left * sx, p["y"] - top * sy, name, None, (sx, 0.0, 0.0, sy))
+    """An empty clip `image` the picture is loaded into (the second frame does), in one that has its place, size and _visible."""
+    (wide, high), (width, height) = menu_pictures.side(fe), image_size(p, pack.images[p["image"], menu_pictures.PART])
+    movie.characters.append(A.Sprite([[]])); empty = len(movie.characters) - 1
+    movie.characters.append(A.Sprite([[place(1, empty, 0, 0, "image")]]))
+    return place(depth, len(movie.characters) - 1, p["x"], p["y"], name, None, (width / wide, 0.0, 0.0, height / high))
 
 
 # A flat quad for bars and marks, and the arrow of the game's scroll bar. Each in a small package of its own, as the pictures are.
@@ -1021,12 +1022,14 @@ def new_screen(fe, pack: Pack, key: str, d: dict):
     ends = (wide - 45 if columns > 1 else r["value_x"] - r["x"])  # where a value ends, from its row; the next column's button is behind it
     if any(k in i for i in listed for k in VALUES):
         for k, (x, y) in enumerate(places): field(f"modValue{k}", x + ends - 200, y - 14, 200, 22, "right", 0xFFB22222, 1, f"modValueText{k}")
-    rooms = []
+    rooms, loads = [], ""
     for n, p in enumerate(q for p in d.get("parts", []) for q in (card(p) if "card" in p else [p])):
         rooms.append("0")
         if "picture" in p:
             first.append(picture(m, top, f"modPicture{n}", next(iter(p["picture"])), p["x"], p["y"], p.get("width", 64), p.get("height", p.get("width", 64)))); top += 1
-        elif "image" in p: first.append(image(fe, m, top, f"modImage{n}", pack, p)); top += 1
+        elif "image" in p:
+            first.append(image(fe, m, top, f"modImage{n}", pack, p)); top += 1
+            loads += f'command("{pack.image_name(p["image"])}.swf", modImage{n}.image); '
         elif "bar" in p:
             first.append(bar(m, top, f"modBar{n}", p["x"], p["y"], p.get("width", 160), p.get("height", 14), colour("", p.get("colour", "#ffcc00")), colour("", p.get("back", "#000000a0")))); top += 1
         else:
@@ -1076,7 +1079,7 @@ modStart();
     if during: first.append(place(top, heading.character, heading.x, heading.y, "modHeading"))
     first.append(A.Action(compiled(f"menus.screens.{key}", m, script)))
     if len(m.frames) < 2: m.frames.append([])
-    m.frames[1].append(A.Action(actionscript.compile_script(m, 'modDraw(); command("mod?sub=ready", modHere);')))  # the rows are there from the second frame on
+    m.frames[1].append(A.Action(actionscript.compile_script(m, loads + 'modDraw(); command("mod?sub=ready", modHere);')))  # the rows are there from the second frame on
     m.frames[-1].append(A.Action([actionscript.I("stop"), actionscript.I("end")]))
     return s
 

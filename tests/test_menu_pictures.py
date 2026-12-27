@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tools" / "apt"), str(ROOT / "tests")]
 import aptfile as A  # noqa: E402
 import archive  # noqa: E402
+import decompile  # noqa: E402
 import menu_content as M  # noqa: E402
 import menu_pictures as P  # noqa: E402
 import mod_content  # noqa: E402
@@ -126,7 +127,7 @@ class Building(Base):
         pack = self.pack(); s = P.package(Front(), "p", pack.images["pictures/logo.png", P.PART])
         out = self.decoded(s); self.assertEqual(out.size, (104, 64))
         self.assertEqual((out.getpixel((40, 30))[:3], out.getpixel((40, 30))[3] >= 254, out.getpixel((2, 2))[3]), ((250, 200, 0), True, 0))
-        self.assertEqual(s.movie.exports[0][0], "Picture")
+        corner = s.movie.frames[0][0]; self.assertEqual((corner.x + BOUNDS[0], corner.y + BOUNDS[1]), (0, 0))
         x, _, _, _, _, y, *_, tx, ty, _, _ = struct.unpack_from("<16f", s.shapes, 64)  # the quad's corners lead to those of the texture
         self.assertEqual([round(v, 3) for v in (x * -10 + tx, y * -20 + ty, x * 30 + tx, y * 20 + ty)], [0, 0, 104, 64])
         self.assertEqual(s.shapes[128:], object_file()[128:])
@@ -147,9 +148,12 @@ class Building(Base):
         self.picture()
         parts = [{"image": "pictures/logo.png", "x": 100, "y": 50}, {"image": "pictures/logo.png", "x": 100, "y": 50, "width": 128}, {"image": "pictures/logo.png", "x": 100, "y": 50, "height": 8}, {"image": "pictures/logo.png", "x": 0, "y": 0, "width": 640, "height": 480}]
         pack = self.pack("a", None, *parts); s = M.new_screen(Front(), pack, "s", pack.screens["s"])
-        self.assertEqual([i[:2] for i in s.movie.imports].count([pack.image_name("pictures/logo.png"), "Picture"]), 1)
+        name = pack.image_name("pictures/logo.png")
+        self.assertFalse([i for i in s.movie.imports if i[0] == name])  # an import that arrives late is written to address 0
+        script = "\n".join(x for i in s.movie.frames[1] if isinstance(i, A.Action) for x in decompile.script(s.movie, i.code))
+        for k in range(4): self.assertIn(f'command("{name}.swf", modImage{k}.image);', script)
         placed = [i for i in s.movie.frames[0] if isinstance(i, A.Place) and (i.name or "").startswith("modImage")]
-        def box(i): return [round(v, 3) for v in (i.x + i.matrix[0] * BOUNDS[0], i.y + i.matrix[3] * BOUNDS[1], i.matrix[0] * 40, i.matrix[3] * 40)]
+        def box(i): return [round(v, 3) for v in (i.x, i.y, i.matrix[0] * 40, i.matrix[3] * 40)]
         self.assertEqual([box(i) for i in placed], [[100, 50, 64, 32], [100, 50, 128, 64], [100, 50, 16, 8], [0, 0, 640, 480]])
 
     def test_two_mods_have_a_picture_of_the_same_name(self):
