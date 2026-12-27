@@ -169,6 +169,21 @@ and answered with what is written there.
 - **Left over.** Screens send `profile?...` and `ingame?sub=forfeit`, but the program has no such names. `mc?cmd=savegameexists` and the `eatrax` commands `chyronpos` and
   `chyronstate` are known and do nothing.
 
+### Memory of the menus
+
+Read from memory dumps of the running game (`PS2_DUMP_EVERY`, see [the heaps](#checking-the-games-heaps)). The table of heaps is at 0x52cee0.
+
+- **Screens.** A movie is unpacked whole into one block of the heap `AptLoader`: 2,406 KB in the menus, 1,126 KB during a match. Without room there the block comes from the main
+  heap (26,994 KB, of which the largest free piece was 2,100 to 5,100 KB in the menus and 3,600 to 3,900 KB in a match). Without room in either, the screen never appears; nothing crashes.
+- **During a change** the old screen, the new one, both backgrounds and `CommonComponents` (356 KB) are in memory together, so the most is used then: 1,653 to 1,890 KB of `AptLoader`
+  between the game's own screens.
+- **Scripts.** Objects of the scripts live in the heap `APT` (1,331 KB; 825 to 1,063 KB used by the game's own screens), and take from the main heap when it is full. A list with 1,380 rows did that
+  and worked. Letters are in `FontFusion` (409 KB); it was full with 200 texts on a screen, without a visible fault.
+- **Counting references.** An object of a script counts who uses it in 12 bits of its header (bits 6 to 17; added at 0x397aa8, taken away at 0x397ae8), and the count stays at 4,095.
+  Each function a script makes adds two to one shared object. Past 4,095 the count is too low when the screen is left, the object is freed too early, and the game crashes. Dumps of lists of
+  different length showed two for each function, over about 100 the game uses itself.
+- **Pictures** are clips with the component `ThumbNail` (0x2fb7a8), and their files go to the main heap until the screen is left.
+
 ## Checking custom squads and venues in game
 
 On a fresh card, Play Now reached a match with one fitted player and four players borrowed from the game.
