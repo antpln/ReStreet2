@@ -72,8 +72,8 @@ every run (`docs/how-it-works.md`; recordings replay with all checkpoints equal)
 
 1. **Lobby** (`tools/restreet_party.py`, TCP, kept by each computer's launcher while its game starts again). Each joining computer sends the protocol version, a hash of the game program and of the layer files
    the game reads (pictures excluded) and its number of players; the host pings every computer every 2 s. At a start the host first asks every
-   computer how many play there (a change may still be on its way) and counts with the answers; one that does not answer within 6 s is removed
-   and the host is told to try again. Then it
+   computer how many play there (a change may still be on its way) and counts with the newest numbers; one that does not answer within 3 s is
+   removed and the host is told to try again. Then it
    chooses the delay from the slowest round trip and sends everyone the session number, the ports of each computer, the delay, the
    console clock (`--rtc`) and its card, and starts its own game when the others have the card; each launcher starts its game again with them (`tools/restreet_games.py`). The game shows
    the lobby and sends the page's choices through the launcher's control port (`tools/restreet_control.py`,

@@ -210,7 +210,7 @@ static void adaptive_match(const char *profile, int start_delay, int frames, int
 using Bytes = std::vector<std::uint8_t>;
 static void put32(Bytes &b, std::size_t at, std::uint32_t v) { for (int i = 0; i < 4; ++i) b[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i)); }
 
-// Complete protocol-3 datagrams, with one client seat and unchanged pads.
+// Complete datagrams, with one client seat and unchanged pads.
 static Bytes packet(bool to_host, std::uint32_t ack, std::uint32_t first = 0, std::uint8_t count = 0) {
     Bytes b(to_host ? 44 : 36);
     put32(b, 0, 0x50325352);

@@ -265,7 +265,7 @@ class SlowLink:
 class SamePlayers(LobbyCase):
     """The host starts with the number of players each computer has, not with the last one it heard of."""
 
-    def far(self, players=1, late=0.15):
+    def far(self, players=1, late=0.4):
         link = SlowLink(self.port, late)
         self.addCleanup(link.close)
         m = self.make()
@@ -301,10 +301,12 @@ class SamePlayers(LobbyCase):
         why = []
         t = threading.Thread(target=lambda: why.append(h.party.start()))
         t.start()
+        self.assertTrue(wait(lambda: h.party.count == 1))
         b = self.joined(players=2)
         t.join(5)
         self.assertEqual(why, [None])
         self.assertEqual(self.owners(h, a, b), ["0,1,2,2"] * 3)
+        self.assertEqual([m.counted for m in h.party.members], [1, 1])
 
     def test_an_older_version_is_told_so(self):
         h = self.hosted()
@@ -320,6 +322,42 @@ class SamePlayers(LobbyCase):
         a.party.set_players(3)
         self.assertIn("4 players", h.party.start())
         self.assertEqual((h.starts, a.starts, h.party.state()["role"]), ([], [], "host"))
+
+    def test_a_change_on_its_way_makes_room(self):
+        h = self.hosted(players=2)
+        a = self.far(players=3)
+        self.assertTrue(wait(lambda: a.party.state()["role"] == "member"))
+        self.assertFalse(h.party.state()["can_start"])
+        a.party.set_players(2)
+        self.assertIsNone(h.party.start())
+        self.assertEqual(self.owners(h, a), ["0,0,1,1"] * 2)
+
+    def test_a_start_does_not_go_on_in_the_next_lobby(self):
+        h = self.hosted()
+        a = self.far()
+        self.assertTrue(wait(lambda: a.party.state()["role"] == "member"))
+        why = []
+        t = threading.Thread(target=lambda: why.append(h.party.start()))
+        t.start()
+        self.assertTrue(wait(lambda: h.party.count == 1))
+        with h.party.lock:
+            h.party.leave()
+            h.party.host(0, 1, upnp=False)
+        self.port = h.party.port
+        b = self.joined()
+        t.join(5)
+        self.assertEqual((why, h.starts, b.starts), (["The lobby was closed"], [], []))
+
+    def test_a_removal_of_the_last_game_does_not_end_this_one(self):
+        h = self.hosted()
+        a = self.joined()
+        self.assertTrue(wait(lambda: len(h.members()) == 2))
+        self.assertIsNone(h.party.start())
+        last = h.party.game_on
+        h.party.game_ended("over")
+        self.assertIsNone(h.party.start())
+        h.party._end_game("Computer 3 left", game=last)
+        self.assertEqual(h.party.state()["role"], "online")
 
 
 class HostilePeers(LobbyCase):
@@ -542,7 +580,7 @@ class HostilePeers(LobbyCase):
             try:
                 while msg := line.recv(timeout=5):
                     if "ping" in msg:
-                        s.sendall(json.dumps({"pong": msg["ping"], "counted": 999, "players": 1}).encode() + b"\n")
+                        s.sendall(json.dumps({"pong": msg["ping"]}).encode() + b'\n{"counted": 999, "players": 1}\n')
             except (ro.MeetingError, OSError):
                 pass
         threading.Thread(target=pongs, daemon=True).start()

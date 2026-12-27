@@ -4,7 +4,7 @@
 The host's launcher listens on TCP PORT; other launchers join with a code or an address and stay connected while their games restart.
 The host starts online games (each launcher then restarts its game with the start: restreet_play.py) and ends them for everyone when
 one computer leaves, its game stops or the games differ. Before a start it asks every computer how many play there: a change may still
-be on its way. What a computer answers is what the start counts; a later change is for the next one. Messages are JSON lines (restreet_online.Line):
+be on its way. The start has the newest count of each when all have answered; a change that comes later is for the next one. Messages are JSON lines (restreet_online.Line):
 
   member -> host: hello{protocol, game, engine, players}, pong, players, players + counted, ended{why}, bye
   host -> member: welcome{index}, ping, count, roster[...], start{...} + card, ended{why}, closed{why}, error
@@ -43,6 +43,7 @@ MAX_WAITING = 16           # connections that have not said hello yet
 MEMBER_MESSAGE = 64 << 10  # bytes; what a member sends is short
 MAX_CARD = 72 << 20        # bytes; the largest PS2 card images are 64 MB and their error correction
 SLOWEST = 16 << 10         # bytes a second: a slower connection cannot get the card
+COUNT_WITHIN = 3.0         # seconds the others have to say how many play there; the launcher waits for it
 SEND_BUFFER = 256 << 10    # bytes the system may hold for a member, so that one that does not read is noticed
 FLOOD = (300, 10.0)        # messages in seconds; a member sends one every two seconds and one for each change of players
 
@@ -97,6 +98,7 @@ class Member:
         self.rtts: list[float] = []
         self.pings: dict[float, None] = {}  # sent and not answered
         self.asked = self.counted = 0  # the last count this computer was asked for, and the last it answered
+        self.asked_at = 0.0
         self.playing = False  # in the online game that is on (not one who came later)
         self.stuck = False
         self.card_sent = self.card_until = 0.0  # while the card is on its way the answers to pings wait behind it
@@ -220,7 +222,7 @@ class Party:
             rows.append({"name": m.name, "players": m.players, "rtt": m.rtt(), "ports": [p for p in pp if p <= 4]})
         return rows
 
-    def _why_not_start(self) -> str | None:  # host, under lock
+    def _why_not_start(self, counted=True) -> str | None:  # host, under lock; counted: the numbers of players are known to be the newest
         if self.role != "host":
             return "Only the host starts the game"
         if self.in_game:
@@ -228,7 +230,7 @@ class Party:
         if not self.members:
             return "Nobody to play with yet: share a code"
         total = self.players + sum(m.players for m in self.members)
-        if total > MAX_PLAYERS:
+        if counted and total > MAX_PLAYERS:
             return f"{total} players: 4 players at most, let some leave the controllers page"
         return None
 
@@ -434,20 +436,20 @@ class Party:
             if m not in self.members:
                 return
             self.members.remove(m)
-            playing = self.in_game and m.playing
+            playing, game = self.in_game and m.playing, self.game_on
             self.say(why)
             if not playing:
                 self._send_roster()
                 if not self.in_game:
                     self.status = why
         if playing:
-            self._end_game(why)
+            self._end_game(why, game=game)
         else:
             self._changed()
 
-    def _end_game(self, why: str, tell_launcher: bool = True, by: Member | None = None):
+    def _end_game(self, why: str, tell_launcher: bool = True, by: Member | None = None, game: int = 0):
         with self.lock:
-            if not self.in_game or (by and not (by in self.members and by.playing)):  # (`by` may be of a lobby closed since)
+            if not self.in_game or (game and game != self.game_on) or (by and not (by in self.members and by.playing)):  # (`by` may be of a lobby closed since)
                 return
             self.in_game = False
             self.status = f"{why}. Back in the lobby"
@@ -470,7 +472,7 @@ class Party:
 
     def start(self) -> str | None:
         with self.lock:
-            why = self._why_not_start()
+            why = self._why_not_start(counted=False)
         if why:
             return why
         try:
@@ -478,9 +480,9 @@ class Party:
         except OSError as e:
             return f"Cannot read the save card: {e}"
         packed = base64.b64encode(zlib.compress(data, 6)).decode() if data else None
-        with self._everyone_counted() as late:
-            if late:
-                return f"{late} did not answer: try again"
+        with self._everyone_counted() as why:
+            if why:
+                return why
             why = self._why_not_start()  # again: someone may have left, or play with more
             if why:
                 return why
@@ -512,28 +514,36 @@ class Party:
 
     @contextlib.contextmanager
     def _everyone_counted(self):
-        """Holds the lock once every member said how many play there, also one who joins meanwhile. One that does not answer in time is
-        removed, or it could keep the others from ever playing: gives its name."""
-        until = time.monotonic() + self.silent_after
+        """Holds the lock once every member said how many play there, also one who joins meanwhile. Gives why not otherwise: one that does
+        not answer in time is removed, or it could keep the others from ever playing."""
+        within = min(COUNT_WITHIN, self.silent_after)
+        until = time.monotonic() + within
         with self.lock:
             self.count = number = self.count + 1
+            srv = self.srv
         while True:
             with self.lock:
                 for m in self.members:
-                    if m.asked < number:
-                        m.asked = number
+                    if self.srv is srv and m.asked < number:
+                        m.asked, m.asked_at = number, time.monotonic()
                         m.send(count=number)
                 missing = [m for m in self.members if m.counted < number]
-                if not missing or self.role != "host":
+                if self.srv is not srv:  # the lobby was closed; there may be another by now
+                    break
+                if not missing:
                     yield ""
                     return
                 if time.monotonic() > until:
                     break
             time.sleep(0.005)
+        if self.srv is not srv:
+            yield "The lobby was closed"
+            return
         for m in missing:
-            self._remove(m, f"{m.name} stopped answering")
-            hang_up(m.line.sock)  # its reader does the rest
-        yield " and ".join(m.name for m in missing)
+            if m.asked_at < until - within / 2:  # not one who joined a moment ago
+                self._remove(m, f"{m.name} stopped answering")
+                hang_up(m.line.sock)  # its reader does the rest
+        yield f"{' and '.join(m.name for m in missing)} did not answer: try again"
 
     def _start_after_cards(self, playing: list[Member], token: int, start: dict):
         while True:
