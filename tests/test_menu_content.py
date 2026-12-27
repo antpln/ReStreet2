@@ -5,6 +5,7 @@ import random
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -551,8 +552,8 @@ class Guide(unittest.TestCase):
             if "match" in data: data = {"menus": {"screens": {"result": {"title": "x", "open": [data]}}}}
             M.Pack("a.mod", data["menus"]); found += 1
         for action in re.findall(r"^\| `(\{\"(?:open|back|set|random|sound|if)\".*?\})` \|", text, re.M):
-            M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "open": [json.loads(action)]}}}); found += 1
-        self.assertEqual(found, 17)
+            M.Pack("a.mod", {"values": {"wins": 0, "luck": 0}, "screens": {"club": {"title": "x", "items": [{"text": "x", "do": [json.loads(action)]}]}}}); found += 1
+        self.assertEqual(found, 18)
 
     def test_roundtrip_fixture_uses_the_watch_match_and_saves_only_after_results(self):
         import contextlib
@@ -640,8 +641,8 @@ class Findings(unittest.TestCase):
 
     def test_pause_rejects_navigation_even_inside_conditions(self):
         for action in ("open", "back", "match", "ask"):
-            with self.assertRaisesRegex(M.MenuError, "pause rows"):
-                M.Pack("example", {"add": {M.PAUSE: [{"text": "A", "do": [{"if": "1", "then": [{action: True}]}]}]}})
+            with self.assertRaisesRegex(M.MenuError, "pause rows|during a match"):
+                M.Pack("example", {"add": {M.PAUSE: [{"text": "A", "do": [{"if": "1", "then": [{action: "f_MAIN_i_0350"}]}]}]}})
         with self.assertRaisesRegex(M.MenuError, "individual rows"):
             M.Pack("example", {"add": {M.PAUSE: [{"text": "A", "each": "teams"}]}})
         with self.assertRaisesRegex(M.MenuError, M.PAUSE):
@@ -665,6 +666,45 @@ class Findings(unittest.TestCase):
             p = M.Pack("a", {"screens": {"s": {"title": "t"}}}); made = M.new_screen(fe, p, "s", p.screens["s"]).movie
             self.assertNotIn("item_scroller", [i[0] for i in made.imports])
             old = [i.depth for f in made.frames for i in f if isinstance(i, A.Place) and not i.name and i.depth in (7, 90, 91)]; self.assertEqual(old, [91, 91])
+
+    def test_a_screen_during_a_match(self):
+        def pack(screen=None, row=None, **more):
+            return M.Pack("a.mod", {"values": {"v": 0}, "add": {M.PAUSE: [{"text": "A", "do": [row or {"open": "s"}]}]},
+                                    "screens": {"s": {"in_match": True, "title": "t", **(screen or {})}, "menu": {"title": "m"}}, **more})
+        p = pack({"items": [{"text": "B", "do": [{"open": "s"}]}]})
+        self.assertIn('modOpen("XAMOD:s:f_INGAME_b_default:INGAME", 1)', p.pause_rows("w", M.PAUSE, p.add[M.PAUSE]))
+        self.assertIn('modOpen("XAMOD:s:f_INGAME_b_default:INGAME", 0)', p.screen("s", p.screens["s"]))
+        self.assertFalse(p.in_match)
+        for wrong, why in ((dict(row={"open": "menu"}), 'give it "in_match": true'), (dict(row={"open": "f_MAIN_i_0300"}), "only the mod's own screens"),
+                           (dict(row={"open": "s", "context": "MAIN"}), "no background or context"), (dict(screen={"in_match": 1}), "true or false"),
+                           (dict(screen={"like": "f_MAIN_i_0350"}), "leave this out"), (dict(screen={"background": "f_bg_default"}), "leave this out"),
+                           (dict(screen={"parts": [{"picture": {"team": 1}, "x": 1, "y": 1}]}), "use texts and bars"),
+                           (dict(screen={"parts": [{"card": {"team": 1}, "x": 1, "y": 1}]}), "use texts and bars"),
+                           (dict(screen={"parts": [{"text": "{team_name(1)}", "x": 1, "y": 1}]}), "teams of the match"),
+                           (dict(screen={"items": [{"each": "stadiums", "text": "x"}]}), "the only list"),
+                           (dict(screen={"items": [{"text": "x", "do": [{"match": {"home": 1, "away": 2}}]}]}), "during another one"),
+                           (dict(screen={"items": [{"text": "x", "do": [{"ask": "?", "answers": [{"text": "y", "do": [{"open": "menu"}]}]}]}]}), 'give it "in_match": true'),
+                           (dict(add={"f_MAIN_i_0350": [{"text": "A", "do": [{"open": "s"}]}]}), "open it from a row of the pause menu")):
+            with self.subTest(why=why, wrong=wrong), self.assertRaisesRegex(M.MenuError, why): pack(**wrong)
+
+    def test_screens_that_cannot_be_opened(self):
+        def pack(to, **screens): return M.Pack("a.mod", {"add": {"f_MAIN_i_0350": [{"text": "A", "do": [{"open": to}]}]}, "screens": {"s": {"title": "t"}, **screens}})
+        for to, why in ((["s"], "must be the name of a screen"), ({"s": 1}, "must be the name of a screen"), ("f_INGAME_i_0200", "a screen of the match"),
+                        ("f_XAMOD_i_s", "name your own as in"), ("f_XOTHER_i_s", "those of other mods")):
+            with self.subTest(to=to), self.assertRaisesRegex(M.MenuError, why): pack(to)
+        opens = lambda to, **more: {"title": "t", "open": [{"set": {}}, {"open": to}], **more}
+        with self.assertRaisesRegex(M.MenuError, "a opens b opens a as soon as"): pack("a", a=opens("b"), b=opens("a"))
+        with self.assertRaisesRegex(M.MenuError, "a opens a as soon as"): pack("a", a=opens("a"))
+        pack("a", a=opens("b"), b=opens("s"))
+        pack("a", a=opens("b"), b={"title": "t", "open": [{"if": "0", "then": [{"open": "a"}]}]})
+
+    def test_a_mod_for_the_match_leaves_the_menus_alone(self):
+        with tempfile.TemporaryDirectory() as t:
+            layer = disc_layer.Layer(disc(Path(t), (M.PAUSE,), match=True)); put = []
+            with mock.patch.multiple(M, bar_parts=lambda fe: put.append("bars"), arrow_parts=lambda fe: put.append("arrows"), new_screen=lambda *a: None), \
+                 mock.patch.object(archive.Archive, "put", lambda self, s: put.append(self.big[-6:-4])), mock.patch.object(M, "keep_loaded"):
+                menus = M.Menus(layer); menus.packs = [M.Pack("a", {"screens": {"s": {"title": "t", "in_match": True}}})]; menus.finish()
+            self.assertEqual(put, ["bars", "IG", "arrows", "IG", "IG"])
 
     def test_shared_parts_stay_loaded(self):
         """A screen that imports a package which is not there yet makes the game write to address 0."""

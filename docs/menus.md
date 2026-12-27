@@ -58,8 +58,9 @@ The first line prints the folder it made. The last one plays the game without a 
 | `like` | the screen of the game whose picture yours takes; `f_MAIN_i_0350` unless you say so |
 | `background` | a background of the game, such as `f_bg_default` |
 | `rows` | where the rows are: `x`, `y`, `step` between two, `count` on the screen at once, `value_x` for the right edge of the values, `scroll_x` for the arrows; `columns` makes [a grid](#a-grid) |
-| `open` | actions done each time the screen opens |
+| `open` | actions done each time the screen opens, also when Back returns to it: an `open` in there leads on again, so put it in an `if` |
 | `prompts` | the words next to the buttons: `select`, `back` |
+| `in_match` | `true` for a screen that opens from the pause menu, see [A screen during a match](#a-screen-during-a-match) |
 
 The screen is 640 wide and 480 high. The top left corner is 0, 0. Colours are `#rrggbb`, or `#rrggbbaa` with an opacity.
 
@@ -342,8 +343,27 @@ check the value. The toggle stores a preference for your mod to read. It does no
 ```
 
 Use individual rows with `toggle`, `choice`, `slider`, or a `do` action. Actions can use `set`, `if`, `random`
-and `sound`. The pause menu cannot open other screens, show a question, start a match or use `each`.
+and `sound`, and `open` one of your screens made for a match (below). A pause row cannot show a question, start a match or use `each`.
 The juggling mini-game keeps its own shorter menu.
+
+### A screen during a match
+
+Give a screen `"in_match": true` and open it from a pause row. It looks like the game's own pause screens. Back returns to the screen before it, Start goes back to the match.
+
+```json
+{"menus": {
+  "values": {"pressing": 0, "power": 40},
+  "add": {"f_INGAME_i_0200": [{"text": "Coach", "do": [{"open": "coach"}]}]},
+  "screens": {"coach": {"in_match": true, "title": "Coach",
+    "items": [{"text": "Pressing", "toggle": "pressing"},
+              {"text": "Power", "slider": {"value": "power", "min": 0, "max": 100, "step": 10}}],
+    "parts": [{"bar": "power", "max": 100, "x": 150, "y": 330, "width": 120}]}}
+}}
+```
+
+Rows, tabs, grids, texts, bars, questions, values and other `in_match` screens work as in the menus. Not there during a match: `like` and `background`, pictures and cards
+(their files would be read from the disc while the match needs it), the `team_` words, lists other than `"teams"`, and starting another match. The checks say so.
+A screen is for the menus or for a match, not both. Online, such a screen has not been tried on two computers yet.
 
 ## Several mods
 
@@ -410,7 +430,7 @@ Your screens are named `f_X`, the letters and digits of the mod's id in capitals
 
 - 200 rows in a list, 1000 actions in a mod, ifs up to 6 deep, 16 screens to go back through, about 128 KB of values for all mods together.
 - No pictures of your own in a menu yet. `like` gives you those of any screen, and `textures/` repaints them.
-- You can edit existing in-match screens. Only the regular pause menu accepts extra rows. New in-match screens are unsupported.
+- You can edit existing in-match screens. Only the regular pause menu accepts extra rows. New screens during a match need `in_match`, and open from there.
 
 ## Checking a match across restarts
 
