@@ -213,6 +213,11 @@ jobs:
   launcher-linux-toolchain:
     needs: changes
     if: needs.changes.outputs.launcher == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [netplay, rest]  # the netplay test alone takes as long as building the rest
+    name: launcher-linux-toolchain (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -233,8 +238,13 @@ jobs:
           args=$(cd tools && python3 -c "import toolchain; print(' '.join(toolchain.cmake_args()))")
           echo "$args" | grep -q zig-cc
           cmake -S engine -B zb -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-ffp-contract=off" $args
-          cmake --build zb --target eerecomp ps2runtime ps2netplaytest ps2codeentrytest ps2lobbylinktest ps2padtest -j 4
-          zb/ps2netplaytest && zb/ps2codeentrytest && zb/ps2lobbylinktest && zb/ps2padtest
+          if [ "${{ matrix.part }}" = netplay ]; then
+            cmake --build zb --target ps2netplaytest -j 4
+            zb/ps2netplaytest
+            exit
+          fi
+          cmake --build zb --target eerecomp ps2runtime ps2codeentrytest ps2lobbylinktest ps2padtest -j 4
+          zb/ps2codeentrytest && zb/ps2lobbylinktest && zb/ps2padtest
           t=engine/third_party
           # compiled to an object (Zig's clang++ cannot do -fsyntax-only: it still renames an output in its cache)
           for f in main window quickmenu keymap stretch crash; do $t/zig-cc/bin/clang++ -std=gnu++20 -c -o "$RUNNER_TEMP/$f.o" -DPS2_GPU -DPS2_WINDOW -Iengine/runtime/include -Iengine/runtime/src -Iengine/host -Iengine/recomp -I$t/wgpu-native/include -I$t/sdl2/include/SDL2 engine/host/$f.cpp; done
