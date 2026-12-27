@@ -32,6 +32,10 @@ FUNCTIONS = {"min": 2, "max": 2, "int": 1}
 SIGNS = {"+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "!", "?", ":", "(", ")", ","}
 MAX_ROWS, MAX_TEXT, MAX_DEPTH, MAX_ACTIONS = 200, 200, 6, 1000
 MAX_TABS, MAX_SPOTS = 6, 24  # tabs of a screen, rows on the screen at once
+# What the game's memory holds, as measured in the running game (docs/menus.md, Limits; docs/how-it-works.md, Menus). A screen is one block of its
+# unpacked size. A function a screen's script makes takes two of the 4,095 references the game can count to one of its objects.
+SCREEN_BYTES, SCREEN_FUNCTIONS = 3 << 19, 1800
+MANY = 40  # stadiums, or players of a team: only the running game knows how many a row with "each" is repeated for
 BACK = {"MAIN": "MAIN:0100:f_bg_default:MAIN", "INGAME": "INGAME:0200:f_INGAME_b_default:INGAME"}
 
 
@@ -98,7 +102,7 @@ class Pack:
         version = d.get("version", MENUS_VERSION)
         if type(version) is not int or not 1 <= version <= MENUS_VERSION:
             raise MenuError(f"menus: version {version!r} is not one this ReStreet knows (1 to {MENUS_VERSION}); update ReStreet or the mod")
-        self.values, self.actions = {}, 0
+        self.values, self.actions, self.functions = {}, 0, 0
         for name, v in fields("menus.values", d.get("values", {}), d.get("values", {})).items():
             where = f"menus.values.{name}"
             if not VALUE.match(name) or name in FUNCTIONS or name in ("true", "false") or name.startswith(("match_", "event_")): raise MenuError(f"{where}: a value's name is lowercase letters, digits and _ (up to 32), and does not start with match_ or event_")
@@ -457,6 +461,7 @@ class Pack:
                     f["turn"] = put % f"mod_min({e(high)}, mod_max({e(low)}, {v} + by * {e(step)}))"
             if "do" in r: f["act"] = self.do(f"{w}.do", r["do"], native)
             elif special: f["act"] = "this.turn(1);"
+            self.functions += len(f) * (len(self.teams() if self.teams else []) if r.get("each") == "teams" else MANY if self.each else 1)
             row = ", ".join(f"{k}: function ({'by' if k == 'turn' else ''}) {{ {body} }}" for k, body in f.items())
             out.append(f"modEach({each}, function (item, name) {{ return {{item: item, item_name: name, {row}}}; }})" if self.each else "{" + row + "}")
             self.each = False
@@ -728,29 +733,35 @@ class Menus:
     def finish(self, find=None, teams=None) -> None:
         """find(kind, where, name): the number of a team, stadium or player; teams(): every team's number and name."""
         if not self.packs: return
-        for p in self.packs: p.find, p.teams, p.actions = find, teams, 0
+        for p in self.packs: p.find, p.teams, p.actions, p.functions = find, teams, 0, 0
         archives = self.archives(self.packs)
-        fe, added = archives["FE"], {}
+        fe, added, owners, functions = archives["FE"], {}, {}, {}
+        handlers = sum(len(p.on) + 1 for p in self.packs if p.on)
+        def counted(name, packs):
+            functions[name] = sum(p.functions for p in packs)
+            for p in packs: p.functions = 0
         self.refuse_shared_labels(archives)
         for p in self.packs:
             for name, c in p.change.items():
                 target = archives[change_archive(name)]
-                s = target.read(name); change(name, s.movie, c, p); target.put(s)
+                s = target.read(name); change(name, s.movie, c, p); target.put(s); owners.setdefault(name, []).append(p.owner)
             if SHARED not in fe and any("picture" in x or "card" in x for d in p.screens.values() for x in d.get("parts", [])): fe.put(shared_parts(fe))
             for key, d in p.screens.items():
                 target = archives["IG"] if d.get("in_match") else fe
                 for name, made in ((BARS, bar_parts), (ARROWS, arrow_parts)):
                     if name not in target: target.put(made(fe))
-                target.put(new_screen(target, p, key, d))
+                s = new_screen(target, p, key, d); target.put(s); owners[s.name] = [p.owner]; counted(s.name, [p])
             for name, rows in p.add.items(): added.setdefault(name, []).append((p, rows))
         for name, more in added.items():
             target = archives[change_archive(name)]
             if ARROWS not in target: target.put(arrow_parts(fe))
-            s = target.read(name); extend(name, s.movie, more); target.put(s)
+            s = target.read(name); extend(name, s.movie, more); target.put(s); counted(name, [p for p, _ in more])
+            owners[name] = list(dict.fromkeys(owners.get(name, []) + [p.owner for p, _ in more]))
         self.sizes = {}
         for target in archives.values():
             keep_loaded(target)
-            self.sizes.update(target.save())
+            sizes = target.save(); self.sizes.update(sizes)
+            for name in sizes.keys() & owners.keys(): fits(name, owners[name], sizes[name], functions.get(name, 0) + handlers)
         waiting = [p for p in self.packs if p.on]
         # The screen manager starts and stops score observation even without menu listeners.
         if waiting or any(p.live_goals for p in self.packs):
@@ -780,6 +791,16 @@ def keep_loaded(archive) -> None:
     for n, name in enumerate(names): m.frames[0].append(place(top + n, empty, 0, 0, f"modKept_{name}"))
     m.frames[0].append(A.Action(actionscript.compile_script(m, "".join(f'command("{name}.swf", modKept_{name});' for name in names))))
     archive.put(s)
+
+
+def fits(name, owners, size, functions) -> None:
+    """Refuse a screen the game has no memory for: it would not open, or crash when it is left."""
+    whose = f"the screen {name} of {' and '.join(owners)}"
+    if size > SCREEN_BYTES:
+        raise MenuError(f"menus: {whose} takes {size:,} bytes of the game's memory; the limit is {SCREEN_BYTES:,}. Use fewer or shorter texts and options, or several screens")
+    if functions > SCREEN_FUNCTIONS:
+        raise MenuError(f"menus: the rows of {whose} need {functions:,} functions; the limit is {SCREEN_FUNCTIONS:,}. A row needs one for its text and one each for if, value and do, "
+                        "three for toggle, choice or slider; a row with \"each\" needs them for every thing it is repeated for. Use fewer rows, or several screens")
 
 
 def character(movie, name, package="CommonComponents"):
